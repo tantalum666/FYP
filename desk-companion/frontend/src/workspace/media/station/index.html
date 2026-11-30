@@ -71,6 +71,19 @@
     <label class="three-reference-toggle"><input type="checkbox" name="allowThree"> 允许三张参照牌备用定位</label><label class="marker-size-label">参照牌黑框边长（mm，不含白边）<input name="markerSize" type="number" min="1" step="any" required value="60"></label><p>开启备用定位时，ID 0–3 的图案上边必须全部朝桌子远侧。任意三张参照牌可见时用 12 个角点拟合；尺寸、朝向不符时会拒绝定位。四张齐全仍优先用四牌模式。</p>
     </section><p id="layoutError" role="alert"></p><div class="dialog-actions"><button id="cancelSettings" type="button">取消</button><button id="applyLayout" type="submit" class="primary">保存并开始三牌定位</button></div>
   </form></dialog>
-  <script src="/app.js"></script>
+  <script type="module">
+    import { mountStation } from './app.js';
+    async function json(url, options) {
+      const response = await fetch(url, options);
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || '处理失败');
+      return result;
+    }
+    mountStation(document, {
+      loadLayout: () => json('/api/layout'),
+      analyzeFrame: (payload) => json('/api/frame', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload) }),
+      sampleUrl: '/sample.mp4'
+    });
+  </script>
 </body>
 </html>

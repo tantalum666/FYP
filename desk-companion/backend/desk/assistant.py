@@ -265,6 +265,11 @@ TOOLS = [
         "parameters": TaskChange.model_json_schema(),
     },
     {
+        "name": "desk_vision_open",
+        "description": "Offer Alice's local desk vision when the user wants to see objects on their physical desk, locate ArUco markers or track the marked robot. The user chooses a camera, file or generated sample. No pixels are obtained by this function. If the user already provided a recognition summary, answer from it.",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
+    {
         "name": "device_status",
         "description": "Read actual device connectivity, stop state and verified output capabilities.",
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
@@ -793,6 +798,8 @@ class AssistantService:
                 if not arguments.keys() - {"language"}:
                     arguments = {**arguments, "period": "today"}
                 return self.runtime.data.weather_provider.query(WeatherQuery.model_validate(arguments))
+            if name == "desk_vision_open" and not arguments:
+                return {"desk_vision": "choose_source", "camera_started": False, "saved": False}
             if name == "device_status" and not arguments:
                 return {
                     "outputs": self.runtime.outputs.snapshot(),

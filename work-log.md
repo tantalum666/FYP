@@ -1435,3 +1435,7 @@ Updated the standalone ArUco module from the latest main after PR151 was merged.
 Actual iPhone evidence includes 734 CSV rows / 590 TRACKING and later 158→342→556 valid trajectory samples after restoring the selected approximate setup. Only summaries are shared. Physical accuracy, four real occlusion cases, RIG input and Mini driving/charging are not accepted. [Module](research/2026-11-24-aruco-localisation/README.md) · [Read scope and local checks](output/qa/2026-11-30-aruco-wide-progress/verification.md).
 
 Published for group review on a separate codex branch and PR; no main merge, GitHub CI or deployment. Next: fixed-lens ruler comparison and each reference occlusion, then calibrated optics before real motion control.
+
+## 30 November 2026 · Integrating Xu Ziqian’s visual recognition station
+
+Reviewed and corrected PR 192. Connected the same station to Alice’s ordinary conversation and camera controls. The owner chooses the source and can add the observed text to a draft. [Original-source and integrated checks](output/qa/2026-11-30-alice-desk-vision/verification.md).

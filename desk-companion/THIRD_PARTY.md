@@ -71,3 +71,5 @@ Reveria Lite1.5, ©NYOA24A, was downloaded unchanged from [the author’s free B
 Open-Meteo supplies worldwide forecast data and its public geocoding API uses GeoNames. The educational FYP uses the free non-commercial endpoint. Replies attribute weather estimates to Open-Meteo and Hong Kong station observations to the Hong Kong Observatory. [Forecast](https://open-meteo.com/en/docs) · [Geocoding data and attribution](https://open-meteo.com/en/docs/geocoding-api) · [Open-Meteo terms](https://open-meteo.com/en/terms) · [GeoNames data](https://www.geonames.org/export/) · [HKO data specification](https://www.hko.gov.hk/en/weatherAPI/doc/files/HKO_Open_Data_API_Documentation.pdf).
 
 The Apache-2.0 OpenCC project supplies the Simplified and Traditional Chinese conversion software and dictionaries through the locked pure-Python `opencc-py` and `opencc-data` packages. [OpenCC project](https://github.com/BYVoid/OpenCC) · [Python implementation](https://pypi.org/project/opencc-py/1.4.2/).
+
+- 桌面物品识别使用 OpenCV Zoo YOLOX-S。权重按校验值单独下载，CPU 预处理和输出解码沿用上游示例。[模型记录](backend/desk/tabletop/model-source.json) · [Apache-2.0 许可](licenses/YOLOX.txt)

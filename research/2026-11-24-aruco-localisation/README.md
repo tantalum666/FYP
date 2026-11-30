@@ -1,11 +1,11 @@
 # Group 2 · ArUco 定位与硬件进度（更新至2026-11-30）
 
-合并整理 FYP 与 FYP (2) 两边 11 月 23 日完成的成果，11 月 24 日首发，11 月 30 日更新供小组审阅。定位模块由 Xu Ziqian 负责。此次为独立的电脑定位原型，尚未接入主应用、RIG-Arm 相机或 Mini 电机控制。
+合并整理 FYP 与 FYP (2) 两边 11 月 23 日完成的成果，11 月 24 日首发，11 月 30 日更新供小组审阅。定位模块由 Xu Ziqian 负责。此方案现已接入 [Alice 桌面识别](../../desk-companion/docs/desk-vision.md)。独立演示仍可运行。RIG-Arm 相机和 Mini 电机控制待实物验证。
 
 ## 直接开始
 
 - [最新完整演示包 ZIP](FYP_ArUco_full_demo_20261130.zip)，包含源代码、模型来源／许可、生成录像和操作说明。35.9 MB 的 YOLOX-S 权重首次按下方命令下载并校验，避免在源码及 ZIP 重复存储。
-- [程序与所有文件](demo/) · [L 形三牌记录](demo/L形三牌记录说明.md) · [空白测量卡](demo/三牌测量记录卡_空白.txt)。
+- [独立启动入口和样本](demo/) · [共享算法](../../desk-companion/backend/desk/tabletop/) · [共享定位界面](../../desk-companion/frontend/src/workspace/media/station/) · [L 形三牌记录](demo/L形三牌记录说明.md) · [空白测量卡](demo/三牌测量记录卡_空白.txt)。
 - [单页 A4 纸质定位牌](FYP_ArUco_paper_cutouts_A4_actual_size_20261123.pdf)：打印“实际大小／100%”，不要缩放，保留白边，先量 50 mm 校验线。
 - [最新验证与边界](../../output/qa/2026-11-30-aruco-wide-progress/verification.md) · [尺寸和相机说明](rig-arm-fit-and-camera.md)。
 

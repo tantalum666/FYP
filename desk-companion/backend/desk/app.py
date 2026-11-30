@@ -560,8 +560,10 @@ def create_app(
         )
 
     app.include_router(device_routes(services, authenticated, owner, agent, operation_id, limit))
+    from .tabletop.routes import tabletop_routes
     from .weather import weather_routes
 
+    app.include_router(tabletop_routes(runtime, authenticated))
     app.include_router(weather_routes(services.data, authenticated))
     app.include_router(task_routes(services, authenticated, operation_id))
     app.include_router(job_routes(services, owner, operation_id))

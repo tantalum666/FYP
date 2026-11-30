@@ -578,7 +578,7 @@ class TextFunctions:
         ):
             raise DomainError("PERMISSION_CHANGED", 409)
         # Mail, private details and draft contents must not become unbounded provider history.
-        if name not in {"owner_clock", "weather_query"}:
+        if name not in {"owner_clock", "weather_query", "desk_vision_open"}:
             self.reusable = False
         if self.on_event:
             self.on_event({"type": "tool", "phase": "started", "tool": name})

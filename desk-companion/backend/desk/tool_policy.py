@@ -394,6 +394,9 @@ def outcome_message(outcome: str, result, language: str = "en") -> str:
     if outcome == "ok" and _pending_side_effect(result):
         return owner_message("prepared", language)
     if outcome == "ok" and isinstance(result, dict):
+        if result.get("desk_vision") == "choose_source":
+            return ("可以用摄像头或导入一张桌面图片。" if language == "zh"
+                    else "Choose your camera or import a picture of the desk.")
         plan = result.get("plan")
         if (
             isinstance(plan, dict)
@@ -409,6 +412,8 @@ def outcome_message(outcome: str, result, language: str = "en") -> str:
 def ends_text_turn(name: str, result: dict) -> bool:
     from .capabilities import CAPABILITIES
 
+    if name == "desk_vision_open" and result.get("desk_vision") == "choose_source":
+        return True
     if name == "connected_app_query" and result.get("view") == "last_refresh":
         return True
     if name == "flight_purchase_review" and result.get("live_flight_review"):

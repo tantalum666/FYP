@@ -17,6 +17,7 @@ export type ConversationTurn = {
   orderKey?: string;
   orderVersion?: number;
   catchUpRef?: string;
+  deskVision?: boolean;
   commerceChat?: string;
   googleRefreshEpoch?: number;
   approvalTask?: string | null;

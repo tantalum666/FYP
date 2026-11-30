@@ -235,3 +235,7 @@ Web Push 默认关闭，说明见 [web-push.md](web-push.md)。只有 `DESK_WEB_
 输入框下方或Settings → Assistant permissions可选择Ask first／Full access，再按Use…保存；两处使用同一工作空间设置。Full access只覆盖界面列出的已有软件工具，不连接账户或开启实体／媒体功能。旧待确认动作仍需单独决定。可随时切回Ask first，尚未开始的自动作业会重核该撤回。
 
 发生丢失回执时在对话中选Recover previous action；它使用同一操作编号，不重复写文件，也不会清除另一段未发送文字。权限设置和Stop／Check result不被未知业务写入队列挡住。Task详情的Continue with Alice保留所选事务；手机Back to Alice返回全屏人物主页。完整范围见[权限契约](assistant-permissions.md)。
+
+## Desk vision
+
+For camera and file input, CPU dependencies, verified YOLOX weights and the text-only conversation handoff, see [Desk vision](desk-vision.md).

@@ -310,7 +310,7 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 
 新增独立类型的 application 动作和持久阶段投影，保留原六种笔记动作；[运行契约](desk-companion/docs/application-execution.md)说明单队列、依赖／来源哈希、暂存发布和未知写入只读恢复。内容正确、真实应用执行、语音 Agent 独立完成三项分别验收。下一步是复用这些工具的模型任务接续与离线变体；普通聊天接续和真人同任务语音比较仍待；OpenAI App接入在独立PR77继续。旧付费轮与 Pi 继续关闭／暂停，本轮模型调用为零。
 
-## 2026-11-24 ArUco 定位原型与硬件补充
+## 2026-11-24 ArUco 定位原型与硬件补充（当时状态）
 
 [定位进度](research/2026-11-24-aruco-localisation/README.md)发布由硬件成员负责的本机定位原型：相机／录像、ID 4 像素轨迹、L 形三牌厘米记录、高级四角标定、语义和空桌变化候选、边界与近障提示、录像及 CSV。当前默认像素模式，L 形显示 cm、API／CSV 保持 mm，最新网页 CSV 37 列。L 形区域为测试矩形，不能当整桌。
 
@@ -321,3 +321,8 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 定位由硬件成员负责，保持独立localhost原型。用户接受未校正广角镜头的近似厘米／轨迹演示，并要求0–3任意缺一张仍能跟踪ID4。四张参照先摆成矩形，启用ID3后用任意三中心仿射或四中心最小二乘；旧L配置未启用时仍只用0/1/2。严格校验保留，默认不自动改为近似。页面显示cm，API／37列CSV仍mm；像素模式px与其隔离。界面简化但保留检测、提示、录制和导出，已修复实时定位方式菜单反复刷新。
 
 实际iPhone取流、坐标与轨迹已运行，生成输入组合和菜单检查通过；未验收尺量精度、全桌覆盖、RIG取流、Mini行驶／物理避障／回充。[更新入口](research/2026-11-24-aruco-localisation/README.md) · [验证](output/qa/2026-11-30-aruco-wide-progress/verification.md)。本轮仅分支／PR同步，不部署。
+
+
+## 2026-11-30 · 对话中的桌面识别
+
+用户要求把 Xu Ziqian 的视觉识别方案接入日常 Alice。对话和摄像头菜单可以打开同一个识别界面。选定的画面在连接的桌面即时处理。带入对话先生成文字草稿，发送沿用普通对话权限。支持物品识别、定位牌像素位置及显式标定后的严格或广角近似轨迹。物理精度需用固定相机和尺量另验。[使用与安装](desk-companion/docs/desk-vision.md)。
