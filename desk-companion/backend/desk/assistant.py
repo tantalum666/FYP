@@ -51,6 +51,7 @@ from .owner_plan import ProposePlan, propose_plan
 from .tool_policy import audit_suppressed, memory_blocked, outcome_message
 from .next_step import answer_next_step
 from .routine_chat import TOOL as ROUTINE_SKIP_TOOL, RoutineSkipDraft, selected_choice
+from .tabletop.conversation import picker as desk_vision_picker
 from .routines import RoutineAction
 from .recall import cited_id, classify, matching, render, set_focus, zone_of
 
@@ -799,7 +800,7 @@ class AssistantService:
                     arguments = {**arguments, "period": "today"}
                 return self.runtime.data.weather_provider.query(WeatherQuery.model_validate(arguments))
             if name == "desk_vision_open" and not arguments:
-                return {"desk_vision": "choose_source", "camera_started": False, "saved": False}
+                return desk_vision_picker()
             if name == "device_status" and not arguments:
                 return {
                     "outputs": self.runtime.outputs.snapshot(),

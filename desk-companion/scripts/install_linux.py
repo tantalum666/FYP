@@ -49,7 +49,7 @@ def render(root, runtime=None):
             root,
             "Desk Companion local API",
             [
-                root / ".venv/bin/uvicorn",
+                python, "-m", "uvicorn",
                 "desk.app:create_app",
                 "--factory",
                 "--app-dir",

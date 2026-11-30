@@ -27,8 +27,12 @@ def test_camera_frames_require_a_connected_desk_and_current_valid_input(tmp_path
     ).raise_for_status()
     layout = client.get("/api/desk-vision/layout").json()
     assert layout["target_id"] == 4
-    assert client.post("/api/desk-vision/layout/validate", json=layout, headers=headers).json() == {"valid": True}
-    assert client.post("/api/desk-vision/layout/validate", json={}, headers=headers).status_code == 422
+    assert client.post("/api/desk-vision/layout/validate", json=layout, headers=headers).json() == {
+        "valid": True
+    }
+    assert (
+        client.post("/api/desk-vision/layout/validate", json={}, headers=headers).status_code == 422
+    )
     assert frame("bad image").status_code == 400
     oversized = io.BytesIO()
     Image.new("L", (4097, 5)).save(oversized, "PNG")
@@ -56,3 +60,23 @@ def test_camera_frames_require_a_connected_desk_and_current_valid_input(tmp_path
     image[:] = 255
     lost = read()
     assert lost["status"] == "TARGET_LOST" and lost["pose"] is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Remind me tomorrow to scan my desk.",
+        "帮我把桌上有哪些物品这句话翻成英文",
+        "打开桌面识别，然后给同事发邮件",
+        "What was in the photo I sent yesterday?",
+    ],
+)
+def test_source_picker_leaves_unrelated_requests_to_the_session(message):
+    from desk.assistant import AssistantMessage
+    from desk.tabletop.conversation import direct_offer
+
+    assert direct_offer(AssistantMessage(message=message)) is None
+    assert (
+        direct_offer(AssistantMessage(message="Open desk vision", attachment_ids=["a" * 32]))
+        is None
+    )

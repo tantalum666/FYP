@@ -395,8 +395,8 @@ def outcome_message(outcome: str, result, language: str = "en") -> str:
         return owner_message("prepared", language)
     if outcome == "ok" and isinstance(result, dict):
         if result.get("desk_vision") == "choose_source":
-            return ("可以用摄像头或导入一张桌面图片。" if language == "zh"
-                    else "Choose your camera or import a picture of the desk.")
+            from .tabletop.conversation import prompt
+            return prompt(language)
         plan = result.get("plan")
         if (
             isinstance(plan, dict)

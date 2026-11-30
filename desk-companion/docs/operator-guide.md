@@ -79,7 +79,7 @@ macOS使用MediaPipe0.10.35，已实际运行空帧；1.0.1的macOS CPU图存在
 回放只能在明确设置`DESK_ALLOW_REPLAY=1`的隔离运行目录使用。主服务默认关闭。
 
 ```sh
-DESK_RUNTIME_DIR="$PWD/.runtime/demo" DESK_ALLOW_REPLAY=1 .venv/bin/uvicorn desk.app:create_app --factory --app-dir backend --host 127.0.0.1 --port 8832 --no-access-log
+DESK_RUNTIME_DIR="$PWD/.runtime/demo" DESK_ALLOW_REPLAY=1 .venv/bin/python -m uvicorn desk.app:create_app --factory --app-dir backend --host 127.0.0.1 --port 8832 --no-access-log
 ```
 
 在第二个终端启动：
