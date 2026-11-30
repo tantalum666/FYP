@@ -1,0 +1,9 @@
+{
+  "date": "2026-11-30",
+  "source": "actual iPhone camera in existing user browser",
+  "selected": "affine_approx, ID3 enabled, measured A/B preserved",
+  "valid_samples_observed": [158, 342, 556],
+  "console_errors": [],
+  "physical_movement_ruler_validation": false,
+  "raw_images_and_csv_not_shared": true
+}

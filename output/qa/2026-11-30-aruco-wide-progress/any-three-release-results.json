@@ -1,0 +1,17 @@
+{
+  "synthetic_only": true,
+  "exact_geometry_cases": 30,
+  "strict_and_approximate_each_missing_0_1_2_3": true,
+  "origin_fixed_when_id0_hidden": true,
+  "two_references_and_target_lost_clear_pose": true,
+  "duplicate_each_reference_and_target_rejected": true,
+  "legacy_id3_ignored_until_enabled": true,
+  "browser_fixtures": [
+    "missing_none.png",
+    "missing_0.png",
+    "missing_1.png",
+    "missing_2.png",
+    "missing_3.png"
+  ],
+  "not_a_physical_accuracy_test": true
+}

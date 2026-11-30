@@ -1427,3 +1427,11 @@ A scoped shopping request kept the eBay sandbox distinct from the configured Woo
 ## 28 November 2026 · Native access and background source readback
 
 The native settings and authenticated desk response establish the Simulator’s local owner access. The retained server origin, device bearer state and installed data are separately identified in the [release checks](output/qa/2026-11-28-native-flight-reconfirmation/verification.md#normal-release). Three successive scheduled Gmail reads were observed during quiet hours.
+
+## 30 November 2026 · Hardware localisation wide-angle checkpoint
+
+Updated the standalone ArUco module from the latest main after PR151 was merged. Added explicit approximate wide-angle mapping, opt-in ID3 for any three of four references, compact controls with all features retained, and the live native-mode-select refresh fix. Pixel, strict mapping, detection, boundary/proximity, recording and 37-column CSV remain available. Shared portable model download and launcher remain unchanged; the dated ZIP is rebuilt without duplicate weights.
+
+Actual iPhone evidence includes 734 CSV rows / 590 TRACKING and later 158→342→556 valid trajectory samples after restoring the selected approximate setup. Only summaries are shared. Physical accuracy, four real occlusion cases, RIG input and Mini driving/charging are not accepted. [Module](research/2026-11-24-aruco-localisation/README.md) · [Read scope and local checks](output/qa/2026-11-30-aruco-wide-progress/verification.md).
+
+Published for group review on a separate codex branch and PR; no main merge, GitHub CI or deployment. Next: fixed-lens ruler comparison and each reference occlusion, then calibrated optics before real motion control.

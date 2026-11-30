@@ -1,6 +1,6 @@
 # Group 2 · Current handoff
 
-28 November 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
+30 November 2026, Hong Kong (hardware localisation updated; software status retains its dated evidence). The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
 ## Running software and ordinary conversation
 
@@ -34,8 +34,12 @@ The normal Gmail grant includes reading and sending after individual review. The
 
 The standard storefront is the WooCommerce sandbox. In a separate eBay sandbox check, a public seller displayed a unit price and ZIP-specific postage. Alice kept the two-unit total unverified when its hosted browser could not open the listing. [Named seller and price evidence](output/qa/2026-11-28-ebay-sandbox-price/verification.md). Stripe’s original test-mode charges and refunds were read independently on isolated merchant copies. The separate Link recurring test authorization has an issuer-fixture compatibility issue. eBay’s developer registration review remains pending. [Marketplace evidence](output/qa/2026-11-20-overseas-shopping-sandboxes/verification.md) · [eBay follow-up](output/qa/2026-11-21-shopping-next-step/verification.md). The organisation's billing, keys, customer data and operator allowances are kept outside Git. Previous paid acceptance trials retain their original closed status.
 
-## Hardware localisation
+## Hardware localisation · updated 30 November
 
-The standalone ArUco demo tracks ID 4 in pixels or uses the measured L-shaped markers 0, 1 and 2 for table-plane coordinates. The browser shows centimetres in L mode. The API and 37-column browser CSV store physical coordinates in millimetres. Camera calibration, obstacle accuracy and robot operation still require a physical trial. The hardware team’s next measurement is the two marker-centre distances with the camera fixed, followed by a comparison against ruler positions. [Hardware module and printable markers](research/2026-11-24-aruco-localisation/README.md) · [Synthetic tracking and packaging checks](output/qa/2026-11-24-aruco-progress/verification.md).
+The independent ArUco demo now supports opt-in approximate wide-angle tracking and any three of references0–3 when ID3 is explicitly enabled and placed at the far-left rectangle corner. Preserve the measured A/B and ID0 origin. The original strict mode remains available; a rejected strict calibration can recognise ID4 without producing any trajectory. For the agreed wide demonstration, select “广角演示（近似坐标与轨迹）” and enable ID3 if correctly placed. Do not leave that user's browser in strict mode after UI QA. Settings belong to each browser, not forced source defaults.
+
+The compact interface retains all controls and automatically visible priority alerts. The live mode selector no longer rewrites its native options every frame. UI L-mode units are cm, the API and37-column CSV use mm; pixel mode uses px and clears physical fields. Changing coordinate systems intentionally resets trajectories.
+
+Actual iPhone position and trajectory were observed (734CSVrows/590TRACKING; later158→342→556valid samples). Synthetic geometry, missing-reference and menu checks are separately documented. No ruler accuracy, full-table coverage, real occlusion matrix, RIG camera, motor route, fall prevention or wireless return acceptance. [Current source, ZIP and instructions](research/2026-11-24-aruco-localisation/README.md) · [Local checks](output/qa/2026-11-30-aruco-wide-progress/verification.md). Next hardware action: fix the lens and compare multiple ID4 positions against a ruler, then hide each reference in turn. This is a branch/PR update only; the running main application is unchanged.
 
 **Next step** — Read the original test card intent for its final captured amount. The existing evidence for direct traveller-card enablement and the Pi power comparison is preserved above.

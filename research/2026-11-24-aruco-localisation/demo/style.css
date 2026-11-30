@@ -424,3 +424,104 @@ button:focus-visible,.button:focus-visible,input:focus-visible,select:focus-visi
   outline:2px solid #259c90;
   outline-offset:3px
 }
+
+.approx-notice {font-size:12px;line-height:1.8;padding:10px 14px;border-left:3px solid #be852e;background:#fff2dc;color:#815b24;margin:0 0 16px}
+#message.approximate {border-color:#be852e;background:#fff2dc;color:#815b24}
+.l-method-label {display:block;font-size:12px;margin-top:14px}
+#lMethod {width:100%;font-size:12px;margin-top:6px;white-space:normal;padding:8px;border:1px solid #cdd9de;border-radius:5px;background:white;color:#315c57}
+
+/* Compact monitoring layout: the original controls and data stay available. */
+[hidden] {display:none!important}
+main {padding:24px 30px}
+header {margin-bottom:18px}
+h1 {font-size:23px}
+header p {font-size:12px;margin-top:5px}
+.toolbar {gap:8px}
+.tools-panel {margin:14px 0 0;border:1px solid #dce5e7;border-radius:7px;background:#fff}
+.tools-panel > summary,.marker-panel > summary,.obstacle-panel > summary,.stats-details > summary {
+  cursor:pointer;display:flex;align-items:center;gap:9px;list-style:none;font-size:12px;font-weight:500;color:#365b60;min-height:40px
+}
+.tools-panel > summary {padding:0 13px}
+.tools-panel > summary::before,.marker-panel > summary::before,.obstacle-panel > summary::before,.stats-details > summary::before {content:'›';font-size:19px;font-weight:400;transition:transform .15s}
+details[open] > summary::before {transform:rotate(90deg)}
+.tools-panel summary::-webkit-details-marker,.marker-panel summary::-webkit-details-marker,.obstacle-panel summary::-webkit-details-marker,.stats-details summary::-webkit-details-marker {display:none}
+.tools-panel > summary span {font-size:11px;color:#87979b;font-weight:400;margin-left:6px}
+.tools-panel[open] > summary {border-bottom:1px solid #e7edef}
+.tools-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:26px;padding:19px 17px 9px}
+.tools-grid h2 {font-size:12px;margin:0 0 15px;color:#3c6066}
+.tools-grid .camera-select {align-items:flex-end;flex-wrap:wrap;font-size:12px}
+.tools-grid .camera-select label {display:flex;align-items:center;gap:10px;min-width:0}
+.tools-grid select {border:1px solid #d8e0e3;padding:7px;border-radius:5px;background:white;font-size:12px;color:#315552;max-width:240px;min-width:0}
+.tools-grid .mode-controls {margin:15px 0 12px;gap:10px}
+.tools-grid .mode-controls span {flex-basis:100%;line-height:1.7}
+.tools-grid .detection-controls {gap:10px}
+.tools-grid .desk-tools {margin:10px 0}
+.tools-help {border-top:1px solid #edf1f2;margin:9px 17px 0;padding:12px 0 7px}
+.tools-help .phone-help {padding:0;border:0;margin:0;font-size:11px}
+.tools-help .footnote {margin:8px 0;font-size:11px}
+.overview-bar {display:flex;justify-content:space-between;align-items:center;gap:12px;position:relative;min-height:44px;border-bottom:1px solid #e0e8e8;margin-top:5px}
+.overview-main {display:flex;gap:13px;align-items:center;min-width:0;flex:1}
+#statusBrief {font-size:12px;color:#5e767c;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+#statusBrief::before {content:'';display:inline-block;width:6px;height:6px;background:#93a5a8;border-radius:50%;margin-right:8px;vertical-align:1px}
+#statusBrief[data-state=tracking]::before {background:#168274}
+#statusBrief[data-state=attention]::before {background:#be852e}
+#qualityBadge {font-size:10px;color:#916b30;white-space:nowrap}
+.status-details {flex-shrink:0}
+.status-details > summary {font-size:11px;color:#73898e;cursor:pointer;list-style:none;padding:7px 0 7px 12px}
+.status-details > summary::after {content:'⌄';padding-left:6px}
+.status-details .status-detail-body {position:absolute;z-index:20;right:0;top:calc(100% + 6px);width:min(620px,100%);border:1px solid #d7e3e5;border-radius:7px;padding:13px;background:white;box-shadow:0 8px 24px #193f4814}
+.status-detail-body #message,.status-detail-body .monitor-alerts p,.status-detail-body .approx-notice {font-size:11px;padding:8px 10px;line-height:1.7}
+.status-detail-body .approx-notice {margin:9px 0 0}
+.status-detail-body .monitor-alerts {gap:6px;margin-top:8px}
+.priority-alert {padding:9px 12px;font-size:12px;line-height:1.6;border-left:3px solid #c98927;color:#855a1e;background:#fff1df;margin-top:10px}
+.priority-alert.danger {background:#fde9e7;color:#9c312b;border-color:#c44b43}
+.inline-cancel {min-height:24px;padding:3px 8px;font-size:11px}
+.workspace {margin-top:17px;gap:22px;align-items:start}
+.panel-title {margin-bottom:6px;gap:8px}
+.source-caption {font-size:11px;color:#8a9b9f;line-height:1.4;margin:0 0 10px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.camera-stage {aspect-ratio:16/9}
+aside {padding:17px 18px}
+aside .panel-title {margin-bottom:12px}
+aside .panel-title h2 {font-size:13px}
+.axis {margin-bottom:17px;line-height:1.6}
+.pose {margin-bottom:15px}
+#trailInfo {margin:10px 0 14px}
+.marker-panel {margin-top:15px;border-top:1px solid #dfe7e8}
+.marker-panel > summary {min-height:43px}
+.marker-panel > summary #mappingMode {margin-left:auto;font-size:10px;color:#87999e;font-weight:400}
+.marker-table-wrap {padding-top:6px}
+.obstacle-panel {margin-top:5px;padding-top:3px}
+.obstacle-panel > summary {min-height:39px}
+.obstacle-panel > summary #objectCount {margin-left:auto;font-size:11px;color:#82959a;font-weight:400}
+.stats-details {border-top:1px solid #e6ecec;margin-top:2px;padding-top:2px}
+.stats-details dl {margin-top:4px}
+summary:focus-visible {outline:2px solid #259c90;outline-offset:2px;border-radius:4px}
+@media(max-width:800px) {
+  main {padding:19px 16px}
+  .tools-grid {grid-template-columns:1fr;gap:20px;padding:16px}
+  .tools-help {margin:0 16px}
+  .tools-panel > summary span {margin-left:auto;font-size:10px}
+  .overview-main {gap:8px;flex-wrap:wrap;padding:8px 0}
+  .workspace {gap:15px}
+  #qualityBadge {font-size:10px}
+}
+@media(max-width:480px) {
+  main {padding:17px 13px}
+  header {gap:10px;margin-bottom:14px}
+  header h1 {font-size:21px}
+  header button {font-size:12px;padding:7px 11px}
+  .toolbar {gap:7px}
+  .toolbar button,.toolbar .button {padding:8px 10px;font-size:12px;min-height:36px}
+  .tools-panel > summary span {max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #statusBrief {font-size:11px;max-width:200px}
+  .overview-bar {align-items:flex-start}
+  .status-details {padding-top:6px}
+  .source-caption {font-size:10px}
+  .camera-select {flex-wrap:wrap}
+  .camera-select label {max-width:100%}
+  .tools-grid select {max-width:210px}
+  .pose strong {font-size:27px}
+}
+
+.any-three-toggle {display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.7;margin:14px 0 5px;color:#315c57}
+.any-three-toggle input {width:auto;margin:0;accent-color:#16756b;flex-shrink:0}

@@ -1,7 +1,7 @@
 {
   "date": "2026-11-23",
-  "physical_camera_tested": false,
-  "iphone_stream_tested": false,
+  "physical_camera_tested": true,
+  "iphone_stream_tested": true,
   "printed_markers_tested": false,
   "four_reference_regression": {
     "video_frames": 60,
@@ -48,7 +48,7 @@
       1440,
       810
     ],
-    "physical_iphone_selection": "pending user connection"
+    "physical_iphone_selection": "2026-11-30 real Continuity Camera, approximate mode; earlier tests above are historical"
   },
   "limitations": [
     "Projected image rectangles are not true obstacle footprints",
@@ -174,5 +174,122 @@
     "advanced_corner_and_manual_modes_preserved": true,
     "browser_test_values_removed_after_validation": true,
     "physical_accuracy_validated": false
+  },
+  "physical_accuracy_tested": false,
+  "wide_approx_20261130": {
+    "source": "actual iPhone continuity camera selected by user; 0.5x confirmed by user",
+    "csv": "aruco_positions_1796029692802.csv",
+    "columns": 37,
+    "rows": 734,
+    "tracking": 590,
+    "x_mm_range": [
+      493.2533264160156,
+      595.4075317382812
+    ],
+    "y_mm_range": [
+      90.40696716308594,
+      156.22039794921875
+    ],
+    "method": "three_centres_affine_approx",
+    "precision_validated": false,
+    "not_lens_calibration": true,
+    "console_errors": [],
+    "original_ab_cm": [
+      100,
+      47
+    ],
+    "strict_regression_60_frames": true,
+    "screenshot_derived_geometry_reproduced": true,
+    "missing_refs_target_duplicate_degenerate_tested": true,
+    "api_approximate_metadata_verified": true,
+    "requires_explicit_selection": true,
+    "original_strict_threshold_unchanged": true,
+    "private_live_images_not_bundled": true
+  },
+  "any_three_references_20261130": {
+    "opt_in_field": "use_id3_reference",
+    "legacy_default": false,
+    "placement": "ID3 at far left; reference centres form a rectangle",
+    "strict_and_approximate_any_missing_0_1_2_3": true,
+    "generated_exact_geometry_cases": 30,
+    "detected_generated_image_api_cases": 5,
+    "id0_origin_stays_fixed": true,
+    "two_references_and_id4_lost_clear_position": true,
+    "duplicate_key_ids_rejected": true,
+    "original_four_reference_60_frame_regression": true,
+    "browser_checkbox_and_save_checked": true,
+    "browser_file_upload_matrix_not_run": "Chrome file URL upload permission unavailable; all combinations tested through detector and HTTP API instead",
+    "real_phone_all_occlusions_accuracy_tested": false,
+    "mapping_modes": [
+      "three_centres_affine_approx",
+      "four_centres_affine_approx"
+    ],
+    "csv_columns": 37,
+    "approximate_switching_may_jump": true
+  },
+  "mode_select_fix_20261130": {
+    "cause": "renderFrame repeatedly rewrote native select value and option text",
+    "fix": "update static mode controls only on state changes; frame updates only size label; guard unchanged select writes",
+    "regression": {
+      "passed": true,
+      "repeated_updates": 200,
+      "redundant_select_value_writes": 0,
+      "redundant_option_text_writes": 0,
+      "mode_switch_updates_once": true,
+      "configured_label_stable_in_pixel_mode": true,
+      "units_switch_between_px_and_cm": true,
+      "frame_renderer_does_not_touch_mode_control": true
+    },
+    "live_browser": {
+      "date": "2026-11-30",
+      "source": "actual iPhone Continuity Camera in existing user Chrome tab",
+      "page_reloaded_after_fix": true,
+      "switch_image_then_table_while_live": true,
+      "pixel_position_observed": [
+        766.0,
+        312.0
+      ],
+      "pixel_trajectory_samples_observed": [
+        1,
+        200,
+        358
+      ],
+      "table_processing_frame_counts_observed": [
+        164,
+        300
+      ],
+      "display_units_switched": [
+        "px",
+        "cm"
+      ],
+      "camera_still_running_after_switch": true,
+      "console_errors_or_warnings": [],
+      "calibration_modified": false,
+      "calibration_found_in_this_tab": "100x47 cm L shape, strict method, ID3 reference not enabled; preserved as found",
+      "native_popup_visual_open_state_verified": false,
+      "scope": "Mode-selection regression and live state switching; no new physical accuracy or driving validation"
+    }
+  },
+  "trajectory_restore_20261130": {
+    "source": "actual iPhone stream; user-approved wide demonstration",
+    "cause": "strict calibration rejected current wide-angle frame; no valid table pose",
+    "configuration_restored": {
+      "mode": "table",
+      "method": "affine_approx",
+      "use_id3_reference": true,
+      "ab_cm": [
+        100,
+        47
+      ]
+    },
+    "observed_valid_samples": [
+      158,
+      342,
+      556
+    ],
+    "console_errors": [],
+    "physical_accuracy_validated": false,
+    "browser_setting_not_forced_default": true,
+    "private_images_and_raw_csv_not_shared": true
   }
 }
