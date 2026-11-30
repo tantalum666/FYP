@@ -767,6 +767,9 @@ export function AssistantPanel({
       if (immersive && !suspended)
         showDelivery(result.kind === "reply" ? replyDelivery(result.delivery, result.message) : "neutral");
       conversationId.current = result.conversation_id;
+      if (result.desk_vision === "choose_source" && immersive && !suspended) {
+        onExpandedChange?.(true);
+      }
       if(result.conversation_id && result.live_flight_checkout){
         receiveFlight(result.conversation_id,result.live_flight_checkout);
         if(immersive && !suspended) onExpandedChange?.(true);
