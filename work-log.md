@@ -1439,3 +1439,5 @@ Published for group review on a separate codex branch and PR; no main merge, Git
 ## 30 November 2026 · Integrating Xu Ziqian’s visual recognition station
 
 Reviewed and corrected PR 192. Connected the same station to Alice’s ordinary conversation and camera controls. The owner chooses the source and can add the observed text to a draft. [Original-source and integrated checks](output/qa/2026-11-30-alice-desk-vision/verification.md).
+
+The normal Mac and original iPhone Simulator now run `7d1c69a5`. Both verified the typed source-picker entry and an observation in the normal composer. The original Pi was unreachable. [Normal release receipts](output/qa/2026-11-30-alice-desk-vision/verification.md#normal-release).
