@@ -1184,3 +1184,7 @@ The existing requirement calls for another buyer decision after a material chang
 The owner requested review, repair and merge of Xu Ziqian’s visual recognition contribution and its integration into Alice. Reuse the station's detector and controls. Process only a user-selected source on the connected desk and offer a text-only handoff to the conversation. Keep approximate geometry labelled and robot control separate. [Acceptance](output/qa/2026-11-30-alice-desk-vision/verification.md).
 
 The normal desk returned an upstream region refusal during acceptance. Direct requests to open the local source picker work without cloud inference. General conversation continues through its existing provider. Launchers use the selected release interpreter so optional vision modules follow the active version.
+
+## 30 November 2026 · Li Wenhua's posture monitor
+
+The owner approved repair and publication of Li's submitted monitor. Preserve its original thresholds and identify the author's work separately from integration repairs. Reuse the pinned landmark model and the desk observation adapter. Treat one-sided and bilateral references separately and reject interrupted or uncertain observations. Keep the three-second comparator available through the local monitor and opt-in replay evaluation. [Verification](output/qa/2026-11-30-li-posture-monitor/verification.md).

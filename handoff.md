@@ -34,6 +34,10 @@ The normal Gmail grant includes reading and sending after individual review. The
 
 The standard storefront is the WooCommerce sandbox. In a separate eBay sandbox check, a public seller displayed a unit price and ZIP-specific postage. Alice kept the two-unit total unverified when its hosted browser could not open the listing. [Named seller and price evidence](output/qa/2026-11-28-ebay-sandbox-price/verification.md). Stripe’s original test-mode charges and refunds were read independently on isolated merchant copies. The separate Link recurring test authorization has an issuer-fixture compatibility issue. eBay’s developer registration review remains pending. [Marketplace evidence](output/qa/2026-11-20-overseas-shopping-sandboxes/verification.md) · [eBay follow-up](output/qa/2026-11-21-shopping-next-step/verification.md). The organisation's billing, keys, customer data and operator allowances are kept outside Git. Previous paid acceptance trials retain their original closed status.
 
+## Posture monitoring
+
+Li Wenhua supplied PostureMonitor K with webcam input, keyboard calibration and a three-second tilt/head-down warning. The maintained local monitor and optional replay comparator reuse Alice's landmark adapter. Its controlled input checks are available in the [posture acceptance](output/qa/2026-11-30-li-posture-monitor/verification.md). Consenting participant evaluation remains open.
+
 ## Hardware localisation · updated 30 November
 
 Xu Ziqian’s ArUco station supports opt-in approximate wide-angle tracking and any three of references0–3 when ID3 is explicitly enabled and placed at the far-left rectangle corner. Preserve the measured A/B and ID0 origin. The original strict mode remains available; a rejected strict calibration can recognise ID4 without producing any trajectory. For the agreed wide demonstration, select “广角演示（近似坐标与轨迹）” and enable ID3 if correctly placed. Do not leave that user's browser in strict mode after UI QA. Settings belong to each browser, not forced source defaults.

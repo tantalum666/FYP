@@ -9,16 +9,18 @@ No accuracy claim is generated when labels or completed calibrations are missing
 import argparse
 import json
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from desk.posture import Observation, PostureEngine, PosturePreferences, features, classify  # noqa: E402
 
+from desk.posture_monitor import PostureMonitor  # noqa: E402
+
 CLASSES = ["within_reference", "forward", "side", "absent", "unknown"]
 
 
-def evaluate(rows, split="test"):
+def evaluate(rows, split="test", *, compare_li=False):
     participants = defaultdict(set)
     for row in rows:
         if row.get("split") not in {"development", "test"} or row.get("source") not in {
@@ -38,6 +40,12 @@ def evaluate(rows, split="test"):
     scored = 0
     unknown = 0
     for (participant, session), clip in grouped.items():
+        if len({row["source"] for row in clip}) != 1:
+            raise ValueError("A session cannot mix recorded and synthetic observations")
+        comparison = PostureMonitor() if compare_li else None
+        comparison_states = Counter()
+        alert_onsets = 0
+        last_comparison = None
         engine = PostureEngine()
         engine.configure(PosturePreferences(enabled=True))
         last_phase = None
@@ -59,6 +67,18 @@ def evaluate(rows, split="test"):
                 row["source"] == "recorded" and "live" or "replay",
                 session + "-evaluation",
             )
+            if comparison is not None:
+                if phase == "reference":
+                    comparison.read(observation, calibrate=True)
+                elif phase is None:
+                    reading = comparison.read(observation)
+                    comparison_states[reading.state] += 1
+                    if reading.state == "alert" and last_comparison != "alert":
+                        alert_onsets += 1
+                    last_comparison = reading.state
+                if phase:
+                    comparison.break_continuity()
+                    last_comparison = None
             if phase:
                 continue
             if len(engine.anchors) != 3:
@@ -131,6 +151,12 @@ def evaluate(rows, split="test"):
                 "sustained_with_reassessment": alert_metrics(temporal_prompts),
             }
         )
+        if compare_li:
+            records[-1]["li_geometric_monitor"] = {
+                "scored_state_counts": dict(comparison_states),
+                "alert_onsets": alert_onsets,
+                "calibration": "last valid reference sample in the labelled setup phase",
+            }
     if not scored:
         raise ValueError("No labelled observations to score")
     per_class = {}
@@ -168,11 +194,16 @@ def main():
     parser.add_argument("input", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--split", choices=["development", "test"], default="test")
+    parser.add_argument(
+        "--compare-li",
+        action="store_true",
+        help="Also run Li Wenhua's three-second geometric monitor on the same labelled replay.",
+    )
     args = parser.parse_args()
     if args.input.stat().st_size > 100_000_000:
         raise SystemExit("Split files larger than 100 MB")
     rows = [json.loads(line) for line in args.input.read_text().splitlines() if line.strip()]
-    report = evaluate(rows, args.split)
+    report = evaluate(rows, args.split, compare_li=args.compare_li)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
     print("Report saved; inspect data_sources and limitations before citing results.")
