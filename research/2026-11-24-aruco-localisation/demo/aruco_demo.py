@@ -106,16 +106,19 @@ def locate(markers, cfg):
                 raise ValueError('可见参照牌无法建立二维近似坐标。')
             mapping = np.vstack([affine.T,[0.,0.,1.]])
             result['approximation_note'] = '参照牌中心仿射近似；未校正广角畸变和透视误差，不能用于小车自动控制。'
-        elif use_three:
-            # Three centres cannot determine a homography. Use all 12 corners,
-            # with explicitly measured square sizes and fixed marker orientation.
+        elif not use_three:
+            world = np.float32([cfg['reference_centres_mm'][str(i)] for i in visible_references])
+            mapping = cv2.getPerspectiveTransform(pixels, world)
+        # In strict L mode the same measured squares must still agree when ID 3 reappears.
+        if not approximate and (use_three or l_shape):
             half = cfg.get('reference_marker_size_mm', 60)/2
             offsets = np.float32([[-half,half],[half,half],[half,-half],[-half,-half]])
             source = np.concatenate([by_id[i] for i in visible_references]).astype(np.float32)
             world = np.concatenate([offsets+cfg['reference_centres_mm'][str(i)] for i in visible_references]).astype(np.float32)
-            mapping, _ = cv2.findHomography(source, world, method=0)
-            if mapping is None:
-                raise ValueError('Cannot fit the three reference markers.')
+            if use_three:
+                mapping, _ = cv2.findHomography(source, world, method=0)
+                if mapping is None:
+                    raise ValueError('Cannot fit the three reference markers.')
             fitted = cv2.perspectiveTransform(source.reshape(1,-1,2), mapping)[0]
             residual = float(np.linalg.norm(fitted-world, axis=1).max())
             limit = max(3., half*.16)
@@ -126,12 +129,9 @@ def locate(markers, cfg):
                 result['geometry_hint'] = ('三牌角点与当前标定不一致。请按纸牌现在的位置填写码中心实测 X/Y，'
                     '不要临时摆牌却沿用默认桌角坐标；同时确认黑框边长、统一朝向及码面同高。')
                 if l_shape:
-                    result['geometry_hint'] = '三张参照牌已识别，但严格厘米换算未通过。广角畸变、角点误差或测量不一致都可能触发；0.5 倍演示可在桌面标定中选择“广角演示（近似）”。'
+                    result['geometry_hint'] = '已识别参照牌，但严格厘米换算未通过。广角畸变、角点误差或测量不一致都可能触发；0.5 倍演示可在桌面标定中选择“广角演示（近似）”。'
                 result['geometry_error_code'] = 'REFERENCE_CALIBRATION_MISMATCH'
-                raise ValueError('Three-reference corner fit disagrees with the configured sizes or orientation.')
-        else:
-            world = np.array([cfg['reference_centres_mm'][str(i)] for i in range(4)], np.float32)
-            mapping = cv2.getPerspectiveTransform(pixels, world)
+                raise ValueError('Reference corner fit disagrees with the configured sizes or orientation.')
         if not np.isfinite(mapping).all() or np.linalg.matrix_rank(mapping) < 3:
             raise ValueError("Invalid homography.")
     except (ValueError, np.linalg.LinAlgError) as error:

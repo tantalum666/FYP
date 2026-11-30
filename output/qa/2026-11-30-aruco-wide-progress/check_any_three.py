@@ -16,6 +16,13 @@ def markers(target=(500,200),missing=None,transform=H):
     items=[(i,corners(*base['reference_centres_mm'][str(i)],60,transform)) for i in range(4) if i!=missing]
     if missing!=4:items.append((4,corners(*target,40,transform)))
     return items
+# A fourth visible reference must not turn a rejected strict calibration into an accepted pose.
+for missing_id in (None, 3):
+    smaller_print = [(i, corners(*xy, 25, H)) for i, xy in enumerate(base['reference_centres_mm'].values()) if i != missing_id]
+    smaller_print.append((4, corners(500, 200, 40, H)))
+    rejected = d.locate(smaller_print, {**base, 'three_reference_method':'projective'})
+    assert rejected.get('geometry_error_code') == 'REFERENCE_CALIBRATION_MISMATCH' and rejected['pose'] is None
+    assert d.locate(smaller_print, {**base, 'three_reference_method':'affine_approx'})['coordinate_quality'] == 'approximate'
 cases=[]
 for method in ['affine_approx','projective']:
     cfg={**base,'three_reference_method':method};d.validate_layout(cfg)

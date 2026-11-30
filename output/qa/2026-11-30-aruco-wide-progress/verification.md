@@ -32,3 +32,7 @@
 更新共享模块README、product、decision-log、work-log和handoff的硬件章节，不改软件运行状态与原软件下一步。源默认值继续保留，用户选择仅在各自浏览器保存；测试结束应恢复其实际可用模式，切换单位会重置轨迹。
 
 下一步：固定同一镜头和支架，尺量多个ID4位置并逐一遮挡四张参照，保存误差与轨迹。进入实车控制前另做镜头标定／去畸变及物理安全验收。
+
+### Maintainer review of the proposed head
+
+At `10341640`, a synthetic 25 mm print with the strict L layout set to 60 mm was rejected with three visible references. Showing the fourth incorrectly returned a position. The reviewed correction checks all visible corners against the same physical tolerance after the four-centre fit. The opt-in affine estimate and the existing advanced four-centre mode retain their coordinate contracts.
