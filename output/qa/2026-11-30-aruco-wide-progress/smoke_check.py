@@ -85,13 +85,13 @@ with tempfile.TemporaryDirectory() as temporary:
     source = {'url': 'https://huggingface.co/opencv/opencv_zoo/resolve/test/model',
               'bytes': len(payload), 'sha256': hashlib.sha256(payload).hexdigest()}
     (model_root / 'models/model-source.json').write_text(json.dumps(source))
-    with patch.object(download_model, 'urlopen', return_value=BytesIO(payload)):
+    with patch('desk.tabletop.weights.urlopen', return_value=BytesIO(payload)):
         downloaded = download_model.ensure_model(model_root)
     assert downloaded.read_bytes() == payload
-    with patch.object(download_model, 'urlopen', side_effect=AssertionError('No repeat download')):
+    with patch('desk.tabletop.weights.urlopen', side_effect=AssertionError('No repeat download')):
         assert download_model.ensure_model(model_root) == downloaded
     downloaded.write_bytes(b'previous file')
-    with patch.object(download_model, 'urlopen', return_value=BytesIO(b'bad')):
+    with patch('desk.tabletop.weights.urlopen', return_value=BytesIO(b'bad')):
         try:
             download_model.ensure_model(model_root)
         except ValueError:

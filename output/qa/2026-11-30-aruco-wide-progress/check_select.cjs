@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
-const source=fs.readFileSync(require('path').join(__dirname,'../../../research/2026-11-24-aruco-localisation/demo/app.js'),'utf8');
+const source=fs.readFileSync(require('path').join(__dirname,'../../../desk-companion/frontend/src/workspace/media/station/app.js'),'utf8');
 const code=source.slice(source.indexOf('function updateModeUI()'),source.indexOf('function renderMarkerPositions('));
 let value='image',label='桌面定位 · 毫米坐标';let writes={value:0,option:0};const elements={};
 const select={options:[{},{}]};Object.defineProperty(select,'value',{get:()=>value,set:v=>{writes.value++;value=v;}});Object.defineProperty(select.options[1],'textContent',{get:()=>label,set:v=>{writes.option++;label=v;}});elements.coordinateMode=select;

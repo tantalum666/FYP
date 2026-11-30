@@ -621,6 +621,10 @@ class TextAssistant:
                 payload, owner=principal is None or principal.get("kind") == "owner"
             )
             if stepped is None:
+                from .tabletop.conversation import direct_offer
+
+                stepped = direct_offer(payload)
+            if stepped is None:
                 public_weather = answer_city_weather(self.runtime, payload, key, on_event=on_event)
         if cached is not None:
             reply = cached

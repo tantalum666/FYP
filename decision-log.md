@@ -1178,3 +1178,9 @@ The existing requirement calls for another buyer decision after a material chang
 - **用户决定：**实际演示用0.5倍广角，先接受近似坐标／轨迹；0–3任意缺一张仍定位ID4；界面简洁但不删功能。授权将本轮进度同步小组GitHub，延续独立分支／PR，不合并main、不部署。
 - **工程实现：**显式affine_approx模式不做去畸变、不假装完整透视校正，也不放宽严格角点阈值。ID3须按(0,B)放远左并主动启用，旧布局兼容。三／四中心模型一致，起点保持ID0，组合切换可跳动；缺参照或目标不复用旧位置。模式控件不随每帧重写，单位切换重置轨迹防止混合。
 - **验收边界：**真实手机的CSV与轨迹采样为功能证据；30个生成几何组合、五种解码／HTTP缺牌和菜单刷新检查不代表实物精度。源码、摘要和自制素材公开，室内实拍与原始CSV留本机。[本轮QA](output/qa/2026-11-30-aruco-wide-progress/verification.md)。
+
+## 30 November 2026 · Desk vision in ordinary Alice conversation
+
+The owner requested review, repair and merge of Xu Ziqian’s visual recognition contribution and its integration into Alice. Reuse the station's detector and controls. Process only a user-selected source on the connected desk and offer a text-only handoff to the conversation. Keep approximate geometry labelled and robot control separate. [Acceptance](output/qa/2026-11-30-alice-desk-vision/verification.md).
+
+The normal desk returned an upstream region refusal during acceptance. Direct requests to open the local source picker work without cloud inference. General conversation continues through its existing provider. Launchers use the selected release interpreter so optional vision modules follow the active version.

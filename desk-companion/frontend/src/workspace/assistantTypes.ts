@@ -114,6 +114,7 @@ export interface ProposalDecisionReply {
   job?: { id: string };
 }
 export interface Reply {
+  desk_vision?: "choose_source";
   history_ids?: [string, string];
   history_at?: string;
   catch_up_ref?: string;

@@ -1,0 +1,60 @@
+.dialog.wide.desk-vision-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  background: #f5f7f8;
+  color: #203238;
+  color-scheme: light;
+}
+.desk-vision-dialog .dialog-header,
+.desk-vision-dialog .dialog-footer {
+  flex: none;
+  background: #f5f7f8;
+  color: #203238;
+  border-color: #cfdbda;
+}
+.desk-vision-dialog .dialog-header :is(h2, button) {
+  color: inherit;
+}
+.desk-vision-dialog .dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.desk-vision-dialog .dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 20px max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid #cfdbda;
+}
+.desk-vision-dialog .dialog-footer button {
+  background: #18685e;
+  color: white;
+}
+.desk-vision-dialog .dialog-footer button:disabled {
+  background: #e2e9e8;
+  color: #596966;
+  opacity: 1;
+}
+.dialog.desk-vision-dialog .dialog-body p.desk-vision-note {
+  color: #435d60;
+  margin: 0 0 0.6rem;
+}
+.desk-vision-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+.desk-vision-summary output {
+  flex: 1 1 20rem;
+  overflow-wrap: anywhere;
+  color: #203238;
+}
+.desk-vision-summary .text-button {
+  color: #17665c;
+}

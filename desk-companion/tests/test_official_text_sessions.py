@@ -104,6 +104,25 @@ def test_read_call_is_bound_to_pending_turn_and_lost_ack_reuses_result(desk):
     assert len([v for v in r.assistant.audit.listing(20) if v["tool"] == "owner_clock"]) == 1
 
 
+def test_vision_offer_does_not_read_a_frame_or_start_a_camera(desk):
+    _, client, api = desk
+    api.next_calls = [("desk_vision_open", {})]
+    reply = send(client, "desk-vision", "I am organising my workbench. How can you identify the items for me?").json()
+    assert reply["desk_vision"] == "choose_source" and reply["camera_started"] is False
+    tool = next(t for t in api.creations[0]["agent"]["tools"] if t["name"] == "desk_vision_open")
+    assert tool["parameters"]["properties"] == {}
+    # The Session receives only the normal local-reply receipt. Camera and frame data stay out.
+    assert json.loads(api.functions[0][0][0]["output"]) == {"kind": "reply", "saved": False}
+
+
+@pytest.mark.parametrize("question", ["What objects are on my desk?", "帮我看看桌上有哪些物品，先让我选择一张桌面照片。", "打開桌面識別"])
+def test_an_explicit_request_for_desk_vision_works_locally(desk, question):
+    _, client, api = desk
+    answer = send(client, "explicit-vision", question).json()
+    assert answer["desk_vision"] == "choose_source" and answer["mode"] == "local_rules"
+    assert not answer["camera_started"] and not api.creations and not api.functions
+
+
 def test_lost_draft_ack_keeps_one_local_review_and_no_task_write(desk):
     r, c, api = desk
     api.next_calls = [("task_create_draft", {"title": "Check the museum hours"})]

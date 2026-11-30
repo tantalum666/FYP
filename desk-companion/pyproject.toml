@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tabletop = ["opencv-contrib-python==5.0.0.93", "pillow>=12,<13"]
 browser = ["playwright==1.62.0"]
 vision = [
     "mediapipe==0.10.35; sys_platform == 'darwin'",

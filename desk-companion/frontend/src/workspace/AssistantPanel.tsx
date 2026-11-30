@@ -24,6 +24,8 @@ import { proposalDecisionNotice } from "./proposalDecision";
 import { personalContextVisible } from "./personal/types";
 import type { ReactNode } from "react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -99,6 +101,7 @@ import {
 } from "./conversationTranscript";
 import { ToolActivity, type ToolCall } from "./ToolActivity";
 import { MediaDevicePanel } from "./media/MediaDevicePanel";
+const DeskVisionPanel = lazy(() => import("./media/DeskVisionPanel"));
 import { useAliceWake } from "./wake/useAliceWake";
 
 export function AssistantPanel({
@@ -203,7 +206,7 @@ export function AssistantPanel({
     data?.principal.kind === "owner" &&
     !!data.personal_context_visible;
   const [fileDrag, setFileDrag] = useState(false);
-  const [mediaOpen, setMediaOpen] = useState(false);
+  const [mediaOpen, setMediaOpen] = useState<"devices" | "vision" | null>(null);
   const [jobs, setJobs] = useState<ComputerJob[]>([]);
   const [jobsError, setJobsError] = useState<unknown>(null);
   const [jobActionError, setJobActionError] = useState<unknown>(null);
@@ -348,7 +351,7 @@ export function AssistantPanel({
     });
   }, [text, busy, chatFiles.files.length, onStateChange]);
   useEffect(() => {
-    if (suspended) setMediaOpen(false);
+    if (suspended) setMediaOpen(null);
   }, [suspended]);
   const speechText = useRef({ user: "", assistant: "" });
   const activityReading = useRef(false);
@@ -490,7 +493,7 @@ export function AssistantPanel({
       owner.current &&
       !!data?.voice.configured &&
       !!data.voice.wake_word?.available,
-    paused: suspended || unavailable || mediaOpen,
+    paused: suspended || unavailable || mediaOpen !== null,
     engaged: voiceState !== "idle" || busy || microphone,
     onWake: () => startVoice(true),
     ownerKey: owner.current ? data?.principal.id : undefined,
@@ -764,6 +767,9 @@ export function AssistantPanel({
       if (immersive && !suspended)
         showDelivery(result.kind === "reply" ? replyDelivery(result.delivery, result.message) : "neutral");
       conversationId.current = result.conversation_id;
+      if (result.desk_vision === "choose_source" && immersive && !suspended) {
+        onExpandedChange?.(true);
+      }
       if(result.conversation_id && result.live_flight_checkout){
         receiveFlight(result.conversation_id,result.live_flight_checkout);
         if(immersive && !suspended) onExpandedChange?.(true);
@@ -822,6 +828,7 @@ export function AssistantPanel({
             orderKey:
               card && (!result.commerce_note || (card.kind === "flight" && card.calendar_preview)) ? orderKey(card) : undefined,
             orderVersion: card?.version,
+            deskVision: result.desk_vision === "choose_source",
             catchUpRef: result.catch_up_ref,
             choices: result.flight_alternatives,
             commerceChat: privateChat,
@@ -1283,6 +1290,13 @@ export function AssistantPanel({
                 : ""),
           );
         }
+        if (event.type === "desk_vision_offer" && event.conversation_id === conversationId.current) {
+          const id = "desk-vision/" + transcriptSession + "/" + event.turn_id;
+          setTurns(old => old.some(turn => turn.id === id) ? old : [...old, {
+            id, role: "assistant", body: "", deskVision: true,
+          }]);
+          if (immersive && !suspended) onExpandedChange?.(true);
+        }
         if(event.type === "flight_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.live_flight_checkout){
           receiveFlight(event.conversation_id,event.live_flight_checkout);
           if(immersive && !suspended) onExpandedChange?.(true);
@@ -1536,6 +1550,12 @@ export function AssistantPanel({
     ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
+    if (turn.deskVision) return <>
+      {turn.body && <p>{turn.body}</p>}
+      <button type="button" className="secondary" onClick={() => setMediaOpen("vision")}>
+        <Camera size={16} />{t("Open desk vision", "打开桌面识别")}
+      </button>
+    </>;
     if (turn.catchUpRef && turn === latestCatchUp) {
       const label = t("Mark these updates as read", "把这些进展标为已读");
       return <>
@@ -1600,10 +1620,19 @@ export function AssistantPanel({
         }
       }}
     >
-      {mediaOpen && !suspended && (
+      {mediaOpen === "vision" && !suspended && (
+        <Suspense fallback={null}><DeskVisionPanel t={t} onClose={() => setMediaOpen(null)} onUse={(summary) => {
+          setText(previous => previous ? previous + "\n" + summary : summary);
+          setMediaOpen(null); setView("chat"); onExpandedChange?.(true);
+          if (microphone) void switchToText();
+          requestAnimationFrame(() => composer.current?.focus());
+        }} /></Suspense>
+      )}
+      {mediaOpen === "devices" && !suspended && (
         <MediaDevicePanel
           t={t}
-          onClose={() => setMediaOpen(false)}
+          onDeskVision={() => setMediaOpen("vision")}
+          onClose={() => setMediaOpen(null)}
           voiceActive={voiceActive}
           canShare={
             voiceActive &&
@@ -1720,7 +1749,7 @@ export function AssistantPanel({
             <button
               onClick={() => {
                 setMenu(false);
-                setMediaOpen(true);
+                setMediaOpen("devices");
               }}
             >
               <Camera size={18} />
@@ -2003,7 +2032,7 @@ export function AssistantPanel({
                   className="icon-button"
                   aria-label={t("Camera & microphone", "摄像头与麦克风")}
                   title={t("Camera & microphone", "摄像头与麦克风")}
-                  onClick={() => setMediaOpen(true)}
+                  onClick={() => setMediaOpen("devices")}
                 >
                   <Camera size={20} />
                 </button>
@@ -2140,7 +2169,7 @@ export function AssistantPanel({
                   type="button"
                   className="icon-button assistant-camera"
                   aria-label={t("Camera & microphone", "摄像头与麦克风")}
-                  onClick={() => setMediaOpen(true)}
+                  onClick={() => setMediaOpen("devices")}
                 >
                   <Camera size={20} />
                 </button>

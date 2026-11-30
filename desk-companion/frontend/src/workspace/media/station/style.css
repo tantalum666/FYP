@@ -1,4 +1,4 @@
-:root {
+:root, :host {
   font-family:"Inter","PingFang SC","Microsoft YaHei",sans-serif;
   color:#1e3339;
   background:#f5f7f8;
@@ -525,3 +525,17 @@ summary:focus-visible {outline:2px solid #259c90;outline-offset:2px;border-radiu
 
 .any-three-toggle {display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.7;margin:14px 0 5px;color:#315c57}
 .any-three-toggle input {width:auto;margin:0;accent-color:#16756b;flex-shrink:0}
+
+/* Alice's quick view uses the same controls as the standalone calibration station. */
+:host { display:block; color:#203238; background:#f5f7f8; border-radius:12px; overflow:hidden; }
+:host main { padding:12px; }
+:host header > div { display:none; }
+:host(:not([data-details])) :is(header, #toolsPanel, aside, .camera-panel details, #record, #export, .overview-bar) { display:none; }
+:host(:not([data-details])) .workspace { display:block; }
+:host(:not([data-details])) .camera-panel .panel-title { display:none; }
+:host(:not([data-details])) .camera-panel { min-width:0; }
+:host(:not([data-details])) .camera-stage { max-height:38dvh; margin-inline:auto; }
+:host .toolbar { flex-wrap:wrap; }
+:host button, :host .toolbar label[for="file"] { min-height:36px; }
+
+:host(:not([data-details])) :is(.source-caption, #pause:disabled, .camera-stage:has(#empty:not([hidden])), .playback:has(#seek:disabled)) { display:none; }

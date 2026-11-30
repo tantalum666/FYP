@@ -101,6 +101,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("task_query", "read", TaskQuery),
         Capability("task_create_draft", "draft", TaskInput),
         Capability("task_change_draft", "draft", TaskChange),
+        Capability("desk_vision_open", "read", EmptyArgs),
         Capability("device_status", "read", EmptyArgs),
         Capability("stop_physical_outputs", "stop", EmptyArgs, text=False),
         Capability("device_feedback_draft", "draft", FeedbackDraft, text=False),

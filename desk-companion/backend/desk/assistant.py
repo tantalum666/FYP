@@ -51,6 +51,7 @@ from .owner_plan import ProposePlan, propose_plan
 from .tool_policy import audit_suppressed, memory_blocked, outcome_message
 from .next_step import answer_next_step
 from .routine_chat import TOOL as ROUTINE_SKIP_TOOL, RoutineSkipDraft, selected_choice
+from .tabletop.conversation import picker as desk_vision_picker
 from .routines import RoutineAction
 from .recall import cited_id, classify, matching, render, set_focus, zone_of
 
@@ -263,6 +264,11 @@ TOOLS = [
         "name": "task_change_draft",
         "description": "Prepare an update, progress note, pause, snooze, cancel, reopen or completion for a saved task. Query the current ID and version first. Completion requires explicit user evidence; confirmation remains in the UI.",
         "parameters": TaskChange.model_json_schema(),
+    },
+    {
+        "name": "desk_vision_open",
+        "description": "Offer Alice's local desk vision when the user wants to see objects on their physical desk, locate ArUco markers or track the marked robot. The user chooses a camera, file or generated sample. No pixels are obtained by this function. If the user already provided a recognition summary, answer from it.",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "device_status",
@@ -793,6 +799,8 @@ class AssistantService:
                 if not arguments.keys() - {"language"}:
                     arguments = {**arguments, "period": "today"}
                 return self.runtime.data.weather_provider.query(WeatherQuery.model_validate(arguments))
+            if name == "desk_vision_open" and not arguments:
+                return desk_vision_picker()
             if name == "device_status" and not arguments:
                 return {
                     "outputs": self.runtime.outputs.snapshot(),

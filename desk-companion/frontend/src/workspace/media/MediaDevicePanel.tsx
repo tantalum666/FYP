@@ -39,12 +39,14 @@ export function MediaDevicePanel({
   voiceActive,
   canShare,
   onShare,
+  onDeskVision,
 }: {
   t: Translate;
   onClose: () => void;
   voiceActive: boolean;
   canShare: boolean;
   onShare: (video: HTMLVideoElement) => void;
+  onDeskVision: () => void;
 }) {
   const cameraCapture = useRef(new LocalCapture());
   const micCapture = useRef(new LocalCapture());
@@ -227,6 +229,9 @@ export function MediaDevicePanel({
           "预览留在本机，选择分享后才发送画面。",
         )}
       </p>
+      <div className="workspace-inline-actions"><button type="button" className="secondary" onClick={onDeskVision}>
+        {t("Desk vision", "桌面识别")}
+      </button></div>
       <div className="media-camera-preview">
         <video
           ref={video}
