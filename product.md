@@ -326,3 +326,7 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 ## 2026-11-30 · 对话中的桌面识别
 
 用户要求把 Xu Ziqian 的视觉识别方案接入日常 Alice。对话和摄像头菜单可以打开同一个识别界面。选定的画面在连接的桌面即时处理。带入对话先生成文字草稿，发送沿用普通对话权限。支持物品识别、定位牌像素位置及显式标定后的严格或广角近似轨迹。物理精度需用固定相机和尺量另验。[使用与安装](desk-companion/docs/desk-vision.md)。
+
+## 30 November 2026 · PostureMonitor K
+
+Li Wenhua's webcam monitor provides a local single-reference geometric comparison alongside the existing three-pose daily coaching engine. The maintained CLI and labelled replay evaluator share the desk observation format. The measured signals, public-clip inference and human-validation boundary are recorded in the [contribution verification](output/qa/2026-11-30-li-posture-monitor/verification.md).

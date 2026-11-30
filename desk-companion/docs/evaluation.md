@@ -62,3 +62,7 @@ start_seconds,end_seconds,expected,calibration_pose
 合成回放的三步标定、持续前倾、仍偏离复测已在浏览器操作；HTTP、事务、隐私、重启、配对、草稿与协议测试在隔离库执行。MediaPipe用空帧推理，唤醒模型用合成静音推理。评价脚本另运行404个标注的合成评分帧，并验证分组泄漏会被拒绝。
 
 这些结果用于验证代码路径，不构成真实准确率、唤醒成功率、医疗效果或商业收益。详细证据见[本轮QA](../../output/qa/software-completion-2026-10-02/verification.md)。
+
+## Li Wenhua's geometric comparator
+
+`--compare-li` also reports alert onsets and per-state counts for the calibrated three-second monitor on each scored clip. Setup frames are excluded and recorded and synthetic sources must use separate sessions. [Monitor and assumptions](li-posture-monitor.md).
