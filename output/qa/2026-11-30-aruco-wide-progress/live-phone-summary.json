@@ -1,0 +1,22 @@
+{
+  "source": "actual iPhone continuity camera selected by user; 0.5x confirmed by user",
+  "columns": 37,
+  "rows": 734,
+  "tracking": 590,
+  "x_mm_range": [
+    493.2533264160156,
+    595.4075317382812
+  ],
+  "y_mm_range": [
+    90.40696716308594,
+    156.22039794921875
+  ],
+  "method": "three_centres_affine_approx",
+  "precision_validated": false,
+  "not_lens_calibration": true,
+  "console_errors": [],
+  "original_ab_cm": [
+    100,
+    47
+  ]
+}

@@ -33,43 +33,81 @@ try { if (localStorage.getItem('arucoCoordinateModeV1') === 'table') coordinateM
 
 function updateModeUI() {
   const image = coordinateMode === 'image';
-  const simple = isLShape();
-  $('coordinateMode').value = coordinateMode;
-  $('coordinateMode').options[1].textContent = simple ? '三牌定位 · 厘米位置' : '桌面定位 · 毫米坐标';
+  const simple = isLShape(), approximate = isApproximate();
+  // Rewriting a native select while its popup is open can close or flicker it.
+  const modeSelect = $('coordinateMode');
+  if (modeSelect.value !== coordinateMode) modeSelect.value = coordinateMode;
+  const configuredSimple = layout?.reference_layout_mode === 'l_shape';
+  const tableLabel = configuredSimple && layout.three_reference_method === 'affine_approx' ? '广角三牌 · 近似厘米' : configuredSimple ? '三牌定位 · 厘米位置' : '桌面定位 · 毫米坐标';
+  if (modeSelect.options[1].textContent !== tableLabel) modeSelect.options[1].textContent = tableLabel;
   $('xUnit').textContent = $('yUnit').textContent = image ? 'px' : simple ? 'cm' : 'mm';
-  $('xLabel').textContent = simple ? '相对 ID 0：左右位置' : 'X 坐标';
-  $('yLabel').textContent = simple ? '相对 ID 0：前后位置' : 'Y 坐标';
-  $('mapTitle').textContent = image ? '画面轨迹' : simple ? 'L 形测试区域' : '桌面位置';
+  $('xLabel').textContent = approximate ? '左右位置（近似）' : simple ? '相对 ID 0：左右位置' : 'X 坐标';
+  $('yLabel').textContent = approximate ? '前后位置（近似）' : simple ? '相对 ID 0：前后位置' : 'Y 坐标';
+  $('mapTitle').textContent = image ? '画面轨迹' : approximate ? '广角演示 · 近似位置' : simple ? 'L 形测试区域' : '桌面位置';
   $('axisNote').textContent = image ? '画面左上角为原点，X 向右、Y 向下；朝向 0° 指向画面上方。' : simple ? 'ID 0 中心为起点；向右、向远侧为正数，单位厘米。' : '左近角为原点，X 向右、Y 向远侧。';
-  $('modeHint').textContent = image ? '固定摄像头，移动 ID 4 即可；不需要量纸牌位置。' : simple ? '同时看清 0、1、2，移动 ID 4；两段间距已记录，不用计算 X/Y。' : '需按实测位置填写桌面标定；三牌备用需统一朝向和黑框边长。';
-  $('tableSize').textContent = image ? `${currentFrameSize[0]} × ${currentFrameSize[1]} px` : layout ? `${layout.table_width_mm/10} × ${layout.table_depth_mm/10} cm${simple ? ' · 测试区' : ''}` : '等待标定';
-  $('coordinateNote').textContent = image ? '五张牌均显示画面像素坐标。ID 4 可见即可记录轨迹，无需四角牌齐全；结果不代表桌面厘米位置。请固定摄像头，切换模式或输入会重新统计。' : simple ? '0、1、2 的位置由两段实测间距生成，ID 4 为视觉计算值，ID 3 不参与。此区域不是整张桌面的边界；CSV 仍以明确标注的毫米列保存。' : 'ID 0–3 的桌面坐标为尺量输入的标定值；ID 4 为视觉计算值。码丢失或映射不可用时毫米坐标留空。';
+  $('modeHint').textContent = image ? '固定摄像头，移动 ID 4 即可；不需要量纸牌位置。' : simple ? (isAnyThree() ? '0–3 中任意三张可见即可定位 ID 4；少于三张时停止输出。' : '同时看清 0、1、2，移动 ID 4；两段间距已记录，不用计算 X/Y。') : '需按实测位置填写桌面标定；三牌备用需统一朝向和黑框边长。';
+  updateFrameSizeUI();
+  $('coordinateNote').textContent = image ? '五张牌均显示画面像素坐标。ID 4 可见即可记录轨迹，无需四角牌齐全；结果不代表桌面厘米位置。请固定摄像头，切换模式或输入会重新统计。' : simple ? (isAnyThree() ? '0–3 按图组成矩形，固定位置由 A/B 记录；ID 4 为计算值。ID 0 不可见时仍沿用它的位置作起点。' : '0、1、2 的位置由两段实测间距生成，ID 4 为视觉计算值，ID 3 不参与。此区域不是整张桌面的边界；CSV 仍以明确标注的毫米列保存。') : 'ID 0–3 的桌面坐标为尺量输入的标定值；ID 4 为视觉计算值。码丢失或映射不可用时毫米坐标留空。';
+  $('approxNotice').hidden = !approximate;
+  $('qualityBadge').hidden = !approximate;
+  if (approximate) {
+    $('modeHint').textContent=isAnyThree() ? '0–3 中任意三张可见 + ID 4；保持相机和四张参照牌固定，坐标为近似值。' : '同时看清 0、1、2，移动 ID 4；这是三牌中心近似演示，未完成镜头校正。';
+    $('coordinateNote').textContent='参照牌位置来自 A/B 测量，ID 4 是近似计算值。CSV 的 mapping_mode 标明三牌或四牌 affine_approx，毫米列也为近似值；不用于小车控制。';
+  }
   $('objectProjectionNote').textContent = image ? '橙色框是画面物品识别框，不代表实际桌面占地。' : '橙色区域为识别框的平面投影估计，尚不能直接作为车辆避障边界。';
   $('markerTableX').hidden = $('markerTableY').hidden = image;
-  $('markerTableX').textContent = simple ? '左右位置 (cm)' : '桌面 X (mm)';
-  $('markerTableY').textContent = simple ? '前后位置 (cm)' : '桌面 Y (mm)';
+  $('markerTableX').textContent = approximate ? '近似左右 (cm)' : simple ? '左右位置 (cm)' : '桌面 X (mm)';
+  $('markerTableY').textContent = approximate ? '近似前后 (cm)' : simple ? '前后位置 (cm)' : '桌面 Y (mm)';
+}
+function updateFrameSizeUI() {
+  const size = coordinateMode === 'image' ? `${currentFrameSize[0]} × ${currentFrameSize[1]} px` : layout ? `${layout.table_width_mm/10} × ${layout.table_depth_mm/10} cm${isLShape() ? ' · 测试区' : ''}` : '等待标定';
+  if ($('tableSize').textContent !== size) $('tableSize').textContent = size;
 }
 function isLShape() { return coordinateMode === 'table' && layout?.reference_layout_mode === 'l_shape'; }
+function isApproximate() { return isLShape() && layout.three_reference_method === 'affine_approx'; }
+function isAnyThree() { return isLShape() && layout.use_id3_reference === true; }
+function configuredReferenceIds() { return isLShape() && !isAnyThree() ? [0,1,2] : [0,1,2,3]; }
 
 function renderMarkerPositions(result = {}) {
   const positions = result.marker_positions || [0,1,2,3,4].map((id) => ({id}));
   $('markerPositions').replaceChildren(...positions.map((marker) => {
     const row = document.createElement('tr'); row.dataset.marker = marker.id;
     const divisor = isLShape() ? 10 : 1;
-    const values = [`ID ${marker.id}`,isLShape() && marker.id === 3 ? '未参与标定' : marker.duplicate ? '重复 ID' : marker.visible ? (marker.id < 4 ? '参照可见' : '移动目标') : '未识别',
+    const values = [`ID ${marker.id}`,isLShape() && !isAnyThree() && marker.id === 3 ? '未参与标定' : marker.duplicate ? '重复 ID' : marker.visible ? (marker.id < 4 ? '参照可见' : isApproximate() ? '移动目标 · 近似' : '移动目标') : '未识别',
       marker.image_px ? marker.image_px.map((v) => v.toFixed(1)).join(', ') : '—',
       ...(coordinateMode === 'table' ? [marker.table_mm ? (Number(marker.table_mm[0])/divisor).toFixed(1) : '—',
       marker.table_mm ? (Number(marker.table_mm[1])/divisor).toFixed(1) : '—'] : [])];
     for (const value of values) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); }
     return row;
   }));
-  $('mappingMode').textContent = coordinateMode === 'image' ? '免测量 · 画面像素' : isLShape() && result.mapping_mode ? 'L 形三牌定位' : result.mapping_mode === 'four_centres' ? '四牌中心标定' :
+  $('mappingMode').textContent = coordinateMode === 'image' ? '免测量 · 画面像素' : result.mapping_mode === 'four_centres_affine_approx' ? '四牌可见 · 仿射近似' : result.mapping_mode === 'three_centres_affine_approx' ? `三牌近似 · 参照 ${result.reference_ids_used?.join(' / ') || ''}` : isLShape() && result.mapping_mode ? 'L 形三牌定位' : result.mapping_mode === 'four_centres' ? '四牌中心标定' :
     result.mapping_mode === 'three_marker_corners' ? '三牌角点备用标定' : '等待标定参照';
 }
 
 function message(text, type = '') {
   $('message').textContent = text;
   $('message').className = type;
+  $('statusBrief').textContent = text;
+  $('statusBrief').title = text;
+  $('statusBrief').dataset.state = type === 'success' || type === 'approximate' ? 'tracking' : type === 'error' ? 'attention' : 'idle';
+}
+function updateCompactStatus(result) {
+  const names={TRACKING:'ID 4 定位中',TARGET_LOST:'未看到 ID 4',DUPLICATE_ID:'定位牌 ID 重复',INVALID_GEOMETRY:'标定未通过，查看状态详情',OUTSIDE_TABLE:'ID 4 超出测试区域'};
+  const required=configuredReferenceIds();
+  const missing=required.filter(id=>!result.ids?.includes(id));
+  let text=names[result.status] || '等待画面';
+  if (result.status==='WAITING_REFERENCES') text=isAnyThree() ? `参照牌不足 ${4-missing.length}/3 · 需再看到 ${missing.map(id=>`ID ${id}`).join(' 或 ')}` : `缺少参照牌：${missing.map(id=>`ID ${id}`).join('、')}`;
+  if (result.status==='TRACKING' && isApproximate()) text='ID 4 近似定位中';
+  if (drawingDesk) text=`圈选桌面范围 · ${deskDraft.length} / 4 个角`;
+  $('statusBrief').textContent=text;
+  $('statusBrief').title=$('message').textContent;
+  $('statusBrief').dataset.state=result.status==='TRACKING' ? 'tracking' : 'attention';
+  const alerts=[];
+  if (['OUTSIDE','CROSSING_EDGE','NEAR_EDGE'].includes(result.edge_status)) alerts.push(result.edge_message);
+  if (['OVERLAPPING','NEAR_OBSTACLE'].includes(result.proximity_status)) alerts.push(result.proximity_message);
+  $('priorityAlert').hidden=!alerts.length;
+  $('priorityAlert').textContent=alerts.filter(Boolean).join('　');
+  $('priorityAlert').className='priority-alert'+(['OUTSIDE','CROSSING_EDGE'].includes(result.edge_status)||result.proximity_status==='OVERLAPPING' ? ' danger' : '');
 }
 function confidenceText(object) {
   return Number.isFinite(object.confidence) ? `${Math.round(object.confidence*100)}%` : '变化检测';
@@ -81,6 +119,7 @@ function resetMonitoring() {
 }
 function updateMonitorControls() {
   const region = deskPolygon || resolvedDeskPolygon;
+  $('cancelDeskDraw').hidden = !drawingDesk;
   $('markDesk').disabled = !lastResult;
   $('clearDesk').disabled = !region;
   $('captureEmpty').disabled = !lastResult || !region || drawingDesk;
@@ -146,13 +185,14 @@ function clearPose() {
   $('edgeAlert').textContent = '当前未采样，无法确认实时越界状态。'; $('edgeAlert').className = 'monitor-neutral';
   $('proximityAlert').textContent = '当前未采样，不更新 ID 4 与障碍物的距离提示。'; $('proximityAlert').className = 'monitor-neutral';
   $('obstacleAlert').textContent = '当前未采样，暂停时不更新障碍提示。'; $('obstacleAlert').className = 'monitor-neutral';
+  $('priorityAlert').hidden=true;
   renderMarkerPositions();
   drawMap(null);
 }
 function updateRecordingFrame() {
   recordContext.fillStyle = '#f5f7f8'; recordContext.fillRect(0,0,1440,810);
   recordContext.fillStyle = '#203d45'; recordContext.font = '26px sans-serif';
-  recordContext.fillText(coordinateMode === 'image' ? 'ArUco 像素轨迹演示' : 'ArUco 桌面定位测试',28,42);
+  recordContext.fillText(coordinateMode === 'image' ? 'ArUco 像素轨迹演示' : isApproximate() ? 'ArUco 广角三牌近似演示' : 'ArUco 桌面定位测试',28,42);
   recordContext.font = '17px sans-serif'; recordContext.fillText(sourceLabel,28,75);
   if (cameraCanvas.width) recordContext.drawImage(cameraCanvas,24,100,920,540);
   recordContext.drawImage(mapCanvas,965,130,450,225);
@@ -168,6 +208,7 @@ function updateRecordingFrame() {
   recordContext.font = '17px sans-serif';
   recordContext.fillText($('message').textContent,28,690);
   recordContext.fillText(`有效定位 ${validCount} / ${rows.length} 帧`,28,730);
+  if (isApproximate()) {recordContext.fillStyle='#a56b20';recordContext.fillText('近似坐标 · 未校正镜头畸变 · 不能用于小车自动控制',28,755);}
   if (sourceType === 'sample') {
     recordContext.fillStyle = '#a84d31'; recordContext.fillText('生成样本 · SYNTHETIC TEST INPUT',28,770);
   }
@@ -252,7 +293,7 @@ function drawMap(pose) {
   c.strokeRect(left,bottom-depth*scale,width*scale,depth*scale);
   c.fillStyle = '#55736c'; c.font = '22px sans-serif';
   for (const [id,xy] of Object.entries(layout.reference_centres_mm)) {
-    if (isLShape() && id === '3') continue;
+    if (isLShape() && !isAnyThree() && id === '3') continue;
     const [x,y] = point(...xy);
     c.beginPath(); c.arc(x,y,6,0,Math.PI*2); c.fill(); c.fillText(id,x+12,y+8);
   }
@@ -298,7 +339,7 @@ function renderFrame(result) {
   currentMarkers = result.marker_positions || [];
   currentFrameSize = result.image_size_px || [captureCanvas.width,captureCanvas.height];
   resolvedDeskPolygon = result.desk_polygon_px?.map(([x,y]) => [x/currentFrameSize[0],y/currentFrameSize[1]]) || null;
-  updateModeUI();
+  updateFrameSizeUI();
   const overlayScale = Math.min(cameraCanvas.clientWidth/cameraCanvas.width,cameraCanvas.clientHeight/cameraCanvas.height) || 1;
   const labelSize = Math.max(18,Math.min(64,15/overlayScale));
   cameraContext.lineWidth = Math.max(2,2/overlayScale); cameraContext.font = `${labelSize}px sans-serif`;
@@ -311,7 +352,7 @@ function renderFrame(result) {
     cameraContext.closePath(); cameraContext.stroke();
     const entry = currentMarkers.find((value) => value.id === marker.id);
     const position = coordinateMode === 'image' ? entry?.image_px : entry?.table_mm;
-    const text = `ID ${marker.id}${position ? ` (${position.map((v) => isLShape() ? (v/10).toFixed(1) : Math.round(v)).join(', ')}) ${coordinateMode === 'image' ? 'px' : isLShape() ? 'cm' : 'mm'}` : ''}`;
+    const text = `ID ${marker.id}${position ? ` ${isApproximate() ? '≈' : ''} (${position.map((v) => isLShape() ? (v/10).toFixed(1) : Math.round(v)).join(', ')}) ${coordinateMode === 'image' ? 'px' : isLShape() ? 'cm' : 'mm'}` : ''}`;
     const textX = Math.max(0,Math.min(marker.points[0][0],cameraCanvas.width-cameraContext.measureText(text).width));
     cameraContext.fillText(text,textX,Math.max(labelSize,marker.points[0][1]-6));
   }
@@ -366,15 +407,17 @@ function renderFrame(result) {
   $('latency').textContent = `${result.processing_ms.toFixed(1)} ms`;
   $('frameInfo').textContent = `${captureCanvas.width} × ${captureCanvas.height} · ${result.ids.length} 个标记 · ${currentObstacles.length} 件物品`;
   let positionStatus = result.status === 'WAITING_REFERENCES' && layout.allow_three_references ? '需要至少三张朝向正确的参照牌（ID 0–3）才能计算桌面坐标。' : statusText[result.status] || result.status;
-  if (isLShape() && result.status === 'WAITING_REFERENCES') positionStatus = '请让摄像头同时看清 ID 0、1、2；ID 3 不能替代这三张牌。';
+  if (isLShape() && result.status === 'WAITING_REFERENCES') positionStatus = isAnyThree() ? '请让摄像头看清 ID 0–3 中任意三张；ID 4 为移动目标，不计入三张参照。' : '请让摄像头同时看清 ID 0、1、2；若需任意缺一张，在桌面标定中启用 ID 3 参照。';
   if (isLShape() && result.status === 'OUTSIDE_TABLE') positionStatus = 'ID 4 的中心超出了三牌围出的测试区域。';
+  if (isApproximate() && result.status === 'TRACKING') positionStatus='正在记录 ID 4 的广角近似位置与轨迹；厘米值未经过镜头标定。';
   if (coordinateMode === 'image' && result.status === 'TRACKING') positionStatus = '正在记录 ID 4 的画面像素轨迹；无需桌面尺寸标定。';
   if (result.status === 'INVALID_GEOMETRY' && result.geometry_hint) {
     positionStatus = result.geometry_hint;
     if (!isLShape() && Number.isFinite(result.mapping_error_mm)) positionStatus += ` 角点最大拟合差 ${result.mapping_error_mm.toFixed(1)} mm（允许 ${result.mapping_error_limit_mm.toFixed(1)} mm）。`;
   }
   const pausedFrame = !playing && ['file','sample'].includes(sourceType) ? '暂停帧 · ' : '';
-  message(`${pausedFrame}${positionStatus}${result.mapping_mode === 'three_marker_corners' ? (isLShape() ? ' 当前使用 L 形三牌记录。' : ' 当前使用三牌角点备用定位。') : ''}${currentObstacles.length ? ` 已识别 ${currentObstacles.length} 件桌面物品。` : ''}`, result.status === 'TRACKING' ? 'success' : 'error');
+  message(`${pausedFrame}${positionStatus}${result.mapping_mode === 'three_marker_corners' ? (isLShape() ? ' 当前使用 L 形三牌记录。' : ' 当前使用三牌角点备用定位。') : ''}${currentObstacles.length ? ` 已识别 ${currentObstacles.length} 件桌面物品。` : ''}`, result.status === 'TRACKING' ? (isApproximate() ? 'approximate' : 'success') : 'error');
+  updateCompactStatus(result);
   $('export').disabled = false;
   drawMap(pose); updateRecordingFrame();
 }
@@ -487,8 +530,11 @@ $('markDesk').onclick = () => {
   drawingDesk = !drawingDesk; deskDraft = [];
   $('markDesk').textContent = drawingDesk ? '取消标记' : '标出桌面范围';
   cameraCanvas.style.cursor = drawingDesk ? 'crosshair' : '';
+  if (drawingDesk) $('toolsPanel').open=false;
+  if (lastResult) updateCompactStatus(lastResult);
   updateMonitorControls(); paintDeskOverlay();
 };
+$('cancelDeskDraw').onclick=()=> $('markDesk').click();
 cameraCanvas.addEventListener('click',(event) => {
   if (!drawingDesk || !lastResult) return;
   const rect = cameraCanvas.getBoundingClientRect();
@@ -506,6 +552,7 @@ cameraCanvas.addEventListener('click',(event) => {
       refreshAnalysis();
     }
   }
+  if(lastResult) updateCompactStatus(lastResult);
   updateMonitorControls(); paintDeskOverlay();
 });
 $('clearDesk').onclick = () => {deskPolygon=null;resolvedDeskPolygon=null;deskDraft=[];drawingDesk=false;backgroundImage=null;$('markDesk').textContent='标出桌面范围';cameraCanvas.style.cursor='';updateMonitorControls();paintDeskOverlay();refreshAnalysis();};
@@ -572,18 +619,18 @@ $('record').onclick = () => {
   updateRecordingFrame(); recorder.start(250);
   $('record').textContent = '结束并保存'; $('record').classList.add('recording');
 };
-function lShapeLayout(a,b,side) {
+function lShapeLayout(a,b,side,method='projective',useId3=false) {
   if (![a,b,side].every(Number.isFinite) || Math.min(a,b,side)<=0) throw new Error('请先量好 A、B 两段距离，再填入厘米数。');
   if (a<=side || b<=side) throw new Error('两段中心间距应大于黑框边长，请把纸牌分开摆放后再量。');
   const width=a*10,depth=b*10;
   return {table_width_mm:width,table_depth_mm:depth,target_id:4,
     reference_centres_mm:{0:[0,0],1:[width,0],2:[width,depth],3:[0,depth]},
     reference_layout_mode:'l_shape',reference_inset_mm:0,allow_three_references:true,
-    reference_marker_size_mm:side*10,l_shape_horizontal_cm:a,l_shape_depth_cm:b};
+    reference_marker_size_mm:side*10,l_shape_horizontal_cm:a,l_shape_depth_cm:b,three_reference_method:method,use_id3_reference:useId3};
 }
 function readLShape() {
   const form=$('layoutForm').elements;
-  return lShapeLayout(Number(form.lHorizontalCm.value),Number(form.lDepthCm.value),Number(form.lMarkerCm.value));
+  return lShapeLayout(Number(form.lHorizontalCm.value),Number(form.lDepthCm.value),Number(form.lMarkerCm.value),form.lMethod.value,form.useId3.checked);
 }
 $('configure').onclick = () => {
   if (!layout) return;
@@ -595,6 +642,8 @@ $('configure').onclick = () => {
   form.lHorizontalCm.value = layout.reference_layout_mode === 'l_shape' ? layout.table_width_mm/10 : '';
   form.lDepthCm.value = layout.reference_layout_mode === 'l_shape' ? layout.table_depth_mm/10 : '';
   form.lMarkerCm.value = (layout.reference_marker_size_mm || 60)/10;
+  form.lMethod.value = layout.three_reference_method || 'projective';
+  form.useId3.checked = Boolean(layout.use_id3_reference);
   $('referenceInputs').innerHTML = [0,1,2,3].map((i) => `<tr><td>ID ${i}</td><td><input aria-label="ID ${i} X" name="x${i}" type="number" step="any" required value="${layout.reference_centres_mm[i][0]}"></td><td><input aria-label="ID ${i} Y" name="y${i}" type="number" step="any" required value="${layout.reference_centres_mm[i][1]}"></td></tr>`).join('');
   let editor='l_shape';
   try { const stored=localStorage.getItem(editorStorageKey);if(['l_shape','corners','manual'].includes(stored)) editor=stored; } catch {}
@@ -615,12 +664,15 @@ function syncLayoutEditor() {
   for (const name of ['lHorizontalCm','lDepthCm','lMarkerCm']) {form[name].disabled=!simple;form[name].required=simple;}
   // Inactive fields must not prevent submission of the other measurement method.
   for (const control of $('advancedLayout').querySelectorAll('input')) control.disabled=simple;
+  form.lMethod.disabled=!simple;
+  form.useId3.disabled=!simple;
+  $('lMethodHint').textContent=form.lMethod.value==='affine_approx' ? '近似模式使用三牌中心计算，不做镜头去畸变，也不检验纸牌边长精度。适合先演示轨迹；不能拿这些厘米值控制小车。' : '严格模式检验黑框尺寸、朝向和间距；未经镜头标定的 0.5 倍广角可能无法通过。';
   $('applyLayout').textContent=simple ? '保存并开始三牌定位' : '应用标定';
   $('layoutError').textContent='';
   if (simple) {
     try {
       const next=readLShape();
-      $('lSummary').textContent=`已记录：左右 ${next.table_width_mm/10} cm，前后 ${next.table_depth_mm/10} cm。ID 0 为起点，程序替你计算位置。`;
+      $('lSummary').textContent=`已记录：左右 ${next.table_width_mm/10} cm，前后 ${next.table_depth_mm/10} cm。ID 0 为起点${next.use_id3_reference ? '（不可见时起点不变）；0–3 任意三张可用。' : '，程序替你计算位置。'}`;
     } catch { $('lSummary').textContent='量黑框中心到黑框中心，不量纸边，不需要计算 X/Y。'; }
     return;
   }
@@ -634,6 +686,8 @@ function syncLayoutEditor() {
   $('cornerLayoutHint').textContent='四角坐标已按长、深及距边距离自动更新。请按这些中心位置摆放纸牌。';
   if(coordinates) coordinates.forEach(([x,y],i)=>{form[`x${i}`].value=x;form[`y${i}`].value=y;});
 }
+$('lMethod').onchange=syncLayoutEditor;
+$('useId3').onchange=syncLayoutEditor;
 $('referenceLayout').onchange=()=>{
   syncLayoutEditor();
   try { localStorage.setItem(editorStorageKey,$('referenceLayout').value); } catch {}
@@ -645,10 +699,11 @@ $('saveLRecord').onclick=()=>{
     const text=[ 'FYP · L 形三牌测量记录',`记录时间：${new Date().toLocaleString('zh-CN')}`,'',
       `A｜ID 0 到 ID 1，左右中心间距：${next.table_width_mm/10} cm`,
       `B｜ID 1 到 ID 2，前后中心间距：${next.table_depth_mm/10} cm`,
-      `参照牌黑框边长：${next.reference_marker_size_mm/10} cm（不含白边）`,'',
+      `参照牌黑框边长：${next.reference_marker_size_mm/10} cm（不含白边）`,
+      `计算方式：${next.three_reference_method==='affine_approx' ? '广角近似演示（未校正镜头，不用于小车控制）' : '严格平面换算'}`,'',
       '摆放：ID 0 在近左，ID 1 在近右，ID 2 在远右，三张牌摆成直角 L。',
       '全部平放，图案上边统一朝远侧。量黑框中心到中心，保留白边。',
-      'ID 0 中心是起点；ID 4 在区域内移动；ID 3 不参与此方法。',
+      next.use_id3_reference ? 'ID 3 放左远角（与0同列、与2同行）；0–3组成矩形，任意三张可见即可。ID 4 为移动目标。' : 'ID 0 中心是起点；ID 4 在区域内移动；ID 3 不参与此方法。',
       '这两段定义三牌测试区域，不是整张桌面的长宽。',
       '保存记录文件不会应用标定；返回页面点击“保存并开始三牌定位”。',
       '位置显示厘米；CSV 的毫米列仍保存毫米数据。',
@@ -688,7 +743,7 @@ $('layoutForm').onsubmit = async (event) => {
     } catch {}
     updateModeUI();
     $('settings').close();
-    message(`${simple ? '两段距离已记录，已切换到三牌定位。' : '标定已应用。'}${saved ? '记录已保存在当前浏览器。' : '当前浏览器未允许保存，刷新后需重填。'}${simple ? '请同时看清 0、1、2，并移动 ID 4。' : '统计从此处重新开始。'}`);
+    message(`${simple ? '两段距离已记录，已切换到三牌定位。' : '标定已应用。'}${saved ? '记录已保存在当前浏览器。' : '当前浏览器未允许保存，刷新后需重填。'}${simple ? (next.use_id3_reference ? '请按图放好 ID 3；0–3 任意三张可见，并移动 ID 4。' : '请同时看清 0、1、2，并移动 ID 4。') : '统计从此处重新开始。'}`);
     if(playing) processFrame(epoch);
     else if(hasFrame) await analyzeCanvas(epoch);
   } catch(error) { $('layoutError').textContent=error.message; }

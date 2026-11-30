@@ -1,0 +1,10 @@
+{
+  "passed": true,
+  "repeated_updates": 200,
+  "redundant_select_value_writes": 0,
+  "redundant_option_text_writes": 0,
+  "mode_switch_updates_once": true,
+  "configured_label_stable_in_pixel_mode": true,
+  "units_switch_between_px_and_cm": true,
+  "frame_renderer_does_not_touch_mode_control": true
+}
