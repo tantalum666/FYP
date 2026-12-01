@@ -1449,3 +1449,5 @@ Integrated Li Wenhua's calibration and alert baseline as a maintained local webc
 ## 1 December 2026 · Conversational browser and voice diagnosis
 
 Implemented a single paged home, per-turn measured work, in-chat website requests and an actionable voice refusal. A real public read, an isolated managed-browser protocol round trip and a withheld remote session are documented separately. The normal Web and mobile share the interface. Closed unrelated tests and budgets remain closed. [Verification](output/qa/2026-12-01-one-conversation/verification.md).
+
+The normal Mac and iPhone Simulator returned release `6bbdbe11`. A synthetic silent input through the normal Web entry returned the provider region code and zero additional local spending. [PR 195](https://github.com/tantalum666/FYP/pull/195).

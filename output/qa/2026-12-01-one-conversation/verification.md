@@ -19,3 +19,11 @@ The affected local tests, production Web build, and browser scenarios were run o
 ## Design sources and reading
 
 Read the repository entry, product requirements for ordinary conversation and privacy, current handoff and related recent decisions. Reviewed the conversational and managed browser contracts, ordinary Sessions and UI copy specifications, relevant personal-agent research sections, tool admission, budget lifecycle, history and the existing release workflow. OpenAI's session/turn, Functions, hosted computer-use and Live session contracts were checked alongside the installed client interfaces. The primary hosted Web implementation and queue were reused. External service credentials and the operator's network details remain private. [Sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions) · [Functions](https://developers.openai.com/api/docs/guides/agents-api/tools/functions) · [Computer use](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) · [GPT-Live](https://developers.openai.com/api/docs/guides/live).
+
+## Installed release
+
+On 1 December, application `6bbdbe11` was installed on the normal Mac at port 8831 and the existing iPhone 17 Pro Simulator. The two read-back build identifiers matched, and the normal switch verified the existing account grants, A3 selection, user data and sessions. The isolated iPhone app at 402 × 874 points opened the ordinary connected home and showed the same four idle menu entries. The physical phone and Pi were outside this change.
+
+The normal Web microphone button was then exercised using a synthetic silent input device on the unchanged service connection. The desk received a refused WebSocket upgrade, returned `OPENAI_REGION_UNSUPPORTED` to the UI, and recorded zero input-audio seconds, `provider_connected=false` and zero additional local voice charge. The provider did not return a spoken answer on that route. This checks a real refused start on the installed app. Remote browser interaction success in this revision was separately verified against the official protocol fixture and the local network reader performed an actual public GET.
+
+[Review the source change](https://github.com/tantalum666/FYP/pull/195). Runtime backups, private accounting adjustments and operator network settings are retained locally.
