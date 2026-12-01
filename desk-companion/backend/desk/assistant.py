@@ -71,6 +71,7 @@ class AssistantMessage(StrictModel):
     # Omit the default from serialized requests so previously saved operation hashes still match.
     calendar_flight_choice: FlightQuery | None = Field(default=None, exclude_if=lambda choice: choice is None)
     flight_calendar_requested: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
+    continue_home: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     selected_commerce_card: bool = Field(default=False, strict=True, exclude_if=lambda selected: not selected)
     steer_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     attachment_ids: list[Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]] = Field(
@@ -105,11 +106,15 @@ TOOLS = [
     FLIGHT_QUOTE_TOOL,
     FLIGHT_SHORTLIST_TOOL,
     BOOKED_FLIGHT_CALENDAR_TOOL,
-    {"name": "flight_purchase_review", "description": (
-        "Reopen a real Kiwi or LetsFG flight review already shown in this conversation. "
-        "Use when the owner wants to buy the previously shown ticket. The desk reopens the trusted "
-        "itinerary; no model argument can supply a price, passenger, payment, approval or booking."
-    ), "parameters": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {
+        "name": "flight_purchase_review",
+        "description": (
+            "Reopen a real Kiwi or LetsFG flight review already shown in this conversation. "
+            "Use when the owner wants to buy the previously shown ticket. The desk reopens the trusted "
+            "itinerary; no model argument can supply a price, passenger, payment, approval or booking."
+        ),
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+    },
     SHOP_QUOTE_TOOL,
     ROUTINE_SKIP_TOOL,
     {
@@ -143,7 +148,7 @@ TOOLS = [
             "the destination and itinerary before search. Keep an explicitly requested airline-only website "
             "on the website route. Set nonstop only when requested. "
             "Only include a budget explicitly given by the owner. Use the exact HTTPS start page and "
-            "constraints; ask if the site is missing. Managed is the default. Use local only for an "
+            "constraints. Select the known official public website for a named service or a suitable source for an open-ended request. Ask only when a missing detail changes the task. Use this Function directly from conversation; never ask users to fill a computer-action form. Managed is the default. Use local only for an "
             "explicitly requested local task, fictional rehearsal (demo:shopping or demo:flights) or "
             "verified local continuation. Never substitute a demo or fall back silently. Drafting "
             "does not browse, spend, share screenshots, buy, book, pay or send. Only the owner can "

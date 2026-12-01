@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Activity, Database, Gauge, RefreshCw } from "lucide-react";
 import { request, errorText } from "./api";
 import { diagnosticsSections, type DiagnosticsReport } from "./diagnosticsData";
 import type { Language, Translate } from "./types";
+
+const ComputerSetup = lazy(() => import("./workspace/ComputerJobsPanel").then(m=>({default:m.ComputerJobsPanel})));
 
 export function DiagnosticsPanel({
   t,
@@ -11,6 +13,7 @@ export function DiagnosticsPanel({
   t: Translate;
   language: Language;
 }) {
+  const [computerOpen,setComputerOpen] = useState(false);
   const [report, setReport] = useState<DiagnosticsReport | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +85,10 @@ export function DiagnosticsPanel({
           })}
         </div>
       )}
+      {report && <details onToggle={e=>setComputerOpen(e.currentTarget.open)}>
+        <summary>{t("Computer operator tools", "电脑操作员工具")}</summary>
+        {computerOpen && <Suspense fallback={null}><ComputerSetup t={t}/></Suspense>}
+      </details>}
     </section>
   );
 }

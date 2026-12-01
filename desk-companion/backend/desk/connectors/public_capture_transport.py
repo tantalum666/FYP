@@ -159,7 +159,9 @@ class PublicCaptureClient:
             checkpoint=checkpoint,
         )
 
-    def fetch(self, url, checkpoint=lambda: None, *, on_dispatch=None, deadline=None):
+    def fetch(
+        self, url, checkpoint=lambda: None, *, on_dispatch=None, deadline=None, allow_chunked=False
+    ):
         target = validate_url(url)
         deadline = (
             min(deadline, time.monotonic() + MAX_SECONDS)
@@ -209,25 +211,42 @@ class PublicCaptureClient:
             if response.status != 200:
                 raise DomainError("CAPTURE_HTTP_ERROR", 502)
             headers = response.headers
-            if headers.get_all("Transfer-Encoding") or headers.get_all("Upgrade"):
+            transfer = _single(headers, "Transfer-Encoding")
+            chunked = (
+                allow_chunked
+                and transfer is not None
+                and transfer.lower() == "chunked"
+                and response.chunked
+            )
+            if (
+                headers.get_all("Upgrade")
+                or (transfer is not None and not chunked)
+                or (chunked and headers.get_all("Content-Length"))
+            ):
                 raise DomainError("CAPTURE_FRAMING_INVALID", 502)
-            length = _single(headers, "Content-Length", required=True)
-            if not re.fullmatch(r"[1-9][0-9]{0,5}", length) or int(length) > RAW_BYTES:
+            length = _single(headers, "Content-Length", required=not chunked)
+            if not chunked and (
+                not re.fullmatch(r"[1-9][0-9]{0,5}", length) or int(length) > RAW_BYTES
+            ):
                 raise DomainError("CAPTURE_RESPONSE_LIMIT", 502)
             encoding = _single(headers, "Content-Encoding")
             if encoding is not None and encoding.lower() != "identity":
                 raise DomainError("CAPTURE_ENCODING_DENIED", 502)
             mime = validate_mime(_single(headers, "Content-Type", required=True))
             raw = bytearray()
-            expected = int(length)
+            expected = RAW_BYTES + 1 if chunked else int(length)
             while len(raw) < expected:
                 check()
                 chunk = response.read1(min(4096, expected - len(raw)))
                 check()
                 if not chunk:
+                    if chunked:
+                        break
                     raise DomainError("CAPTURE_BODY_INCOMPLETE", 502)
                 raw.extend(chunk)
             check()
+            if not raw or len(raw) > RAW_BYTES:
+                raise DomainError("CAPTURE_RESPONSE_LIMIT", 502)
             return CaptureResponse(bytes(raw), mime)
         except PublicTransportError as error:
             raise DomainError("CAPTURE_" + error.code, error.status) from None

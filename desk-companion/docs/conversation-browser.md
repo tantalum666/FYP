@@ -1,5 +1,9 @@
 # Group 2 · Browser research from conversation
 
+## 1 December 2026 · Browser actions in the composer
+
+Users can name a site or paste its URL in an ordinary request. Alice can select a known public starting site in its official text Session. An explicit single public URL can prepare the same managed browsing proposal locally. The proposal names the destination and discloses cloud processing. One approval of the displayed task and sites starts the existing worker; login and financial authorisation retain their separate scopes. A request specifically to read an exact public page can use the existing credential-free, bounded network transport. The returned excerpt and recorded source stay out of model instructions. An unsuccessful read is reported as such. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+
 ## Public shopping and flight prices
 
 For a flight search open to multiple sellers, Alice can select the Kiwi.com provider in the existing draft. The review identifies the supplier, party, itinerary, checked weight and any requested nonstop filter. Its decision is `share_itinerary`. The official OpenAI session has no browser or screenshot tool and admits only `search-flight` on the supplier's MCP server. Explicit airline-only requests retain the existing browser path. A completed supplier tool result must match the approved arguments, airports, dates, party and currency. Alice displays the observed price, included bag count, seller handoff and terms. A quoted subtotal already above the budget is sufficient to report that outcome. The operator must preserve an unknown weight or fee until the actual offer supplies it. [Live evidence](../../output/qa/2026-11-19-flight-ledger/verification.md).

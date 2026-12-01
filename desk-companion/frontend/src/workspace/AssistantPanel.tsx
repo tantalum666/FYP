@@ -47,7 +47,6 @@ import {
   HelpCircle,
   Box,
   Camera,
-  SquarePen,
 } from "lucide-react";
 import {
   ApiError,
@@ -58,14 +57,14 @@ import {
   write,
   writeStream,
 } from "../api";
-import { progressLabel, type ToolProgress } from "../replyStream";
+import { type ToolProgress } from "../replyStream";
 import type { Translate } from "../types";
 import { useWorkspace } from "./WorkspaceContext";
 import { ResponseFence } from "./personal/responseFence";
 import type { GoogleStatus } from "./GoogleImportReview";
 import { VoiceAudio } from "./audio";
 import { handoverTicket } from "./voice-ticket";
-import type { TurnMeasurement } from "./voice-timing";
+import { TurnWorkDetails, type TurnWork } from "./TurnWork";
 import { useDraftGuard } from "../components/DraftGuard";
 import { apiOrigin } from "../native";
 import { ProposalActionCard } from "./ProposalActionCard";
@@ -86,7 +85,6 @@ import {
 } from "./jobTypes";
 import type { ComputerJob } from "./jobTypes";
 import { PermissionControl } from "./PermissionsPanel";
-import { ComputerJobsPanel } from "./ComputerJobsPanel";
 import { ReplyOwedAsk } from "./replyOwedAsk";
 import "./assistant-minimal.css";
 import {
@@ -99,7 +97,6 @@ import {
   showOrderOnHome,
   type ConversationTurn,
 } from "./conversationTranscript";
-import { ToolActivity, type ToolCall } from "./ToolActivity";
 import { MediaDevicePanel } from "./media/MediaDevicePanel";
 const DeskVisionPanel = lazy(() => import("./media/DeskVisionPanel"));
 import { useAliceWake } from "./wake/useAliceWake";
@@ -183,15 +180,9 @@ export function AssistantPanel({
     };
   }, [refreshFence]);
   const [view, setView] = useState<
-    "chat" | "jobs" | "help" | "timing" | "activity" | "followups"
+    "chat" | "help" | "followups"
   >("chat");
-  const [jobsOpened, setJobsOpened] = useState(false);
-  const [computerGoal, setComputerGoal] = useState<{
-    text: string;
-    key: number;
-  }>();
   const [voiceSlow, setVoiceSlow] = useState(false);
-  const [voiceTimings, setVoiceTimings] = useState<TurnMeasurement[]>([]);
   const [menu, setMenu] = useState(false);
   const [attachments, setAttachments] = useState(false);
   const closeAttachments = useCallback(() => setAttachments(false), []);
@@ -271,7 +262,6 @@ export function AssistantPanel({
     [liveMessage, setLiveMessage] = useState(""),
     [progress, setProgress] = useState<ToolProgress[]>([]),
     [proposalRead, setProposalRead] = useState({ rows: [] as Proposal[], epoch: -1 }),
-    [calls, setCalls] = useState<ToolCall[] | null>(null),
     [notice, setNotice] = useState("");
   const showRoutineReviews = !readError && routineAccess.accepts(proposalRead.epoch);
   const proposals = useMemo(
@@ -360,7 +350,6 @@ export function AssistantPanel({
     if (
       !owner.current ||
       !activityView.current.privateVisible ||
-      activityView.current.view === "jobs" ||
       activityReading.current
     )
       return;
@@ -406,12 +395,6 @@ export function AssistantPanel({
     window.addEventListener("desk:jobs", loadActivity);
     return () => window.removeEventListener("desk:jobs", loadActivity);
   }, [loadActivity]);
-  const jobsView = useRef(view);
-  useEffect(() => {
-    // The jobs view owns the live card. Refresh the conversation once it is visible again.
-    if (jobsView.current === "jobs" && view !== "jobs") void loadActivity();
-    jobsView.current = view;
-  }, [view, loadActivity]);
   async function actOnJob(job: ComputerJob, action: JobAction) {
     if (action === "cancel" ? jobCancelling : jobBusy) return;
     if (action === "cancel") setJobCancelling(job.id);
@@ -522,12 +505,6 @@ export function AssistantPanel({
     }
     voiceRevision.current = revision;
   }, [data?.voice.config_revision, wake.disable, t]);
-  const openJobs = () => {
-    if (immersive) onExpandedChange?.(true);
-    setJobsOpened(true);
-    setView("jobs");
-    setMenu(false);
-  };
   function endVoice() {
     const engine = audio.current;
     audio.current = null;
@@ -703,22 +680,6 @@ export function AssistantPanel({
       } catch (e) {
         if (alive.current) setReadError(e);
       }
-      if (!ownerView) {
-        if (alive.current) setCalls(null);
-        return;
-      }
-      try {
-        const audit = await request<{ calls: ToolCall[] }>(
-          "/assistant/tool-calls",
-        );
-        if (alive.current) setCalls(audit.calls);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 403) {
-          if (alive.current) setCalls(null);
-          return;
-        }
-        if (alive.current) setReadError(e);
-      }
     } finally {
       reading.current = false;
     }
@@ -795,9 +756,7 @@ export function AssistantPanel({
         result.permission_error ? new ApiError(result.permission_error) : null,
       );
       const id = Date.now();
-      setTurns((old) =>
-        [
-          ...old,
+      const newTurns: ConversationTurn[] = [
           {
             id: result.history_ids?.[0] ?? id,
             at: result.history_at ?? new Date(id).toISOString(),
@@ -836,13 +795,16 @@ export function AssistantPanel({
             approvalSummary: result.approval_summary,
             kind: result.kind,
             jobId: result.job?.id,
+            browserProposal: result.proposal?.kind === "browser_research" ? result.proposal.id : undefined,
+            turn_work: result.turn_work,
           },
-        ].slice(-40),
-      );
+        ];
+      setTurns(old => withSavedTurns(old, newTurns).slice(-40));
+      if (result.history_ids) home.remember(newTurns);
       setText((current) => (current === submitted ? "" : current));
       pendingHttp.current = null;
     },
-    [chatFiles.sent, commerce.receive, receiveFlight, immersive, suspended, onExpandedChange, taskId, t, refreshScope, refreshFence],
+    [chatFiles.sent, commerce.receive, home.remember, receiveFlight, immersive, suspended, onExpandedChange, taskId, t, refreshScope, refreshFence],
   );
   useEffect(() => {
     const recovered = (event: Event) => {
@@ -906,6 +868,10 @@ export function AssistantPanel({
       /(?:chang|updat|refresh|sync|更新|刷新|同步|变更|變更|变化|變化|改动)/i.test(submitted);
     const useOmni = omni && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
     if (catchUp && immersive && !suspended) onExpandedChange?.(true);
+    if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000
+        && !taskId && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
+      conversationId.current = undefined;
+    }
     const previousHttp = pendingHttp.current;
     const generation = ++submissionGeneration.current;
     const refreshEpoch = refreshFence.capture();
@@ -945,6 +911,7 @@ export function AssistantPanel({
         ...(review ? {[review.kind==="shop" ? "shopping_review" : "flight_review"]:{id:review.id,version:review.version,amount_minor:review.amount_minor}} : {}),
         language,
         task_id: taskId ?? null,
+        ...(!taskId && ownerView && data?.home_history?.enabled ? {continue_home:true} : {}),
         conversation_id: conversationId.current ?? null,
         ...(uploaded.references.length
           ? { attachment_ids: uploaded.references.map((file) => file.id) }
@@ -1057,6 +1024,7 @@ export function AssistantPanel({
     result: ProposalDecisionReply,
     action: "confirm" | "cancel",
     kind?: string,
+    proposalId?: string,
   ) {
     setNotice(proposalDecisionNotice(result, action, kind, t));
     const jobId = result.job?.id;
@@ -1065,11 +1033,16 @@ export function AssistantPanel({
       (result.kind ?? kind) === "browser_research" &&
       jobId
     ) {
-      setTurns((old) =>
-        old.some((turn) => turn.jobId === jobId)
-          ? old
-          : [...old, { id: Date.now(), role: "assistant", body: "", jobId }],
-      );
+      setTurns(old => {
+        if (old.some(turn => turn.jobId === jobId)) return old;
+        const original = proposalId && [...old,...home.saved].find(turn => turn.browserProposal === proposalId);
+        if (original) {
+          const updated={...original,jobId};
+          return old.some(turn=>turn.id === original.id)
+            ? old.map(turn=>turn.id === original.id ? updated : turn) : [...old,updated];
+        }
+        return [...old,{id: Date.now(), role:"assistant", body:"", jobId}];
+      });
     }
   }
   async function decide(
@@ -1086,7 +1059,7 @@ export function AssistantPanel({
         { action, ...options },
       );
       if (omni) audio.current?.refreshContext();
-      showDecision(result, action, proposal?.kind);
+      showDecision(result, action, proposal?.kind, id);
       if (result.kind === "browser_research" && result.job) {
         await loadActivity();
       }
@@ -1101,7 +1074,7 @@ export function AssistantPanel({
       setBusy(false);
     }
   }
-  function finishTranscript(interrupted = false) {
+  function finishTranscript(interrupted = false, work?: TurnWork) {
     const speech = speechText.current;
     const id = Date.now();
     setTurns((old) =>
@@ -1114,6 +1087,7 @@ export function AssistantPanel({
           ? [
               {
                 id: id + 1,
+                turn_work: work,
                 role: "assistant" as const,
                 body:
                   speech.assistant +
@@ -1144,44 +1118,8 @@ export function AssistantPanel({
     }
     requestAnimationFrame(() => composer.current?.focus());
   }
-  async function newConversation() {
-    submissionGeneration.current += 1;
-    pendingHttp.current = null;
-    const id = conversationId.current;
-    endVoice();
-    try {
-      let archived = false;
-      if (id) {
-        const cleared = await request<{home_archived?: boolean}>(`/voice/conversations/${encodeURIComponent(id)}`, {method: "DELETE"});
-        archived = !!cleared.home_archived;
-      }
-      if (!taskId && data?.home_history?.enabled) {
-        if (!archived) await write("/assistant/continuity/new", {generation: data.home_history.generation});
-        home.clear();
-        await refresh();
-      }
-      liveFlight.clear();
-      conversationId.current = undefined;
-      pendingSubmission.current = null;
-      setTurns([]);
-      commerce.clear();
-      chatFiles.clear();
-      fileContext.current = false;
-      speechText.current = { user: "", assistant: "" };
-      setTranscript("");
-      setNotice(
-        t(
-          "New conversation. Saved memories are kept.",
-          "已开始新对话，已保存的记忆仍保留。",
-        ),
-      );
-    } catch (e) {
-      setError(e);
-    }
-    setMenu(false);
-  }
   async function startVoice(wakeTriggered = false) {
-    if (unavailable || busy) return;
+    if (unavailable || busy || !data?.voice.configured) return;
     setNotice("");
     wake.pause();
     modeSwitching.current = true;
@@ -1206,7 +1144,7 @@ export function AssistantPanel({
     if (unavailable || !data?.voice.configured) return null;
     // A fresh wake after long local standby must not retry an expired cloud
     // context. Visible messages remain; no paid reconnection is made here.
-    if (Date.now() - contextTouched.current > 25 * 60_000)
+    if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000)
       conversationId.current = undefined;
     setError(null);
     setVoiceState("connecting");
@@ -1237,12 +1175,6 @@ export function AssistantPanel({
           setVoiceSlow(false);
         if (event.type === "turn_slow") setVoiceSlow(true);
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
-          setVoiceTimings((old) =>
-            [
-              ...old.filter((row) => row.turn_id !== event.turn_id),
-              event as TurnMeasurement,
-            ].slice(-20),
-          );
           if (event.response_started) setVoiceSlow(false);
         }
         if (event.type === "vision") setSharing(!!event.active);
@@ -1261,8 +1193,17 @@ export function AssistantPanel({
           setVoiceState("listening");
         if (event.type === "turn_complete" || event.type === "interrupted") {
           spokenDelivery.finish();
-          finishTranscript(event.type === "interrupted");
+          if (event.turn_work && Number.isSafeInteger(event.caption_group)) {
+            const id = `voice:${transcriptSession}:${event.caption_group}:assistant`;
+            setTurns(old => old.map(turn => turn.id === id ? {...turn,turn_work:event.turn_work} : turn));
+          }
+          finishTranscript(event.type === "interrupted", event.turn_work);
           if (!modeSwitching.current) setBusy(false);
+        }
+        if (event.type === "history_pair" && event.history_ids && Number.isSafeInteger(event.caption_group)) {
+          const [userId, assistantId] = event.history_ids;
+          setTurns(old => old.map(turn => turn.voiceSession === transcriptSession && turn.voiceGroup === event.caption_group
+            ? {...turn,historyId:turn.role === "user" ? userId : assistantId} : turn));
         }
         if (event.type === "transcript") {
           const delivery = immersive ? spokenDelivery.receive(event) : null;
@@ -1316,38 +1257,7 @@ export function AssistantPanel({
           engine.close();
           setSharing(false);
           setVisionBusy(false);
-          setNotice(
-            event.code === "VOICE_TURN_TIMEOUT"
-              ? t(
-                  "This reply timed out. The microphone is off. Start again or type your request.",
-                  "本轮回答等待超时，麦克风已关闭。可以重新开始交谈或改用文字输入。",
-                )
-              : event.code === "VOICE_UNGROUNDED_RESPONSE" ||
-                  event.code === "ASSISTANT_TOOL_RETRY_LIMIT"
-                ? t(
-                    "I could not verify the latest result. This conversation has stopped; please try again.",
-                    "暂时无法核实最新结果，本次连接已停止。请再试一次。",
-                  )
-                : event.code === "VOICE_MODEL_ACCESS_DENIED"
-                  ? t(
-                      "The provider denied model access. Check model access or billing; this connection has stopped.",
-                      "提供商拒绝访问模型，请检查模型权限或额度。本次连接已停止。",
-                    )
-                  : event.code === "VOICE_CONFIGURATION_REJECTED"
-                    ? t(
-                        "The voice service rejected its configuration. This is a service setup issue; your microphone permission does not need to be reset.",
-                        "语音服务拒绝了当前配置。这是服务配置问题，无需重置麦克风授权。",
-                      )
-                    : event.code === "VOICE_CONNECT_TIMEOUT"
-                      ? t(
-                          "Voice connection timed out. The microphone is off; try again or type your request.",
-                          "语音连接超时，麦克风已关闭。可以重试或改用文字输入。",
-                        )
-                      : t(
-                          "Voice could not continue. The microphone is off. Check the connection or provider configuration.",
-                          "语音未能继续，麦克风已关闭。请检查连接或服务配置。",
-                        ),
-          );
+          setNotice(errorText(new ApiError(event.code ?? "VOICE_CONNECTION_FAILED"), t));
           setVoiceState("idle");
           setMicrophone(false);
           setBusy(false);
@@ -1379,8 +1289,8 @@ export function AssistantPanel({
             conversationId.current = undefined;
             setNotice(
               t(
-                "This conversation expired. Send again to start a new one with your saved memories.",
-                "对话上下文已过期。再次发送将开始新对话，已保存记忆仍可使用。",
+                "The live session expired. Send again to continue here.",
+                "实时连接已过期，再次发送即可在这里继续。",
               ),
             );
           }
@@ -1452,16 +1362,14 @@ export function AssistantPanel({
       if (!alive.current || audio.current !== starting) return;
       wake.failed();
       endVoice();
-      setError(e);
+      setError(null);
+      const cause = e instanceof Error ? e.name : "";
       setNotice(
-        t(
-          mode === "voice"
-            ? "Check microphone permission and the connection."
-            : "Check the configured Omni connection.",
-          mode === "voice"
-            ? "请检查麦克风权限和连接。"
-            : "请检查已配置的 Omni 连接。",
-        ),
+        cause === "NotAllowedError" ? t("Allow microphone access for this page in your browser.","请允许此网页使用麦克风。")
+        : cause === "NotFoundError" ? t("This device has no available microphone.","这台设备没有可用的麦克风。")
+        : cause === "NotReadableError" ? t("The browser could not open this microphone.","浏览器未能打开所选麦克风。")
+        : e instanceof ApiError ? errorText(e,t)
+        : t("Could not start the voice connection. You can keep typing here.","语音连接未能启动，可以继续在这里输入。")
       );
       return null;
     }
@@ -1567,14 +1475,7 @@ export function AssistantPanel({
       </>;
     }
     if (turn === liveTurn && liveCard) return liveCard;
-    if (turn.jobId && !turn.body) {
-      if (jobs.some((job) => job.id === turn.jobId)) return null;
-      return (
-        <button className="text-button" onClick={openJobs}>
-          {t("View research activity", "查看查询进度")}
-        </button>
-      );
-    }
+    if (turn.jobId && !turn.body) return null;
     if (
       turn === focusTurn &&
       focusedOrder &&
@@ -1674,17 +1575,6 @@ export function AssistantPanel({
         />
       )}
       <div className="assistant-toolbar">
-        {workspace && view === "chat" && (
-          <button
-            className="text-button assistant-new-chat"
-            disabled={busy}
-            onClick={() => void newConversation()}
-          >
-            <SquarePen size={17} />
-            {t("New chat", "新对话")}
-          </button>
-        )}
-
         {immersive && view === "chat" && (
           <button
             className="text-button phone-conversation-toggle"
@@ -1733,11 +1623,6 @@ export function AssistantPanel({
               }
             }}
           >
-            {ownerView && (
-              <button disabled={busy} onClick={() => void newConversation()}>
-                {t("New conversation", "新对话")}
-              </button>
-            )}
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
               setView("followups");
@@ -1755,32 +1640,10 @@ export function AssistantPanel({
               <Camera size={18} />
               {t("Camera & microphone", "摄像头与麦克风")}
             </button>
-            <button onClick={openJobs}>
-              <FolderCheck size={18} />
-              {t("Computer actions & activity", "电脑操作与进度")}
-            </button>
-            {ownerView && (
-              <button
-                onClick={() => {
-                  setView("activity");
-                  setMenu(false);
-                }}
-              >
-                {t("Tool activity", "工具记录")}
-              </button>
-            )}
             <a href="?surface=avatar" target="_blank" rel="noreferrer">
               <Box size={18} />
               {t("Character & appearance", "角色与外观")}
             </a>
-            <button
-              onClick={() => {
-                setView("timing");
-                setMenu(false);
-              }}
-            >
-              {t("Response timing", "响应时间")}
-            </button>
             <button
               onClick={() => {
                 setView("help");
@@ -1793,7 +1656,6 @@ export function AssistantPanel({
           </div>
         )}
       </div>
-      {view === "activity" && <ToolActivity t={t} calls={calls} />}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,
@@ -1805,6 +1667,10 @@ export function AssistantPanel({
         aria-label={t("Conversation", "对话")}
       >
         <ConversationScroll followLatest={followLatest}>
+          {(!immersive || expanded) && home.older && !taskId &&
+            <button type="button" className="text-button" disabled={home.loadingOlder} onClick={()=>{ followLatest.current=false; home.loadOlder(); }}>
+              {t("Earlier messages","更早的消息")}
+            </button>}
           {(!immersive || expanded) && privateOrdersVisible && data?.initiative?.mail_check?.error === "APP_RECONNECT_REQUIRED" &&
             <a className="text-button" href="/?page=assistant&settings=connections">
               {t("Reconnect Gmail to resume mail reminders", "重新连接 Gmail 以恢复邮件提醒")}
@@ -1815,12 +1681,12 @@ export function AssistantPanel({
           {(!immersive || expanded) && home.failed && <button type="button" className="text-button" onClick={home.retry}>
             {t("Retry loading the conversation", "重新读取对话记录")}
           </button>}
-          {(!immersive || expanded) &&
+          {(!immersive || expanded) && privateOrdersVisible && !offline && !stale &&
             jobs
               .filter(
                 (job) =>
                   attentionJobs.includes(job.id) &&
-                  !turns.some((turn) => turn.jobId === job.id),
+                  !visibleTurns.some((turn) => turn.jobId === job.id),
               )
               .slice(0, 3)
               .map(jobCard)}
@@ -1842,6 +1708,8 @@ export function AssistantPanel({
                     ))}
                   </div>
                 ) : null}
+                {turn.role === "assistant" && privateOrdersVisible && !stale && !offline &&
+                  <TurnWorkDetails work={turn.turn_work} linkedJobId={turn.jobId} onInspect={()=>{followLatest.current=false;}} job={turn.jobId ? jobs.find(job => job.id===turn.jobId) : undefined} t={t} />}
                 {turnBody(turn)}
                 {turn.jobId &&
                   (!immersive || expanded) &&
@@ -1860,16 +1728,8 @@ export function AssistantPanel({
               {liveMessage}
             </p>
           )}
-          {!immersive && busy && progress.length > 0 && (
-            <ol className="tool-progress" aria-live="polite">
-              {progress.map((item, index) => (
-                <li key={`${index}-${item.tool}`}>
-                  <span>{item.tool}</span>
-                  <span>{progressLabel(item.phase, language)}</span>
-                </li>
-              ))}
-            </ol>
-          )}
+          {(!immersive || expanded) && busy && privateOrdersVisible && progress.length > 0 &&
+            <TurnWorkDetails pending={progress} t={t} />}
           {(!immersive || expanded) && transcript && (
             <p className="assistant-turn voice-transcript" aria-live="polite">
               {transcript}
@@ -1893,7 +1753,7 @@ export function AssistantPanel({
                     const action = (pendingAction.body as { action?: string })
                       .action;
                     if (action === "confirm" || action === "cancel")
-                      showDecision(recovered, action);
+                      showDecision(recovered, action, recovered.kind, pendingAction.path.split("/")[3]);
                   }
                   await reload();
                   await loadActivity();
@@ -1914,13 +1774,6 @@ export function AssistantPanel({
               {errorText(jobActionError, t)}
             </p>
           )}
-          {jobs.length > 0 &&
-            (turns.length > 0 || attentionJobs.length > 0) &&
-            !immersive && (
-              <button className="text-button" onClick={openJobs}>
-                {t("See all file activity", "查看全部文件活动")}
-              </button>
-            )}
           {(!immersive || expanded) &&
             (!!jobsError || !!readError || unavailable) && (
               <AssistantRefreshStatus
@@ -2229,11 +2082,14 @@ export function AssistantPanel({
                 closeAttachments();
                 fileInput.current?.click();
               }}
-              onBrowser={() => {
-                setComputerGoal({ text, key: Date.now() });
-                closeAttachments();
-                openJobs();
-              }}
+              onDetachFiles={!busy && conversationId.current && (fileContext.current || chatFiles.error ||
+                (error instanceof ApiError && ["CHAT_FILE_COUNT","CHAT_FILE_CAPACITY"].includes(error.code))) ? async () => {
+                const id=conversationId.current; closeAttachments();
+                try {
+                  await request(`/assistant/attachments/${encodeURIComponent(id!)}`,{method:"DELETE"});
+                  if(id===conversationId.current){fileContext.current=false;setError(null);setNotice(t("Previous files detached.","已移除先前引用的附件。"));}
+                } catch(reason){setError(reason);}
+              } : undefined}
               onBriefing={() => {
                 setText(t("What is on today?", "今天的行程"));
                 closeAttachments();
@@ -2430,74 +2286,6 @@ export function AssistantPanel({
           ) : null}
         </div>
       </section>
-      <section
-        hidden={view !== "timing"}
-        className="assistant-secondary assistant-help"
-      >
-        <h3>{t("Response timing", "响应时间")}</h3>
-        <p>
-          {t(
-            "Time from detected speech end to speaker output. First sound can include filler; post-tool audio is not a correctness score.",
-            "从检测到说话结束到扬声器输出。首音可能包含铺垫，工具后播音也不代表答案正确性已验证。",
-          )}
-        </p>
-        {!voiceTimings.length && (
-          <p>
-            {t(
-              "Timing appears here after a voice reply starts playing.",
-              "语音回复开始播放后，这里会显示计时。",
-            )}
-          </p>
-        )}
-        {voiceTimings.map((row) => (
-          <article key={row.turn_id}>
-            <strong>
-              {t("Turn ", "第 ")}
-              {row.turn_id}
-              {t("", " 轮")}
-            </strong>
-            <p>
-              {row.first_text_ms != null && (
-                <>
-                  {t("Text received by server: ", "服务器收到文字：")}
-                  {(row.first_text_ms / 1000).toFixed(2)} s ·{" "}
-                </>
-              )}
-              {t("First sound: ", "首音：")}
-              {row.first_played_ms == null
-                ? "—"
-                : (row.first_played_ms / 1000).toFixed(2) + " s"}
-              {" · "}
-              {t("After tool: ", "工具后播音：")}
-              {row.post_tool_played_ms == null
-                ? "—"
-                : (row.post_tool_played_ms / 1000).toFixed(2) + " s"}
-            </p>
-            <small>
-              {row.timing_source === "output_timestamp"
-                ? t("Browser output clock", "浏览器输出时钟")
-                : t("Estimated output time", "输出时间估计")}
-            </small>
-          </article>
-        ))}
-      </section>
-      {jobsOpened && (
-        <section hidden={view !== "jobs"} className="assistant-secondary">
-          <ComputerJobsPanel
-            t={t}
-            onBuyFlight={(id)=>void selectOriginal({job_id:id}).catch(setError)}
-            taskId={taskId}
-            computerGoal={computerGoal}
-            active={view === "jobs" && !suspended}
-            onComputerPrepared={() => {
-              setText((current) =>
-                current === computerGoal?.text ? "" : current,
-              );
-              setComputerGoal(undefined);
-            }}
-          />
-        </section>
-      )}
       <section
         hidden={view !== "help"}
         className="assistant-secondary assistant-help"

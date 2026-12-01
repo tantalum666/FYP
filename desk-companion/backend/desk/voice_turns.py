@@ -33,6 +33,8 @@ class Turn:
     progress_at: float | None = None
     slow_sent: bool = False
     review_ready: bool = False
+    names: dict = field(default_factory=dict)
+    steps: list = field(default_factory=list)
 
 
 class VoiceTurns:
@@ -91,12 +93,14 @@ class VoiceTurns:
             if turn.post_tool_played_ms is None:
                 turn.progress_at = None
 
-    def tool(self, call_id):
+    def tool(self, call_id, name=None):
         turn = self.current or self.start()
         turn.needs_tool = True
         turn.progress_at = None
         turn.review_ready = False
         turn.pending.add(call_id)
+        if name and len(turn.names) < 32:
+            turn.names[call_id] = name
         return turn.id
 
     def delivered(self, turn_id, call_id, result):
@@ -104,6 +108,15 @@ class VoiceTurns:
         if not turn or turn.id != turn_id:
             return
         turn.pending.discard(call_id)
+        if (name := turn.names.pop(call_id, None)) and len(turn.steps) < 32:
+            turn.steps.append(
+                {
+                    "tool": name,
+                    "outcome": result.get("error") or "ok",
+                    "saved": bool(result.get("saved")),
+                    "at_ms": self.elapsed_ms(turn),
+                }
+            )
         if not result.get("error"):
             turn.tool_delivered = True
             proposal = result.get("proposal")
@@ -189,6 +202,15 @@ class VoiceTurns:
             turn.slow_sent = True
             return {"type": "turn_slow", "turn_id": turn.id}
         return None
+
+    def elapsed_ms(self, turn):
+        return max(
+            0,
+            round((self.clock() - (turn.ended if turn.ended is not None else turn.started)) * 1000),
+        )
+
+    def activity(self, turn):
+        return {"elapsed_ms": self.elapsed_ms(turn), "steps": list(turn.steps)}
 
     def summary(self, outcome):
         t = self.current

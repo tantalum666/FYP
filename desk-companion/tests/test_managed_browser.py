@@ -484,3 +484,27 @@ def test_cleanup_cancels_pending_origin_before_deletion(world):
     r.jobs.run_one()
     assert cancelled and provider.deleted
     assert result(world, job)["state"] == "cancelled"
+
+
+def test_refused_hosted_create_never_blocks_the_next_task_or_holds_its_budget(world, tmp_path):
+    from datetime import UTC, datetime
+    from desk.openai_spend import DailySpend, provision
+
+    r, provider, _, _ = world
+    path = tmp_path / "admission.sqlite3"
+    provision(path, start="2026-12-01", through="2026-12-31", share=4_000_000)
+    r.openai_spend = DailySpend(path, lambda: datetime(2026, 12, 1, 3, tzinfo=UTC))
+    r.openai_spend.reserve("existing", "other", 300_000)
+
+    async def deny(request):
+        assert request.method == "POST" and request.url.path.endswith("/agents/sessions")
+        return httpx.Response(403, json={"error": {"code": "unsupported_country_region_territory"}})
+
+    r.text_ai.transport = httpx.MockTransport(deny)
+    job = prepare(world)
+    approve(r, job)
+    r.jobs.run_one()
+    refused = result(world, job)
+    assert refused["state"] == "failed" and refused["error"] == "OPENAI_REGION_UNSUPPORTED"
+    assert not r.jobs.managed_browser.blocker.exists()
+    assert r.openai_spend.summary()["accounted_usd"] == 0.3

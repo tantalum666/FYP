@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Translate } from "../types";
 import type { Proposal, ProposalDecisionOptions } from "./assistantTypes";
 import "./computer-use.css";
@@ -18,7 +17,6 @@ export function BrowserResearchReview({
     options?: ProposalDecisionOptions,
   ) => void;
 }) {
-  const [shared, setShared] = useState(false);
   const browser = proposal.data.browser;
   if (!browser) return null;
   const connector =
@@ -53,33 +51,13 @@ export function BrowserResearchReview({
           )}
         </p>
       </details>
-      <label className="computer-use-consent">
-        <input
-          type="checkbox"
-          checked={shared}
-          disabled={busy}
-          onChange={(event) => setShared(event.target.checked)}
-        />
-        {connector
-          ? t(
-              "Share this itinerary with Kiwi.com to search fares",
-              "允许将此行程发送至 Kiwi.com 查价",
-            )
-          : t(
-              "Allow this task and page screenshots to be processed in the cloud",
-              "允许本次任务和网页截图用于云端处理",
-            )}
-      </label>
-      <small>
-        {t(
-          "Uses your assistant allowance. You can stop at any time.",
-          "会使用助理额度，你可以随时停止。",
-        )}
-      </small>
+      <p>{connector
+        ? t("Only the shown itinerary is sent to Kiwi.com.", "仅将上述行程发给 Kiwi.com。")
+        : t("OpenAI will process this task and screenshots from the listed sites.", "OpenAI 将处理本次任务和所列网站的页面截图。")}</p>
       <div className="workspace-inline-actions">
         <button
           className="primary"
-          disabled={busy || !shared}
+          disabled={busy}
           onClick={() =>
             onDecision(
               "confirm",
@@ -87,7 +65,7 @@ export function BrowserResearchReview({
             )
           }
         >
-          {t("Allow and start", "允许并开始")}
+          {connector ? t("Allow fare search", "允许查价") : t("Allow cloud browsing", "允许云端浏览")}
         </button>
         <button
           className="secondary"

@@ -14,6 +14,9 @@ export type ConversationTurn = {
   at?: string;
   kind?: string;
   jobId?: string;
+  historyId?: string;
+  browserProposal?: string;
+  turn_work?: import("./TurnWork").TurnWork;
   orderKey?: string;
   orderVersion?: number;
   catchUpRef?: string;

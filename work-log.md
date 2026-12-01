@@ -1445,3 +1445,7 @@ The normal Mac and original iPhone Simulator now run `7d1c69a5`. Both verified t
 ## 30 November 2026 · PostureMonitor K
 
 Integrated Li Wenhua's calibration and alert baseline as a maintained local webcam/video monitor and optional replay comparator. Checked the submitted model against the existing SHA-256, exercised the real model on two controlled clips and checked visibility, continuity and reference scope in regressions. [Acceptance](output/qa/2026-11-30-li-posture-monitor/verification.md).
+
+## 1 December 2026 · Conversational browser and voice diagnosis
+
+Implemented a single paged home, per-turn measured work, in-chat website requests and an actionable voice refusal. A real public read, an isolated managed-browser protocol round trip and a withheld remote session are documented separately. The normal Web and mobile share the interface. Closed unrelated tests and budgets remain closed. [Verification](output/qa/2026-12-01-one-conversation/verification.md).

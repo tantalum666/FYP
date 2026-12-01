@@ -401,3 +401,15 @@
   margin: 0;
   padding-left: 18px;
 }
+
+.turn-work {
+  margin: 2px 0 6px;
+  font-size: 0.84em;
+}
+.turn-work summary { cursor: pointer; width: fit-content; }
+.turn-work ol { padding-inline-start: 1.3rem; margin: 8px 0; }
+.turn-work li > span + span, .turn-work li > time { margin-inline-start: 0.65em; }
+.turn-work small { display: block; overflow-wrap: anywhere; }
+.turn-work p { margin: 6px 0; }
+
+.turn-work li > a { display: block; overflow-wrap: anywhere; }

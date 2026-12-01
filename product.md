@@ -1,5 +1,9 @@
 # Group 2 Project Contract
 
+## 1 December 2026 · One ordinary Alice conversation
+
+The owner wants to keep speaking and typing in one conversation, issue browser tasks there and expand a reply’s elapsed time for its actual work. Continue the retained home within the existing privacy preferences. Keep browser approval, account handoff and consequential actions bound to the original request. Explain a refused voice start at the stage that failed. [Acceptance](output/qa/2026-12-01-one-conversation/verification.md).
+
 ## 28 November · Reconfirming changed flight terms
 
 After a seller changes a reviewed fare or its material terms, ordinary status inquiries must preserve the traveller’s right to decide again. If the original fare and baggage return, show them with the original payment and require a fresh confirmation before ticketing. A confirmed processor amount or currency mismatch also pauses booking. [Native journey and changed-term checks](output/qa/2026-11-28-native-flight-reconfirmation/verification.md).
