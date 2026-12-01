@@ -4,6 +4,8 @@
 
 ## 1 December · Ordinary Alice conversation
 
+At 21:26 Hong Kong time the normal Web microphone completed a real GPT-Live 1.1/A3 v9 turn. The browser played the returned phrase and final usage was received on the same deployed build. [Live voice recovery](output/qa/2026-12-01-a3-live-web/verification.md).
+
 The normal Mac and existing iPhone Simulator run `6bbdbe11` ([PR 195](https://github.com/tantalum666/FYP/pull/195)). The ordinary entry keeps one home transcript, opens browser work from the composer and attaches measured work to each reply. Voice startup distinguishes an upstream refusal from a local budget denial. See the [acceptance and release evidence](output/qa/2026-12-01-one-conversation/verification.md).
 
 ## Running software and ordinary conversation

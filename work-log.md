@@ -1451,3 +1451,7 @@ Integrated Li Wenhua's calibration and alert baseline as a maintained local webc
 Implemented a single paged home, per-turn measured work, in-chat website requests and an actionable voice refusal. A real public read, an isolated managed-browser protocol round trip and a withheld remote session are documented separately. The normal Web and mobile share the interface. Closed unrelated tests and budgets remain closed. [Verification](output/qa/2026-12-01-one-conversation/verification.md).
 
 The normal Mac and iPhone Simulator returned release `6bbdbe11`. A synthetic silent input through the normal Web entry returned the provider region code and zero additional local spending. [PR 195](https://github.com/tantalum666/FYP/pull/195).
+
+## 1 December 2026 · A3 voice output verified
+
+The owner requested a real voice recovery. The installed Mac completed one live Mandarin exchange using GPT-Live 1.1 and provider-confirmed A3 v9. The normal browser returned its output-clock and playback receipts. The final usage closed with zero outstanding reserve. The deployed source remains `6bbdbe11`. [Voice acceptance](output/qa/2026-12-01-a3-live-web/verification.md).
