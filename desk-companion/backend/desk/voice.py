@@ -912,16 +912,20 @@ class VoiceService:
                                 group = event.get("caption_group")
                                 if (
                                     isinstance(protocol, OpenAILiveProtocol)
-                                    and event.get("role") == "user"
                                     and type(group) is int
                                     and group == protocol.captions.groups[-1]["id"]
                                     and group not in caption_turns
-                                    and turns.current is not None
-                                    and turns.current.ended is not None
-                                    and any(t is turns.current for t in caption_turns.values())
                                 ):
-                                    turns.confirmed_interruption()
-                                    await deliver_provider({"type": "interrupted"})
+                                    if turns.current is None:
+                                        # A greeting caption can arrive before its first audio packet.
+                                        turns.start()
+                                    elif (
+                                        event.get("role") == "user"
+                                        and turns.current.ended is not None
+                                        and any(t is turns.current for t in caption_turns.values())
+                                    ):
+                                        turns.confirmed_interruption()
+                                        await deliver_provider({"type": "interrupted"})
                                 normalized = self.work.observe(work_session_ref, event)
                                 if normalized is not None:
                                     await deliver_provider(normalized)

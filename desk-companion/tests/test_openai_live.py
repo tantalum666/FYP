@@ -16,6 +16,52 @@ def config():
     return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fictional-key", "marin")
 
 
+def test_user_can_interrupt_a_greeting_whose_caption_arrived_before_its_audio(tmp_path):
+    from voice_fixtures import Provider, Socket
+
+    async def run():
+        runtime = create_app(tmp_path, password="fixture", scheduler=False).state.runtime
+        service = runtime.voice
+        service.config = config()
+
+        class Live(Provider):
+            async def send(self, raw):
+                kind = json.loads(raw)["type"]
+                if kind == "session.start":
+                    self.queue.put_nowait({"type": "session.started"})
+                elif kind == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 1}})
+
+        provider = Live()
+        packet = {"type": "session.output_audio.delta", "delta": base64.b64encode(b"\x00\x10" * 480).decode()}
+
+        def greet():
+            for event in [
+                {"type": "session.output_transcript.delta", "delta": "Hello"},
+                packet,
+                {"type": "session.input_transcript.delta", "delta": "Wait", "start_ms": 1750, "end_ms": 2080},
+                {"type": "session.output_transcript.delta", "delta": "Okay", "start_ms": 2400, "end_ms": 2600},
+                packet,
+            ]:
+                provider.queue.put_nowait(event)
+
+        class Client(Socket):
+            async def send_json(self, item):
+                await super().send_json(item)
+                if item["type"] == "audio" and sum(e["type"] == "audio" for e in self.messages) == 2:
+                    self.queue.put_nowait({"type": "stop"})
+
+        client = Client(when_ready=greet)
+        service.connector = lambda *args, **kwargs: provider
+        owner = {"kind": "owner", "id": "owner", "session": runtime.store.create_owner_session()}
+        principal = service.consume(service.ticket(owner)["ticket"])
+        await asyncio.wait_for(service.run(client, principal, "en", wake_triggered=True), timeout=5)
+        assert [m["turn_id"] for m in client.messages if m["type"] == "audio"] == [1, 2]
+        assert sum(m["type"] == "interrupted" for m in client.messages) == 1
+
+    asyncio.run(run())
+
+
 def test_live_setup_separates_speech_and_backend_authority():
     protocol = OpenAILiveProtocol()
     protocol.language, protocol.wake_triggered = "zh", True
