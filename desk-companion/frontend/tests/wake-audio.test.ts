@@ -147,6 +147,29 @@ test("wake channel sends no PCM until ready, and releases unclaimed capture afte
     f.restore();
   }
 });
+test("the local detector receives recent startup audio once, within its advertised limit", async () => {
+  const f = fixtures();
+  const wake = new WakeAudio(() => {});
+  try {
+    await wake.start(f.ticket, "ws://localhost/api/wake/ws");
+    const ws = f.sockets[0];
+    ws.onopen();
+    for (let i = 0; i < 65; i++) {
+      f.worklet().port.onmessage({ data: { pcm: new Int16Array(640).fill(i).buffer } });
+    }
+    assert.equal(ws.sent.length, 1);
+    ws.onmessage({ data: JSON.stringify({ type: "ready", preroll_ms: 1000 }) });
+    const samples = ws.sent.slice(1);
+    assert.equal(samples.length, 25);
+    assert.equal(new Int16Array(samples[0])[0], 40);
+    assert.equal(new Int16Array(samples.at(-1))[0], 64);
+    assert.equal(f.sockets.length, 1);
+  } finally {
+    wake.stop();
+    f.restore();
+  }
+});
+
 test("closing a pending wake permission request never obtains a ticket or reconnects", async () => {
   let resolve!: (s: MediaStream) => void;
   const pending = new Promise<MediaStream>((r) => (resolve = r));

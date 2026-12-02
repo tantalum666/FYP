@@ -22,13 +22,14 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   end_ms?: number;
   continuous?: boolean;
   input_markers?: boolean;
+  playback_timeout_receipt?: boolean;
   mode?: "text" | "voice";
   conversation_id?: string;
   input_kind?: "text";
   reason?: string;
   audio_id?: number;
   after_tool?: boolean;
-  input_end_ms?: number;
+  input_end_ms?: number | null;
   timeout_ms?: number;
   type: string;
   state?: string;
@@ -65,6 +66,7 @@ export class VoiceAudio {
   private ready = false;
   private continuous = false;
   private inputMarkers = false;
+  private timeoutReceipt = false;
   private started = false;
   private capture: AudioWorkletNode | null = null;
   private inputNode: MediaStreamAudioSourceNode | null = null;
@@ -285,8 +287,8 @@ export class VoiceAudio {
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
     }
-    if (!this.turn && boundary) {
-      const end = this.captureTimeline.endpoint(undefined, endAt);
+    if (!this.continuous && !this.turn && boundary) {
+      const end = this.captureTimeline.endpoint(this.captureTimeline.lastVoiceStreamMs, endAt);
       if (this.turnTimer !== null) clearTimeout(this.turnTimer);
       this.turnTimer = setTimeout(
         () => this.fail("VOICE_TURN_TIMEOUT"),
@@ -310,6 +312,7 @@ export class VoiceAudio {
     if (event.type === "ready") {
       this.continuous = event.continuous === true;
       this.inputMarkers = event.input_markers === true;
+      this.timeoutReceipt = event.playback_timeout_receipt === true;
       if (event.mode) this.mode = event.mode;
       this.ready = true;
       this.clearConnectTimer();
@@ -479,6 +482,10 @@ export class VoiceAudio {
   }
   private fail(code: string) {
     if (this.stopped) return;
+    if (this.timeoutReceipt && code === "VOICE_TURN_TIMEOUT" && this.socket?.readyState === WebSocket.OPEN) {
+      // Give the desk a content-free reason before closing the transport.
+      this.socket.send(JSON.stringify({ type: "playback_timeout", turn_id: this.turn?.id }));
+    }
     this.close();
     this.onEvent({ type: "error", code });
   }

@@ -1257,7 +1257,10 @@ export function AssistantPanel({
           if (immersive) onExpandedChange?.(true);
         }
         if (event.type === "error") {
-          wake.failed();
+          if (["VOICE_TURN_TIMEOUT", "VOICE_CONNECT_TIMEOUT", "VOICE_CONNECTION_FAILED",
+            "AUDIO_CONNECTION_SLOW", "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
+            wake.rearm();
+          } else wake.failed();
           modeSwitching.current = false;
           if (pendingSubmission.current) setText(pendingSubmission.current);
           pendingSubmission.current = null;
@@ -1315,11 +1318,9 @@ export function AssistantPanel({
           );
         }
         if (event.type === "closed" || event.type === "ended") {
-          if (!(
-            event.type === "ended" &&
-            ["idle", "session_limit"].includes(event.reason ?? "")
-          ))
-            wake.disable();
+          if (event.type === "closed" || ["idle", "session_limit", "stopped"].includes(event.reason ?? "")) {
+            wake.rearm();
+          } else wake.failed();
           modeSwitching.current = false;
           if (pendingSubmission.current) setText(pendingSubmission.current);
           pendingSubmission.current = null;
@@ -2223,9 +2224,11 @@ export function AssistantPanel({
               </label>
             )}
           </div>
-          {((wake.enabled && wake.state !== "active") || wake.state === "error") && (
+          {((immersive && !expanded && ownerView && data?.voice.configured) ||
+            (wake.enabled && wake.state !== "active") || wake.state === "error") && (
             <p className="alice-wake-status" role="status">
-              {wake.state === "waiting"
+              {(!wake.enabled && wake.state !== "error") || wake.state === "active" ? null
+                : wake.state === "waiting"
                 ? t(
                     "Listening on this microphone for Alice",
                     "正用此页面的麦克风等待你叫 Alice",

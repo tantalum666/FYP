@@ -9,6 +9,28 @@ from desk.voice_turns import VoiceTurns
 from test_voice_omni import QuietOmni, begin
 
 
+def test_playback_survives_acoustic_overlap_until_confirmed_new_speech():
+    turns = VoiceTurns()
+    waiting = turns.end()
+    packet = turns.audio()
+    turns.capture_started()
+    assert turns.capture_ended(400) is None
+    assert turns.current.id == waiting["turn_id"] == packet["turn_id"]
+    assert not turns.history
+
+    turns.capture_started()
+    turns.confirmed_interruption()
+    next_wait = turns.capture_ended(1000)
+    assert next_wait["turn_id"] == waiting["turn_id"] + 1
+    assert next_wait["input_end_ms"] == 1000
+    assert [turn["outcome"] for turn in turns.history] == ["interrupted"]
+
+    turns.capture_started()
+    turns.finish("played")
+    assert turns.capture_ended(1360) is None
+    assert turns.current is None
+
+
 def test_delivered_review_card_waits_for_owner_without_claiming_spoken_success():
     now = [0.0]
     turns = VoiceTurns(clock=lambda: now[0])

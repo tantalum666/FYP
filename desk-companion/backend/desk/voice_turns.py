@@ -43,6 +43,25 @@ class VoiceTurns:
         self.current = None
         self.sequence = 0
         self.history = []
+        self.capture_turn_id = None
+
+    def capture_started(self):
+        # Energy can also come from the speaker or the room during a reply.
+        # Keep the current answer until a new user utterance is recognized.
+        self.capture_turn_id = (self.current or self.start()).id
+
+    def capture_ended(self, offset):
+        active, self.capture_turn_id = self.capture_turn_id, None
+        if active is not None and (not self.current or active != self.current.id):
+            return None
+        if not self.current or self.current.ended is None:
+            return self.end(offset)
+        return None
+
+    def confirmed_interruption(self):
+        turn = self.start()
+        if self.capture_turn_id is not None:
+            self.capture_turn_id = turn.id
 
     def start(self):
         if self.current and self.current.ended is None:

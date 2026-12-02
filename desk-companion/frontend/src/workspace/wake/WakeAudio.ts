@@ -54,6 +54,49 @@ export class WakeAudio {
         .connect(this.node)
         .connect(this.mute)
         .connect(context.destination);
+      // Local-only preroll covers ticket and model startup. Start cloud capture
+      // at the later keyword handover as usual, never from this buffer.
+      const preroll: ArrayBuffer[] = [];
+      let prerollBytes = 0;
+      const trimPreroll = (bytes: number) => {
+        while (prerollBytes > bytes && preroll.length)
+          prerollBytes -= preroll.shift()!.byteLength;
+      };
+      const forward = (pcm: ArrayBuffer) => {
+        const socket = this.socket;
+        if (this.stopped || socket?.readyState !== WebSocket.OPEN) return;
+        if (socket.bufferedAmount > 96000) {
+          this.fail();
+          return;
+        }
+        socket.send(pcm);
+        this.lastFrame = performance.now();
+        const samples = new Int16Array(pcm);
+        if (samples.some((value) => Math.abs(value - samples[0]) > 3)) {
+          if (this.signal !== "ready") {
+            this.signal = "ready";
+            this.emit({ type: "ready" });
+          }
+          this.lastSignal = this.lastFrame;
+        } else if (this.signal === "starting" || this.signal === "no_input") {
+          this.signal = "quiet";
+          this.emit({ type: "quiet" });
+        }
+      };
+      this.node.port.onmessage = (
+        event: MessageEvent<ArrayBuffer | { pcm: ArrayBuffer; end_context_time?: number }>,
+      ) => {
+        if (this.stopped) return;
+        const pcm = event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
+        if (!pcm?.byteLength) return;
+        this.timedCapture = !(event.data instanceof ArrayBuffer) && Number.isFinite(event.data.end_context_time);
+        if (this.ready) forward(pcm);
+        else {
+          preroll.push(pcm);
+          prerollBytes += pcm.byteLength;
+          trimPreroll(64000);
+        }
+      };
       const value = await ticket();
       if (this.stopped) return;
       const socket = new WebSocket(endpoint);
@@ -66,11 +109,16 @@ export class WakeAudio {
         if (this.stopped) return;
         try {
           const event = JSON.parse(message.data);
-          if (event.type === "ready") {
+          if (event.type === "ready" && !this.ready) {
             this.ready = true;
             if (this.timer) clearTimeout(this.timer);
             this.timer = null;
             this.watchSignal();
+            const ms = Number.isFinite(event.preroll_ms) ? event.preroll_ms : 0;
+            trimPreroll(Math.min(2000, Math.max(0, ms)) * 32);
+            for (const pcm of preroll) forward(pcm);
+            preroll.length = 0;
+            prerollBytes = 0;
           } else if (event.type === "wake" && this.ready) {
             // The receiver can take this exact live graph synchronously. Everything
             // else, including the local recognition socket, is released either way.
@@ -87,37 +135,6 @@ export class WakeAudio {
       socket.onerror = () => this.fail();
       socket.onclose = () => {
         if (!this.stopped) this.fail();
-      };
-      this.node.port.onmessage = (
-        event: MessageEvent<ArrayBuffer | { pcm: ArrayBuffer }>,
-      ) => {
-        if (this.stopped || !this.ready || socket.readyState !== WebSocket.OPEN)
-          return;
-        if (socket.bufferedAmount > 64000) {
-          this.fail();
-          return;
-        }
-        const pcm =
-          event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
-        if (!pcm?.byteLength) return;
-        this.timedCapture =
-          !(event.data instanceof ArrayBuffer) &&
-          Number.isFinite(
-            (event.data as { end_context_time?: number }).end_context_time,
-          );
-        socket.send(pcm);
-        this.lastFrame = performance.now();
-        const samples = new Int16Array(pcm);
-        if (samples.some((value) => Math.abs(value - samples[0]) > 3)) {
-          if (this.signal !== "ready") {
-            this.signal = "ready";
-            this.emit({ type: "ready" });
-          }
-          this.lastSignal = this.lastFrame;
-        } else if (this.signal === "starting" || this.signal === "no_input") {
-          this.signal = "quiet";
-          this.emit({ type: "quiet" });
-        }
       };
     } catch {
       if (!this.stopped) this.fail();
