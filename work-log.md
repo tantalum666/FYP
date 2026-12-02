@@ -1467,3 +1467,9 @@ Traced the missing breakfast deadline to event-only calendar reads and a briefin
 ## 2 December 2026 evening · Local wake to A3, bulk Inbox and appearance editor
 
 Reproduced a missed Mandarin keyword after a quiet interval. Fixed speech onset handling, slow-poll handover and truthful input status. The installed Mac captured the test microphone once and played the real A3 greeting. On isolated Web and native interfaces, 34 notifications stayed visible after mark-all-read and disappeared after clear. Saved model parameters propagated to the resident companion. Ordinary Diagnostics navigation was removed. Updated product, voice, avatar, notification and UI contracts. The normal Mac and iPhone Simulator report `feb15fa3`; physical-room recognition remains a separate field check. [Verification and screenshots](output/qa/2026-12-02-wake-inbox-appearance/verification.md).
+
+## 2 December 2026 · First-call wake and sequential spoken results
+
+Reproduced a lost initial keyword, acoustic interruptions, a disarmed wake toggle after a timeout, 88 CSS pixels of Home toolbar shift and a false timeout between calendar and task answers. Staged and self-reviewed the frozen Web and native bundles and installed application `22f6beaf` on the usual Mac and iPhone Simulator. The original model, owner store and provider configuration were retained. The fixture exercises two successful reads and actual output after the old cutoff. [Release evidence and limits](output/qa/2026-12-02-voice-stability/verification.md).
+
+On 3 December at 00:00 the real A3 session used both calendar_query and task_query, spoke the requested sample task and acknowledged playback after the second lookup. Earlier that evening a separate request was refused at the accounting-day boundary before a provider connection. The same routing and limits were used for both checks.

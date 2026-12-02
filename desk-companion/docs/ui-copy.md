@@ -2,6 +2,8 @@
 
 ## 2 December evening · User controls
 
+On the compact Home, captions and recoverable errors appear above the controls. The toolbar, wake preference and microphone actions hold their positions during a call. A timed-out reply can coexist with a local listening status once the microphone has returned to standby. [Web and narrow-screen checks](../../output/qa/2026-12-02-voice-stability/verification.md).
+
 The notice center offers separate read and clear actions. The character page opens one live model with editable parameters and gesture previews. Diagnostics is outside ordinary settings. [Rendered checks](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).
 
 ## 1 December 2026 · The ordinary conversation

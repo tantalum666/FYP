@@ -1,0 +1,311 @@
+{
+  "application_revision": "22f6beaf6b144f9226fb59b19415967895abbc5e",
+  "previous_application_revision": "feb15fa3d86c1ba831ba8f678d611c042b7055f2",
+  "isolated_replay": {
+    "old": {
+      "wake": 1,
+      "local_ready": 1,
+      "cloud_calls": 1,
+      "played": 5,
+      "turned_on": true,
+      "turn_ids": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        88,
+        20,
+        0,
+        0
+      ]
+    },
+    "old-silent": {
+      "wake": 1,
+      "local_ready": 1,
+      "cloud_calls": 1,
+      "played": 0,
+      "turned_on": false,
+      "turn_ids": [
+        1
+      ],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        118,
+        20,
+        0,
+        0
+      ]
+    },
+    "old-early": {
+      "wake": 0,
+      "local_ready": 1,
+      "cloud_calls": 0,
+      "played": 0,
+      "turned_on": true,
+      "turn_ids": [],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "release-overlap": {
+      "wake": 1,
+      "local_ready": 1,
+      "cloud_calls": 1,
+      "played": 2,
+      "turned_on": true,
+      "turn_ids": [
+        1,
+        2
+      ],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "release-silent": {
+      "wake": 2,
+      "local_ready": 2,
+      "cloud_calls": 2,
+      "played": 0,
+      "turned_on": true,
+      "turn_ids": [
+        1
+      ],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "release-early": {
+      "wake": 1,
+      "local_ready": 1,
+      "cloud_calls": 1,
+      "played": 1,
+      "turned_on": true,
+      "turn_ids": [
+        1
+      ],
+      "confirmed_interruptions": 0,
+      "layout_movement_css_px": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "release-barge": {
+      "wake": 1,
+      "local_ready": 1,
+      "cloud_calls": 1,
+      "played": 2,
+      "turned_on": true,
+      "turn_ids": [
+        1,
+        2
+      ],
+      "confirmed_interruptions": 1,
+      "layout_movement_css_px": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "local_keyword_model": {
+    "calibration_before": {
+      "0.0": {
+        "hit": 13,
+        "calls": 13,
+        "false_wake": 0,
+        "controls": 10
+      },
+      "0.003": {
+        "hit": 12,
+        "calls": 13,
+        "false_wake": 2,
+        "controls": 10
+      },
+      "0.006": {
+        "hit": 6,
+        "calls": 13,
+        "false_wake": 2,
+        "controls": 10
+      }
+    },
+    "calibration_after": {
+      "0.0": {
+        "hit": 13,
+        "calls": 13,
+        "false_wake": 0,
+        "controls": 10
+      },
+      "0.003": {
+        "hit": 13,
+        "calls": 13,
+        "false_wake": 1,
+        "controls": 10
+      },
+      "0.006": {
+        "hit": 12,
+        "calls": 13,
+        "false_wake": 2,
+        "controls": 10
+      }
+    },
+    "additional_voices_before": {
+      "quiet": {
+        "hit": 5,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      },
+      "fan": {
+        "hit": 7,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      },
+      "fan-quiet-voice": {
+        "hit": 6,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      }
+    },
+    "additional_voices_after": {
+      "quiet": {
+        "hit": 6,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      },
+      "fan": {
+        "hit": 7,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      },
+      "fan-quiet-voice": {
+        "hit": 5,
+        "calls": 7,
+        "false_wake": 0,
+        "controls": 7
+      }
+    }
+  },
+  "normal_web": {
+    "keyword_events": 1,
+    "microphone_acquisitions": 1,
+    "live_connections": 1,
+    "greeting": true,
+    "recognized_question": true,
+    "correct_spoken_answer": true,
+    "played_replies": 2,
+    "layout_movement_css_px": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cloud_model": "gpt-live-1.1",
+    "voice_version": 9,
+    "outcomes": [
+      "played",
+      "played"
+    ],
+    "first_answer_sound_ms": 1511.5,
+    "playback": {
+      "largest_gap_ms": 0,
+      "packets": 21,
+      "rebuffers": 0
+    },
+    "final_usage_seconds": 9,
+    "confirmed_configured_proxy": true
+  },
+  "tests": {
+    "frontend_passed": 449,
+    "selected_backend_passed": 128
+  },
+  "wake_revision": "b06ea649e064ef28b772d5c7a4520a34137547f9",
+  "sequential_reads": {
+    "previous": {
+      "tools": [
+        [
+          "calendar_query",
+          "ok"
+        ],
+        [
+          "task_query",
+          "ok"
+        ]
+      ],
+      "audible_acknowledgements": 2,
+      "final_spoken": false,
+      "final_playback_ended": 0,
+      "outcome": "timeout",
+      "latest_result_round": null,
+      "home_stayed_loaded": true
+    },
+    "fixed": {
+      "tools": [
+        [
+          "calendar_query",
+          "ok"
+        ],
+        [
+          "task_query",
+          "ok"
+        ]
+      ],
+      "audible_acknowledgements": 3,
+      "final_spoken": true,
+      "final_playback_ended": 1,
+      "outcome": "played",
+      "latest_result_round": 2,
+      "home_stayed_loaded": true
+    }
+  },
+  "normal_sequential_query": {
+    "hong_kong_time": "2026-12-03 00:00",
+    "keyword_events": 1,
+    "live_connections": 1,
+    "model": "gpt-live-1.1",
+    "voice_version": 9,
+    "transcript_matched_requested_sample_task": true,
+    "tools": [
+      [
+        "calendar_query",
+        "ok",
+        0
+      ],
+      [
+        "task_query",
+        "ok",
+        0
+      ]
+    ],
+    "utterances_played": [
+      "played",
+      "played"
+    ],
+    "lookup_rounds": 2,
+    "last_audible_result_round": 2,
+    "configured_proxy_observed": true,
+    "usage_finalized_seconds": 38
+  }
+}
