@@ -71,6 +71,9 @@ export function BasketQuantityEditor({
       }
     });
     if (product.trim()) {
+      const productName =
+        order.catalogue_items?.find((item) => item.sku === product.trim())
+          ?.name ?? product.trim();
       changes.push({
         action: "add",
         product: product.trim(),
@@ -78,8 +81,8 @@ export function BasketQuantityEditor({
       });
       summary.push(
         t(
-          `add ${product.trim()} × ${quantity}`,
-          `加购 ${product.trim()} × ${quantity}`,
+          `add ${productName} × ${quantity}`,
+          `加购 ${productName} × ${quantity}`,
         ),
       );
     }
@@ -130,6 +133,31 @@ export function BasketQuantityEditor({
             />
           </label>
         ))}
+        {order.catalogue_items?.some(
+          (item) => !lines.some((line) => line.product === item.sku),
+        ) && (
+          <div
+            className="classroom-search-actions"
+            role="group"
+            aria-label={t("Products just compared", "刚比较过的商品")}
+          >
+            {order.catalogue_items
+              .filter(
+                (item) => !lines.some((line) => line.product === item.sku),
+              )
+              .map((item) => (
+                <button
+                  key={item.sku}
+                  type="button"
+                  className="secondary"
+                  aria-pressed={product === item.sku}
+                  onClick={() => setProduct(item.sku)}
+                >
+                  {t(`Add ${item.name}`, `加购 ${item.name}`)}
+                </button>
+              ))}
+          </div>
+        )}
         <div className="commerce-draft-fields">
           <label>
             {t("Add a product", "加购商品")}

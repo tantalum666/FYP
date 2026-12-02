@@ -48,6 +48,7 @@ export type SandboxShop = {
   needs_edit_details?: boolean;
   budget_minor?: number;
   edit_lines?: { product: string; name: string; quantity: number }[];
+  catalogue_items?: { sku: string; name: string }[];
   can_search_again?: boolean;
   alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; subtotal_minor?: number; requires_delivery?: boolean; basket_items?: { name: string; sku: string; quantity: number }[] }[];
   checkout_change?: { removed: string[]; added: string[]; total_minor: number };

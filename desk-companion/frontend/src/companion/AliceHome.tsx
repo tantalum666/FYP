@@ -54,7 +54,7 @@ export function AliceHome({
   onClearTask: () => void;
   onOpenTask?: (taskId: string) => void;
   onOpenMemory?: (memoryId: string) => void;
-  onOpenCalendar?: (ref: string) => void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
   focusNoticeId?: string;
   onFocusNoticeConsumed?: () => void;
   onReviewSurface?: (page: "today" | "tasks") => void;

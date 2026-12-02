@@ -5,7 +5,7 @@ import re
 
 from ..store import DomainError
 from .live_provider import fingerprint, terms
-from .nuitee_sandbox import PASSENGER
+from .nuitee_travellers import travellers
 
 
 def verified(condition):
@@ -23,6 +23,7 @@ def response_data(response):
 
 
 def payment_reference(review, version, session, offer, account):
+    party = travellers(offer.get("passenger_count", 1))
     return fingerprint(
         [
             review,
@@ -30,7 +31,7 @@ def payment_reference(review, version, session, offer, account):
             account,
             session["prebook"],
             session["order_reference"],
-            PASSENGER,
+            party[0] if len(party) == 1 else party,
             terms(offer),
         ]
     )

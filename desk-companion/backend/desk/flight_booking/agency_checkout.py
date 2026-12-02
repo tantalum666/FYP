@@ -6,7 +6,8 @@ from ..calendar import iso
 from ..store import DomainError
 from . import nuitee_fares
 from .agency_card import payment_reference, verified
-from .nuitee_sandbox import AGENCY_SETTLEMENT, PASSENGER, RevisedSandboxFare
+from .nuitee_sandbox import AGENCY_SETTLEMENT, RevisedSandboxFare
+from .nuitee_travellers import checked_manifest
 
 
 def approve(service, principal, row, session, offer, *, defer=False):
@@ -41,16 +42,9 @@ def ticket_receipt(provider, session, offer, query):
     book = provider.booking(session)
     tickets = _ticket_receipt(book, session, offer, query)
     if tickets:
-        people = book.get("passengers") or []
+        checked_manifest(book.get("passengers"), query.adults)
         verified(
-            len(people) == 1
-            and all(
-                str(people[0].get(k, "")).casefold() == PASSENGER[k].casefold()
-                for k in ("firstName", "lastName", "birthday", "documentNumber")
-            )
-        )
-        verified(
-            nuitee_fares.included_bag(book["journey"], offer["currency"])
+            nuitee_fares.included_bag(book["journey"], offer["currency"], query.adults)
             == (offer["checked_bags"], offer["checked_bag_kg"] or 0)
         )
     return tickets

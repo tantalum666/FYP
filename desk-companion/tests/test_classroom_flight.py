@@ -22,8 +22,15 @@ class AgencyAir(Supplier):
         super().__init__()
         self.issued, self.lose_booking_reply = True, False
         self.checks, self.change_on_check = 0, None
+        self.people = [dict(PASSENGER)]
+        self.issued_tickets = None
         self.refund_previews = 0
         self.refund_pnr = "ORDERREF"
+
+    def raw(self):
+        result = super().raw()
+        result["passengers"] = {"adults": len(self.people)}
+        return result
 
     def handle(self, req):
         path = req.url.path
@@ -48,7 +55,7 @@ class AgencyAir(Supplier):
         if "/prebooks" in path:
             if req.method == "POST":
                 payload = json.loads(req.content)
-                assert payload["usePaymentSdk"] is False and payload["passengers"] == [PASSENGER]
+                assert payload["usePaymentSdk"] is False and payload["passengers"] == self.people
                 self.prebooks += 1
             else:
                 self.checks += 1
@@ -66,6 +73,7 @@ class AgencyAir(Supplier):
                             "paymentTypes": ["ACC_CREDIT_CARD"],
                             "booking": {
                                 "journey": self.raw(),
+                                "passengers": self.people,
                                 "order": {"reference": {"orderId": "orderref"}},
                             },
                         }
@@ -83,7 +91,9 @@ class AgencyAir(Supplier):
         if path.endswith("/bookings/testbooking"):
             self.ticketed = self.issued
             book = super().handle(req).json()["data"][0]["booking"]
-            book["passengers"] = [{**PASSENGER, "firstName": "JOHN"}]
+            book["passengers"] = [{**p, "firstName": p["firstName"].upper()} for p in self.people]
+            if self.issued_tickets is not None:
+                book["ticketData"]["tickets"] = self.issued_tickets
             return httpx.Response(200, json={"data": [{"booking": book}]})
         return super().handle(req)
 
@@ -433,3 +443,104 @@ def test_async_confirmation_returns_approval_before_fulfilment(agency):
     current = c.get(path, params={"conversation_id": approval["conversation_id"]}).json()
     assert current["state"] == "completed" and current["receipt"]["charged_minor"] == 120000
     assert air.orders == ["original"] and len(merchant.writes) == 3
+
+@pytest.mark.parametrize("problem", ["none", "partial", "repeated_number", "wrong_person"])
+def test_two_adults_receive_two_matching_tickets_before_one_capture(agency, problem):
+    client, _, _, airline, merchant, _ = agency
+    jane = {
+        **PASSENGER, "firstName": "Jane", "lastName": "Roe", "middleName": "Marie",
+        "birthday": "1995-07-12", "gender": "F", "documentNumber": "987654321",
+    }
+    airline.people = [dict(PASSENGER), jane]
+    airline.price = 2140.03
+    first = {**PASSENGER, "passengerIndex": 0, "status": "issued", "ticketNumber": "9990000000001"}
+    second = {**jane, "passengerIndex": 1, "status": "issued", "ticketNumber": "9990000000002"}
+    airline.issued_tickets = {
+        "none": [second, first], "partial": [first],
+        "repeated_number": [first, {**second, "ticketNumber": first["ticketNumber"]}],
+        "wrong_person": [first, {**second, "documentNumber": PASSENGER["documentNumber"]}],
+    }[problem]
+    reply = client.post("/api/assistant/messages", headers={"X-Operation-Id": "two-adults"},
+                        json={"message": "查询两位成人的票价", "language": "zh",
+                              "classroom_query": {**QUERY, "adults": 2}}).json()
+    chat, row = reply["conversation_id"], reply["live_flight_checkout"]
+    option = row["choices"][0]
+    assert (option["passenger_count"], option["checked_bags"], option["total_minor"]) == (2, 2, 214003)
+    path = "/api/assistant/flight-checkouts/" + row["id"]
+    reviewed = client.post(path + "/actions", json={"conversation_id": chat, "version": row["version"],
+                                                    "action": "select", "number": 1}).json()
+    assert reviewed["test_travellers"] == ["John Doe", "Jane Roe"]
+    assert not merchant.writes
+    approval = {"conversation_id": chat, "version": reviewed["version"], "currency": "HKD",
+                "amount_minor": 214003, "confirm_purchase": True}
+    result = client.post(path + "/agency-test-purchase", json=approval).json()
+    captures = [k for p, k in merchant.writes if p.endswith("/capture")]
+    if problem == "none":
+        assert result["state"] == "completed" and len(captures) == 1
+        assert result["receipt"]["ticket_holders"] == [
+            {"name": "John Doe", "ticket_number": first["ticketNumber"]},
+            {"name": "Jane Roe", "ticket_number": second["ticketNumber"]},
+        ]
+    else:
+        assert not captures and result["state"] in {"processing", "needs_attention"}
+        assert not result["receipt"].get("charged_minor")
+
+
+@pytest.mark.parametrize("deletion", ["occurrence", "series"])
+def test_original_issued_ticket_saves_a_private_event_only_after_current_calendar_review(agency, deletion):
+    from desk.schemas import CreateEvents, EventAction, EventInput
+
+    client, path, purchase, airline, merchant, _ = agency
+    paid = client.post(path + "/agency-test-purchase", json=purchase).json()
+    assert paid["state"] == "completed"
+    original_dispatch = (list(airline.orders), list(merchant.writes))
+    store = client.app.state.runtime.store
+    with store.connection() as db:
+        initial_count = db.execute("SELECT count(*) FROM events WHERE deleted=0").fetchone()[0]
+
+    def action(name, version):
+        return client.post(path + "/actions", json={"conversation_id": purchase["conversation_id"],
+                                                   "version": version, "action": name})
+    assert action("calendar_save", paid["version"]).status_code == 409
+    first = action("calendar_preview", paid["version"]).json()
+    direction, = first["itinerary_calendar"]["directions"]
+    assert direction["fit"] == "clear" and direction["timezone"] == "Asia/Hong_Kong"
+    assert not any(s in str(direction) for s in ("ABC123", "9990000000001", "John", "Doe"))
+    conflict = EventInput(title="Existing appointment", **{k: direction[k] for k in ("timezone","start_local","end_local")})
+    store.create(CreateEvents(event=conflict), "competing-calendar-event")
+    fresh = action("calendar_save", first["version"]).json()
+    assert fresh["itinerary_calendar"]["state"] == "preview"
+    assert fresh["itinerary_calendar"]["directions"][0]["fit"] == "conflict"
+    with store.connection() as db:
+        assert db.execute("SELECT count(*) FROM events WHERE deleted=0").fetchone()[0] == initial_count+1
+    saved = action("calendar_save",fresh["version"]).json()
+    assert saved["itinerary_calendar"]["state"] == "saved"
+    assert action("calendar_save",fresh["version"]).json()["itinerary_calendar"] == saved["itinerary_calendar"]
+    entry, = saved["itinerary_calendar"]["directions"]
+    assert entry["ref"].startswith("calendar:") and entry["status"] == "saved"
+    ident = entry["ref"].split(":")[1]
+    with store.connection() as db:
+        row = store.event(db,ident)
+        assert (row["visibility"], row["origin"], row["reminder_minutes"]) == ("private","assistant",[])
+        assert not any(x in row["title"] for x in ("ABC123","9990000000001","John","Doe"))
+        assert db.execute("SELECT count(*) FROM events WHERE deleted=0").fetchone()[0] == initial_count+2
+    store.event_action(ident,EventAction(action="delete",expected_version=1,scope=deletion,
+                                         occurrence_key=entry["ref"].split(":",2)[2]), "later-remove")
+    reopened = action("calendar_save",fresh["version"]).json()
+    assert reopened["itinerary_calendar"]["directions"] == [{"direction":"outbound","status":"removed"}]
+    assert (airline.orders, merchant.writes) == original_dispatch
+
+
+def test_spoken_style_calendar_request_uses_only_the_original_issued_booking(agency):
+    client, path, purchase, airline, merchant, _ = agency
+    confirmed = client.post(path + "/agency-test-purchase",json=purchase).json()
+    assert confirmed["state"] == "completed"
+    writes = list(merchant.writes)
+    def ask(key, words):
+        return client.post("/api/assistant/messages",headers={"X-Operation-Id":key},
+                           json={"message":words,"language":"zh","conversation_id":purchase["conversation_id"]}).json()
+    preview = ask("show-calendar","把刚才买的往返机票加到日历")
+    assert preview["live_flight_checkout"]["itinerary_calendar"]["state"] == "preview"
+    saved = ask("save-calendar","确认加入日历")
+    assert saved["live_flight_checkout"]["itinerary_calendar"]["state"] == "saved"
+    assert list(merchant.writes) == writes and len(airline.orders) == 1

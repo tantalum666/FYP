@@ -138,7 +138,7 @@ export function AssistantPanel({
   onClearTask?: () => void;
   onOpenTask?: (taskId: string) => void;
   onOpenMemory?: (memoryId: string) => void;
-  onOpenCalendar?: (ref: string) => void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
   focusNoticeId?: string;
   onFocusNoticeConsumed?: () => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
@@ -1500,7 +1500,7 @@ export function AssistantPanel({
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
   const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
-    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
+    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
     if (turn.deskVision) return <>

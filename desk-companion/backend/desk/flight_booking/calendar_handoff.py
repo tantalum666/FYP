@@ -25,7 +25,7 @@ DRAFT_TOOL = {
 
 
 _COMMANDS = {
-    "preview": r"(?:(?:请|帮我|请帮我)?(?:把|將|将)?(?:这趟|这个|这张|已订的|我的)?(?:已经订好的|已订的)?(?:测试)?(?:航班|机票|行程)(?:加到|加入|添加到|放进)(?:我的)?(?:桌面)?日历|(?:add|put) (?:this|my|the) (?:booked |test )?(?:flight|itinerary) (?:to|in) (?:my |the )?(?:desk )?calendar)",
+    "preview": r"(?:(?:请|帮我|请帮我)?(?:把|將|将)?(?:这趟|这个|这张|已订的|我的|刚才的)?(?:刚才(?:买|订)的|已经订好的|已订的)?(?:测试)?(?:往返|来回)?(?:航班|机票|行程)(?:加到|加入|添加到|放进)(?:我的)?(?:桌面)?日历|(?:add|put) (?:this|my|the) (?:booked |test )?(?:flight|itinerary) (?:to|in) (?:my |the )?(?:desk )?calendar)",
     "save": r"(?:确认(?:加入|添加到|保存到)(?:桌面)?日历|confirm (?:adding|saving) (?:this |the )?flight to (?:my |the )?(?:desk )?calendar)",
     "dismiss": r"(?:暂不加入日历|取消加入日历|skip adding (?:this |the )?flight to (?:my |the )?(?:desk )?calendar)",
     "read": r"(?:查看航班日程|查看已加入的航班|check (?:this |the )?flight on (?:my |the )?(?:desk )?calendar)",
@@ -80,15 +80,19 @@ def linked_message(service, ident, principal, chat, zh):
     return "原航班日程已移除。" if zh else "The original flight event has been removed."
 
 
-def turn(service, payload, principal, chat):
-    action = next(
+def calendar_command(message):
+    return next(
         (
             name
             for name, pattern in _COMMANDS.items()
-            if re.fullmatch(pattern, payload.message.strip().rstrip("。.！!"), re.I)
+            if re.fullmatch(pattern, message.strip().rstrip("。.！!"), re.I)
         ),
         None,
     )
+
+
+def turn(service, payload, principal, chat):
+    action = calendar_command(payload.message)
     if not action:
         return None
     return _review(service, payload, principal, chat, action)

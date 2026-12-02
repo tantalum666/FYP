@@ -92,3 +92,13 @@
 }
 .market-fare-heading { display: flex; gap: .3rem .9rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
 .market-fare-option small, .issued-test-ticket > small { color: var(--assistant-muted, var(--device-muted, currentColor)); }
+
+.ticket-calendar {
+  display: grid;
+  gap: .55rem;
+  border-top: 1px solid var(--device-line, #90a5ac55);
+  padding-top: .7rem;
+}
+.ticket-calendar-leg { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
+.ticket-calendar-leg > span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ticket-calendar .primary, .ticket-calendar .secondary { justify-self: start; }

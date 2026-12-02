@@ -403,12 +403,14 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
             {"id": "voice_fixture"} if finish == "stop" else "marin"
         )
         tools = setup["delegation"]["responses"]["tools"]
-        # A fresh seller search and these four itinerary/basket operations are
-        # scoped to authenticated text. Live can reopen the private fare review.
+        # Regular Live can reopen a fare review. Classroom shopping and flight
+        # searches must stay out of this ordinary voice session.
         voice_capabilities = set(CAPABILITIES) - {
             "live_flight_search",
             "sandbox_flight_quote",
             "sandbox_shop_quote",
+            "sandbox_shop_search",
+            "sandbox_shop_revise",
             "booked_flight_calendar_draft",
             "revisit_flight_shortlist",
         }

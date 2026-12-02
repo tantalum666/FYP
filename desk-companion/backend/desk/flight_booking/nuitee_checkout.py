@@ -7,6 +7,7 @@ from ..calendar import iso
 from ..store import DomainError
 from . import agency_checkout, nuitee_fares
 from .live_fares import minor_amount
+from .nuitee_travellers import assigned_tickets, checked_manifest
 from .nuitee_sandbox import AGENCY_SETTLEMENT, CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
 
 CARD_STATES = {
@@ -225,6 +226,11 @@ def _ticket_receipt(book, session, offer, query):
         and isinstance(t.get("ticketNumber"), str)
         and re.fullmatch(r"[0-9]{13}", t["ticketNumber"])
     ]
+    holders = []
+    if query.adults > 1:
+        people = checked_manifest(book.get("passengers"), query.adults)
+        holders = assigned_tickets(ticket_data.get("tickets") or [], people)
+        tickets = [holder["ticket_number"] for holder in holders]
     references = [
         r["airlinePnr"]
         for r in (book.get("airlineLocators") or [])
@@ -236,10 +242,11 @@ def _ticket_receipt(book, session, offer, query):
     if (
         book.get("status") == "CONFIRMED"
         and ticket_data.get("ticketedAt")
-        and len(tickets) == 1
+        and len(tickets) == query.adults
         and references
     ):
-        return {"pnr": references[0], "ticket_numbers": tickets}
+        return {"pnr": references[0], "ticket_numbers": tickets,
+                **({"ticket_holders": holders} if holders else {})}
     return {}
 
 

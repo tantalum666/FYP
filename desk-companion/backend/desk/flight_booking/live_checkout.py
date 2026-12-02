@@ -12,10 +12,11 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import agency_aftercare, agency_checkout, market_search, nuitee_checkout
+from . import agency_aftercare, agency_checkout, issued_calendar, market_search, nuitee_checkout
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
+from .nuitee_travellers import FIXTURES, display_name
 
 
 PAYMENT_STATES = {
@@ -53,6 +54,7 @@ PUBLIC_RECEIPT = (
     "reason",
     "missing_fields",
     "ticket_numbers",
+    "ticket_holders",
     "processor_status",
     "last_verified",
 )
@@ -283,6 +285,10 @@ class LiveFlightCheckouts(ChatReviews):
     def _view(self, row):
         source = row.get("source")
         options = row.get("offers") or []
+        adults = (row.get("market") or {}).get("adults", 1)
+        party = ([display_name(p) for p in FIXTURES[:adults]]
+                 if row.get("settlement") == AGENCY_SETTLEMENT and type(adults) is int and 1 <= adults <= len(FIXTURES)
+                 else [])
         return {
             "id": row["id"],
             "version": row["version"],
@@ -292,6 +298,8 @@ class LiveFlightCheckouts(ChatReviews):
                 for route in row.get("route_searches", [])
             ]} if row.get("market") else {}),
             "provider": row.get("provider", "letsfg"),
+            **({"test_travellers": party} if party else {}),
+            **issued_calendar.display(self, row),
             **({"settlement": AGENCY_SETTLEMENT} if row.get("settlement") == AGENCY_SETTLEMENT else {}),
             **({"refund_estimate": {**row["refund_estimate"], "expired": row["refund_estimate"]["expires"] <= iso(self.store.clock())}}
                if row.get("refund_estimate") else {}),
@@ -682,6 +690,8 @@ class LiveFlightCheckouts(ChatReviews):
     def action(self, principal, chat, ident, action, version, number=None, share_seller_page=False):
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
+            if action in {"calendar_preview", "calendar_save"}:
+                return issued_calendar.act(self, principal, row, action, version)
             if action == "refund_quote":
                 if row["version"] != version:
                     raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)

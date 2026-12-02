@@ -19,6 +19,7 @@ from ..vault import Vault
 from .live_fares import minor_amount
 from .live_provider import terms
 from .nuitee_fares import normalize
+from .nuitee_travellers import PASSENGER as PASSENGER, checked_manifest, travellers
 
 NAME = "nuitee_sandbox"
 AGENCY_SETTLEMENT = "agency_sandbox"
@@ -27,20 +28,6 @@ API = "https://api.liteapi.travel/v3.0"
 STRIPE = "https://api.stripe.com/v1"
 ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
-# Official prebook OpenAPI passenger example. Only this fixture is sent from sandbox mode.
-PASSENGER = {
-    "firstName": "John",
-    "lastName": "Doe",
-    "middleName": "Joshua",
-    "passengerType": 0,
-    "birthday": "1996-04-28",
-    "gender": "M",
-    "nationality": "US",
-    "documentType": "passport",
-    "documentNumber": "123456789",
-    "documentIssueCountry": "US",
-    "documentExpiry": "2030-04-28",
-}
 CONTACT = {
     "firstName": "John",
     "lastName": "Doe",
@@ -175,8 +162,9 @@ class NuiteeSandbox:
 
     def search(self, query, *, principal, search_id=None):
         version = self.require_account()
-        if query.adults != 1 or query.children or query.infants:
+        if query.children or query.infants:
             raise DomainError("FLIGHT_NUITEE_TEST_PARTY", 422)
+        travellers(query.adults)
         legs = [{"origin": query.origin, "destination": query.destination, "date": query.departure}]
         if query.return_date:
             legs.append(
@@ -193,7 +181,7 @@ class NuiteeSandbox:
                 "/flights/rates",
                 {
                     "legs": legs,
-                    "adults": 1,
+                    "adults": query.adults,
                     "currency": query.currency,
                     "country": "HK",
                 },
@@ -226,6 +214,8 @@ class NuiteeSandbox:
         journey = data.get("journey")
         if data.get("searchId") != search_id or not isinstance(journey, dict):
             return {"state": "unavailable", "offers": []}
+        if query.adults > 1 and (journey.get("passengers") or {}).get("adults") != query.adults:
+            return {"state": "unavailable", "offers": []}
         offer = normalize(journey, journey, query, search_id, offer_id, version, self.store.clock())
         return {"state": "offers" if offer else "unavailable", "offers": [offer] if offer else []}
 
@@ -238,7 +228,7 @@ class NuiteeSandbox:
                 {
                     "offerId": offer["offer_id"],
                     "contact": CONTACT,
-                    "passengers": [PASSENGER],
+                    "passengers": travellers(query.adults),
                     "usePaymentSdk": not agency,
                 },
             )
@@ -285,6 +275,11 @@ class NuiteeSandbox:
             or data.get("currency") != offer["currency"]
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+        if query.adults > 1:
+            try:
+                checked_manifest((data.get("booking") or {}).get("passengers"), query.adults)
+            except ValueError:
+                raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502) from None
         if terms(snapshot) != terms(offer):
             raise RevisedSandboxFare(snapshot)
         method = "ACC_CREDIT_CARD" if agency else "TRANSACTION_ID"

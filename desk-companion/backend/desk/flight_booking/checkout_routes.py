@@ -23,7 +23,8 @@ class Action(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
     action: Literal[
-        "search", "select", "status", "verify_seller", "verify_original", "other_offers", "refund_quote"
+        "search", "select", "status", "verify_seller", "verify_original", "other_offers", "refund_quote",
+        "calendar_preview", "calendar_save"
     ]
     share_seller_page: bool = Field(default=False, strict=True)
     number: int | None = Field(default=None, strict=True, ge=1, le=8)

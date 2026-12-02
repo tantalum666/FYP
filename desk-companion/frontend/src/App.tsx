@@ -349,20 +349,20 @@ export function App() {
     if (navigationOpen) closeNavigation();
     setError(null);
   }
-  const { data: ownerWorkspace, offline: deskOffline, stale: deskStale } = useWorkspace();
+  const { data: ownerWorkspace, reconnecting: deskReconnecting } = useWorkspace();
   const calendarRead = useRef(0);
-  const calendarVisible = ownerWorkspace?.principal.kind === "owner" && ownerWorkspace.personal_context_visible && !deskOffline && !deskStale;
+  const calendarVisible = ownerWorkspace?.principal.kind === "owner" && ownerWorkspace.personal_context_visible && !deskReconnecting;
   useEffect(() => {
     calendarRead.current++;
     const invalidate = () => { calendarRead.current++; };
     window.addEventListener("desk:session", invalidate);
     return () => { invalidate(); window.removeEventListener("desk:session", invalidate); };
   }, [page, session, calendarVisible, draftState.dirty, draftState.busy, chatState.busy]);
-  async function openCitedCalendar(ref: string) {
+  async function openCitedCalendar(ref: string, dateHint?: string) {
     if (!calendarVisible || draftState.busy || chatState.busy || draftState.dirty) return;
     const read = ++calendarRead.current;
     try {
-      const result = await citedCalendarOccurrence(ref,zone);
+      const result = await citedCalendarOccurrence(ref,zone,dateHint);
       if (read !== calendarRead.current) return;
       if (!result) { setNotice(t("That calendar item is no longer available.", "该日程已不可用。")); return; }
       setAnchorDate(result.day); setView("day");

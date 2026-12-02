@@ -1,6 +1,6 @@
 # Demonstrating purchases in Alice
 
-The classroom desk serves the normal Alice application and its conversation tools with a separate database. It connects to the enrolled WooCommerce test store and the Nuitée Air flight sandbox. A single review binds the selected items or itinerary, price and test merchant. The traveller is the supplier's John Doe fixture. The only agency payment method is Stripe's test Visa ending in 4242.
+The classroom desk serves the normal Alice application and its conversation tools with a separate database. It connects to the enrolled WooCommerce test store and the Nuitée Air flight sandbox. A single review binds the selected items or itinerary, price and test merchant. The classroom uses the fictional adults John Doe and Jane Roe. A single-person booking retains the original John Doe fixture. The only agency payment method is Stripe's test Visa ending in 4242.
 
 ## Run an enrolled classroom desk
 
@@ -35,3 +35,5 @@ The agency books the supplier's synthetic inventory using its documented `ACC_CR
 Choose **Browse shop** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
 
 **Find flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
+
+The classroom accepts one or two test adults. The two-person fare comes from the supplier’s total for that party. Alice checks the passenger manifest and matches each issued ticket to its traveller before capturing the group payment. After issuance, **Add to calendar** previews each direction in the desk calendar’s time zone. A separate calendar confirmation saves one private event per direction, with the connecting segments inside that event. The linked entries open on their actual dates.

@@ -338,6 +338,8 @@ def test_classroom_buttons_reuse_auth_and_scope_but_do_not_call_a_language_model
     initial = response.json()["shopping_order"]
     assert initial["state"] == "choosing" and len(initial["alternatives"]) == 3
     current = send(client, "guided-select", "选择第2项", chat, initial).json()["shopping_order"]
+    assert {item["sku"] for item in current["catalogue_items"]} == {PEN, TISSUES, "FYP-QA-PEN-RED"}
+    assert all(set(item) == {"name", "sku"} for item in current["catalogue_items"])
     replay = submit("guided-browse", browse).json()
     assert replay["conversation_id"] == chat and replay["shopping_order"] == current
     edit = {

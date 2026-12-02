@@ -2,6 +2,7 @@ import { CheckCircle2, Plane, RotateCw } from "lucide-react";
 import type { Translate } from "../types";
 import type { LiveCheckout, LiveLeg } from "./LiveFlightCheckout";
 import { formatCurrencyMinor } from "./commercePresentation";
+import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
 
 type Fare = NonNullable<LiveCheckout["choices"]>[number];
 
@@ -24,7 +25,8 @@ function Direction({ label, legs }: { label: string; legs: LiveLeg[] }) {
   </div>;
 }
 
-export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quoteRefund, error }: {
+export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quoteRefund, error, calendar, previewCalendar, saveCalendar, onOpenCalendar }: {
+  calendar?: ItineraryCalendar; previewCalendar: () => void; saveCalendar: () => void; onOpenCalendar?: (ref: string, dateHint?: string) => void;
   fare: Fare; receipt: NonNullable<LiveCheckout["receipt"]>; t: Translate;
   estimate?: LiveCheckout["refund_estimate"]; busy: boolean; check: () => void; quoteRefund: () => void; error: string;
 }) {
@@ -37,10 +39,12 @@ export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quot
     <Direction label={t("Return", "回程")} legs={fare.inbound} />
     <small>{t("Airport local times", "起降均为机场当地时间")}</small>
     <dl>
-      <div><dt>{t("Passenger", "旅客")}</dt><dd>John Doe</dd></div>
+      <div><dt>{t("Passenger", "旅客")}</dt><dd>{receipt.ticket_holders?.map(person => person.name).join(t(", ", "、")) ?? "John Doe"}</dd></div>
       <div><dt>{t("Checked baggage", "托运行李")}</dt><dd>{fare.checked_bags ?? 0} × {fare.checked_bag_kg ?? 0} kg</dd></div>
       <div><dt>{t("Booking reference", "订座编号")}</dt><dd>{receipt.pnr}</dd></div>
-      <div><dt>{t("Test e-ticket", "测试电子客票号")}</dt><dd>{receipt.ticket_numbers?.join(", ")}</dd></div>
+      <div><dt>{t("Test e-ticket", "测试电子客票号")}</dt><dd>{receipt.ticket_holders
+        ? receipt.ticket_holders.map(person => <div key={person.ticket_number}>{person.name} · {person.ticket_number}</div>)
+        : receipt.ticket_numbers?.join(", ")}</dd></div>
     </dl>
     <div className="ticket-payment"><div><b>{t("Verified charge", "已核实扣款")}</b><small>{t("FYP test merchant", "FYP 演示商户")} · Visa 4242</small></div>
       <strong>{formatCurrencyMinor(receipt.charged_minor!, receipt.currency ?? fare.currency)}</strong>
@@ -53,6 +57,7 @@ export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quot
       </details>
       <button type="button" className="secondary" disabled={busy} onClick={check}><RotateCw size={14} aria-hidden="true" /> {t("Check original order", "查回原订单")}</button>
     </footer>
+    <TicketCalendar value={calendar} t={t} busy={busy} preview={previewCalendar} save={saveCalendar} open={onOpenCalendar}/>
     {estimate && <section aria-label={t("Refund estimate", "退票试算")} className="ticket-estimate">
       <b>{estimate.expired ? t("Expired refund estimate", "已过期的退票试算") : t("Supplier’s refund estimate", "供应商退票试算")}</b>
       <p>{t("Potential refund", "预计可退")} · {estimate.refund_minor == null ? t("Not supplied", "待确认") : formatCurrencyMinor(estimate.refund_minor, estimate.currency)}</p>

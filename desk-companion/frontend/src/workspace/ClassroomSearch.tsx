@@ -44,6 +44,7 @@ export function ClassroomSearch({
     today.plus({ days: 19 }).toISODate()!,
   );
   const [bag, setBag] = useState("20");
+  const [adults, setAdults] = useState(1);
   const [error, setError] = useState("");
 
   function search(event: FormEvent) {
@@ -69,15 +70,15 @@ export function ClassroomSearch({
     setFlight(false);
     onSearch(
       t(
-        `Compare test flights ${trip}, ${dates}, one adult with ${bag} kg of checked baggage.`,
-        `比较测试航班 ${trip}，${dates}，一位成人，托运行李至少 ${bag} 公斤。`,
+        `Compare test flights ${trip}, ${dates}, ${adults} adult(s), ${bag} kg of checked baggage per person.`,
+        `比较测试航班 ${trip}，${dates}，${adults} 位成人，每人托运行李至少 ${bag} 公斤。`,
       ),
       {
         origin: from,
         destination: to,
         departure,
         ...(returnDate ? { return_date: returnDate } : {}),
-        adults: 1,
+        adults,
         checked_bag_kg: Number(bag),
       },
     );
@@ -119,9 +120,7 @@ export function ClassroomSearch({
       {flight && (
         <form className="commerce-draft-form" onSubmit={search}>
           <fieldset disabled={disabled}>
-            <legend>
-              {t("Flight search · One test adult", "航班查询 · 一位测试成人")}
-            </legend>
+            <legend>{t("Search test flights", "查询测试航班")}</legend>
             <div className="commerce-draft-fields">
               <label>
                 {t("From (airport code)", "出发机场代码")}
@@ -161,7 +160,17 @@ export function ClassroomSearch({
                 />
               </label>
               <label>
-                {t("Checked baggage (kg)", "托运行李（公斤）")}
+                {t("Test adults", "测试成人人数")}
+                <select
+                  value={adults}
+                  onChange={(e) => setAdults(Number(e.target.value))}
+                >
+                  <option value={1}>1</option>
+                  <option value={2}>2</option>
+                </select>
+              </label>
+              <label>
+                {t("Checked baggage per person (kg)", "每人托运行李（公斤）")}
                 <input
                   type="number"
                   required

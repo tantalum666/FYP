@@ -209,11 +209,11 @@ export function PhoneApp() {
     else { setPlanTab("calendar"); if(target==="today") {calendar.setMonth(false);calendar.setDate(todayKey);} }
     setRootPanel("plan");
   }
-  async function openCalendarCitation(ref:string) {
+  async function openCalendarCitation(ref:string, dateHint?: string) {
     if (!data?.personal_context_visible || reconnecting || assistantGuard.dirty || assistantGuard.busy) return;
     const read=++calendarRead.current;
     try {
-      const found=await citedCalendarOccurrence(ref,zone);
+      const found=await citedCalendarOccurrence(ref,zone,dateHint);
       if(read!==calendarRead.current) return;
       if(!found){setNotice(t("That calendar item is no longer available.","该日程已不可用。"));return;}
       reviewPage("calendar");calendar.setDate(found.day);calendar.setMonth(false);setDetail(found.event);

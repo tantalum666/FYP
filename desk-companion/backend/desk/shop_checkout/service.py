@@ -80,6 +80,8 @@ def public(row):
         budget = limits.get("budget_minor", (row.get("request") or {}).get("budget_minor"))
     if budget is not None:
         draft["budget_minor"] = budget
+    if row.get("catalogue_items") and row["state"] in {"quoted", "reprice", "edit_unavailable", "revising", "expired"}:
+        draft["catalogue_items"] = row["catalogue_items"]
     return {
         "id": row["id"],
         "version": row["version"],
@@ -219,6 +221,10 @@ class ShopOrders(ChatReviews):
                     else:
                         self._state(row, "unavailable")
                 else:
+                    if row.get("catalogue") is not None:
+                        row["catalogue_items"] = [
+                            {"sku": choice["sku"], "name": choice["name"]} for choice in row["alternatives"]
+                        ]
                     row.update(quote=quote, expires=iso(now + timedelta(minutes=15)))
                     row.pop("unavailable_reason", None)
                     del row["alternatives"]

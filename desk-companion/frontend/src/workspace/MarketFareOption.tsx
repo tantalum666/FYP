@@ -25,7 +25,8 @@ export function MarketFareOption({ offer, price, t, disabled, select }: {
   const numbers = [...outward,...inward].map(leg => leg.flight).filter(Boolean);
   return <button type="button" className="secondary market-fare-option" disabled={disabled} onClick={select}>
     <span className="market-fare-heading">
-      <b>{offer.number}. {outward[0]?.origin} → {outward.at(-1)?.destination}</b><strong>{price}</strong>
+      <b>{offer.number}. {outward[0]?.origin} → {outward.at(-1)?.destination}</b>
+      <strong>{(offer.passenger_count ?? 1) > 1 && t(`Total for ${offer.passenger_count} · `, `${offer.passenger_count} 人合计 · `)}{price}</strong>
     </span>
     <span>{t("Outbound", "去程")} {schedule(outward,t)}</span>
     {inward.length > 0 && <span>{t("Return", "回程")} {schedule(inward,t)}</span>}

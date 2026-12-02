@@ -3,7 +3,7 @@
 from . import commerce_aftercare
 from .store import DomainError
 from .commerce_review import language_for
-from .flight_booking import calendar_handoff
+from .flight_booking import calendar_handoff, issued_calendar
 from .flight_booking import conversation as flights
 from .flight_booking import shortlist
 from .flight_booking import live_chat
@@ -100,6 +100,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
         row=runtime.shop_orders.revise(cart_changes.BasketChange(recheck=True),key,principal,chat,payload.message,payload.shopping_review)
         lang=language_for(payload.message,payload.language)
         return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":row,"message":shopping.describe(row,lang)}
+    if result := issued_calendar.chat_turn(runtime, payload, principal, chat):
+        return result
     if result := calendar_handoff.turn(runtime.flight_bookings, payload, principal, chat):
         return result
     if result := live_chat.turn(runtime, payload, principal, chat):
