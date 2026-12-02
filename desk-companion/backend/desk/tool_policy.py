@@ -97,9 +97,9 @@ def kind_for(code: str) -> str:
 
 SCOPED_COMMERCE_TOOLS = frozenset({
     "live_flight_search",
-    "sandbox_flight_quote", "sandbox_shop_quote", "booked_flight_calendar_draft", "revisit_flight_shortlist",
+    "sandbox_flight_quote", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise", "booked_flight_calendar_draft", "revisit_flight_shortlist",
 })
-CLASSROOM_VOICE_QUOTES = frozenset({"live_flight_search", "sandbox_shop_quote"})
+CLASSROOM_VOICE_QUOTES = frozenset({"live_flight_search", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise"})
 
 
 OWNER_ONLY_TOOLS = frozenset(

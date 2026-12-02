@@ -174,6 +174,12 @@ class WooSandbox:
         with self.shop() as (shop, _):
             return catalog.quote_query(shop, query, self.cart)
 
+    def browse(self, query):
+        if query.currency not in {None, "HKD"}:
+            raise DomainError("SHOP_CURRENCY_UNAVAILABLE", 409)
+        with self.shop() as (shop, _):
+            return catalog.browse(shop, query, self.cart)
+
     def requote(self, option):
         with self.shop() as (shop, _):
             return catalog.requote(shop, option["quote"], self.cart)

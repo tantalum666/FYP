@@ -3,6 +3,8 @@ import { useLiveFlightReview } from "./useLiveFlightReview";
 import { FlightChoices, OrderCard, OtherOrders } from "./CommerceConversation";
 import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef, type CalendarFlightChoice, type CommerceReview } from "./commercePresentation";
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
+import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
+import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
 import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
@@ -194,6 +196,8 @@ export function AssistantPanel({
   const chatFiles = useChatFiles();
   const commerce = useCommerceReviews();
   const typedCommerceReview = useRef<CommerceRef | undefined>(undefined);
+  const [basketEdit, setBasketEdit] = useState<{ref: CommerceRef; chat: string; task?: string} | null>(null);
+  useEffect(() => { setBasketEdit(null); }, [taskId, data?.principal.id, data?.personal_context_visible]);
   const fileContext = useRef(false);
   const filesEnabled =
     !!data?.text_ai.attachments?.enabled &&
@@ -755,6 +759,7 @@ export function AssistantPanel({
       }
       typedCommerceReview.current=undefined;
       contextTouched.current = Date.now();
+      setBasketEdit(null);
       setLiveMessage("");
       setProgress([]);
       setError(
@@ -836,7 +841,11 @@ export function AssistantPanel({
     window.addEventListener("desk:write-recovered", recovered);
     return () => window.removeEventListener("desk:write-recovered", recovered);
   }, [reload, showHttpReply]);
-  async function send(e: React.FormEvent | null, choice?: {message:string;review?:CommerceRef;display?:string;calendarFlightChoice?:CalendarFlightChoice;catchUpRef?:string}) {
+  async function send(e: React.FormEvent | null, choice?: {
+    message: string; review?: CommerceRef; display?: string;
+    calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
+    basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery;
+  }) {
     e?.preventDefault();
     if (
       busy ||
@@ -856,7 +865,10 @@ export function AssistantPanel({
     const catchUpRef = catchUp === "ack"
       ? choice?.catchUpRef ?? latestCatchUp?.catchUpRef
       : undefined;
-    const review = choice?.review ?? (
+    const editing = choice?.basketChange?.ref ?? (
+      !choice && basketEdit?.chat === conversationId.current && basketEdit?.task === taskId ? basketEdit?.ref : undefined
+    );
+    const review = editing ? undefined : choice?.review ?? (
       !choice && !statusAsk && !catchUp && lastTurn?.kind !== "quiet_catch_up" ? typedCommerceReview.current : undefined
     );
     // Saved Work uses the local HTTP worker even when realtime text is available.
@@ -871,10 +883,10 @@ export function AssistantPanel({
     const refreshQuestion = /(?:google|谷歌)\s*(?:calendar|日[历曆])/i.test(submitted) &&
       /(?:what|(?:last|latest|recent)\s+(?:confirmed\s+)?(?:refresh|sync)|什么|什麼|甚麼|哪些)/i.test(submitted) &&
       /(?:chang|updat|refresh|sync|更新|刷新|同步|变更|變更|变化|變化|改动)/i.test(submitted);
-    const useOmni = omni && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
+    const useOmni = omni && !editing && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
     if (catchUp && immersive && !suspended) onExpandedChange?.(true);
     if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000
-        && !taskId && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
+        && !taskId && !editing && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
       conversationId.current = undefined;
     }
     const previousHttp = pendingHttp.current;
@@ -912,6 +924,9 @@ export function AssistantPanel({
         message: submitted,
         ...(catchUpRef ? {catch_up_ref: catchUpRef} : {}),
         ...(choice?.review ? {selected_commerce_card: true} : {}),
+        ...(editing ? {basket_edit_target:{id:editing.id,version:editing.version,amount_minor:editing.amount_minor}} : {}),
+        ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
+        ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
         ...(review ? {[review.kind==="shop" ? "shopping_review" : "flight_review"]:{id:review.id,version:review.version,amount_minor:review.amount_minor}} : {}),
         language,
@@ -1447,11 +1462,21 @@ export function AssistantPanel({
   const otherOrders = focusedOrder
     ? orderRows.filter((row) => row !== focusedOrder)
     : orderRows;
+  const editedOrder = basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId
+    ? orderRows.find(row => row.kind === "shop" && row.id === basketEdit.ref.id && row.version === basketEdit.ref.version)
+    : undefined;
   const orderActions = {
     t,
     busy: busy || unavailable || !!pendingAction || !!chatFiles.files.length,
     onDecision: (message: string, review: CommerceRef) =>
       void send(null, { message, review }),
+    onEditBasket: (ref: CommerceRef) => {
+      if (!activeChat || ref.kind !== "shop") return;
+      setBasketEdit({ref,chat:activeChat,task:taskId});
+      typedCommerceReview.current=undefined;
+      if (immersive && !suspended) onExpandedChange?.(true);
+      requestAnimationFrame(() => composer.current?.focus());
+    },
   };
   const hasChoices =
     privateOrdersVisible &&
@@ -1981,6 +2006,11 @@ export function AssistantPanel({
                 onRemove={chatFiles.remove}
                 t={t}
               />
+              {basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId &&
+                <div className="composer-basket-context">
+                  <span>{t("Editing this basket", "正在调整这份购物清单")}</span>
+                  <button type="button" className="text-button" onClick={()=>setBasketEdit(null)}>{t("Cancel selection","取消选择")}</button>
+                </div>}
               {!!chatFiles.error && (
                 <p className="error-message" role="alert">
                   {errorText(chatFiles.error, t)}
@@ -2004,7 +2034,7 @@ export function AssistantPanel({
                 maxLength={3000}
                 rows={1}
                 placeholder={
-                  taskId
+                  basketEdit ? t("Change items, quantities or budget…","说明要调整的商品、数量或预算…") : taskId
                     ? t(
                         "What changed since your last update?",
                         "上次记录后，有什么新进展？",
@@ -2257,6 +2287,17 @@ export function AssistantPanel({
                     : t("Local listening paused", "本地监听已暂停")}
             </p>
           )}
+          {privateOrdersVisible && !taskId && !voiceActive && (!immersive || expanded) &&
+            data?.classroom_commerce && !editedOrder &&
+            <ClassroomSearch t={t} disabled={busy || unavailable || !!pendingAction || !!chatFiles.files.length}
+              onSearch={(message, classroomQuery) => void send(null, {message, classroomQuery})} />}
+          {editedOrder?.kind === "shop" && basketEdit && !voiceActive && (!immersive || expanded) &&
+            <details className="basket-edit-controls" key={editedOrder.id + editedOrder.version}>
+              <summary>{t("Edit quantities or budget", "调整数量或预算")}</summary>
+              <BasketQuantityEditor order={editedOrder} t={t} disabled={busy || unavailable || !!pendingAction}
+                onClose={() => setBasketEdit(null)}
+                onPrice={(message, change) => void send(null, {message, basketChange: {ref: basketEdit.ref, change}})} />
+            </details>}
 
           {immersive &&
           !expanded &&

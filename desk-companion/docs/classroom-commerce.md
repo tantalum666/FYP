@@ -28,3 +28,10 @@ Build the normal frontend first. Open [the classroom conversation](http://127.0.
 4. Supplier fares and stock can change. Changed conditions require a fresh review. A missing, expired or mismatched payment or supplier record leaves an explicit pending or failed state.
 
 The agency books the supplier's synthetic inventory using its documented `ACC_CREDIT_CARD` sandbox mode. FYP is the traveller's Stripe test merchant. The older, hosted Nuitée traveller-card flow has a separate payment record. Read the [classroom receipts and test scope](../../output/qa/2026-12-03-classroom-commerce/verification.md), [Nuitée booking contract](https://docs.nuitee.com/reference/post_flights-bookings) and [Stripe manual capture documentation](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method).
+
+
+## Compare and edit in the classroom conversation
+
+Choose **Browse shop** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
+
+**Find flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.

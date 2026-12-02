@@ -9,6 +9,16 @@
 .commerce-order .workspace-inline-actions {
   margin: 6px 0 2px;
 }
+.composer-basket-context {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  color: var(--assistant-muted, currentColor);
+  font-size: .86rem;
+}
 .commerce-order summary,
 .commerce-history summary {
   cursor: pointer;
@@ -78,4 +88,48 @@
   min-height: 36px;
   padding: 4px 8px;
   font: inherit;
+}
+
+.classroom-search-actions, .commerce-draft-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
+}
+.classroom-search-actions button, .basket-edit-controls > summary {
+  min-height: 2.5rem;
+  font: inherit;
+  cursor: pointer;
+}
+.classroom-search, .basket-edit-controls {
+  margin-block: .3rem;
+}
+.commerce-draft-form {
+  max-height: min(34svh, 18rem);
+  overflow: auto;
+  padding: .25rem;
+  color: inherit;
+  font-size: .9em;
+}
+.commerce-draft-form fieldset {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: .65rem .8rem;
+  margin: 0;
+  border: 1px solid var(--device-line, #879aa666);
+  border-radius: .65rem;
+}
+.commerce-draft-form legend { padding-inline: .25rem; font-weight: 650; }
+.commerce-draft-form label { display: grid; gap: .22rem; min-width: 0; }
+.commerce-draft-fields > label { flex: 1 1 7.6rem; }
+.commerce-draft-form input { width: 100%; min-width: 0; min-height: 2.5rem; box-sizing: border-box; }
+.commerce-draft-form .basket-quantity-line {
+  grid-template-columns: minmax(0, 1fr) 4.5rem;
+  align-items: center;
+}
+.basket-edit-controls > summary { display: list-item; padding-top: .4rem; }
+@media (max-width: 600px) {
+  .classroom-search-actions { gap: .4rem; }
+  .commerce-draft-form { max-height: 29svh; }
 }

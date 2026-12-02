@@ -43,8 +43,13 @@ export type SandboxShop = {
   approved_minor: number | null;
   unavailable_product?: string;
   unavailable_reason?: string;
+  catalogue?: { search?: string; quantity: number; currency?: string; budget_minor?: number };
+  cart_adjusted?: boolean;
+  needs_edit_details?: boolean;
+  budget_minor?: number;
+  edit_lines?: { product: string; name: string; quantity: number }[];
   can_search_again?: boolean;
-  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; basket_items?: { name: string; sku: string; quantity: number }[] }[];
+  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; subtotal_minor?: number; requires_delivery?: boolean; basket_items?: { name: string; sku: string; quantity: number }[] }[];
   checkout_change?: { removed: string[]; added: string[]; total_minor: number };
   cancel_unavailable?: boolean;
   receipt: {
@@ -139,6 +144,7 @@ export const needsDecision = (row: { state: string }) =>
   ["choosing", "quoted", "reprice", "submit_unknown", "retry"].includes(row.state);
 export const needsOwnerReview = (row: CommerceReview) =>
   needsDecision(row) ||
+  (row.kind === "shop" && ["revising", "edit_unavailable"].includes(row.state)) ||
   row.state === "refund_retry" ||
   (row.kind === "flight" && !!row.calendar_preview);
 export const reviewRef = (
@@ -233,6 +239,12 @@ export function shopTitle(q: ShopQuote, t: Translate): string {
 }
 
 export function shopStatus(row: SandboxShop, t: Translate): string {
+  if (row.state === "choosing" && row.catalogue) return t("Test shop · Compare delivered prices", "测试商店 · 比较含运费总价");
+  if (row.state === "revising") return t("Repricing your basket", "正在核对新清单");
+  if (row.state === "edit_unavailable") {
+    if (row.unavailable_reason === "SHOP_OVER_BUDGET") return t("Edited basket exceeds your budget", "调整后的整单超出预算");
+    return t("Basket needs another adjustment", "购物清单待调整");
+  }
   if (row.state === "choosing" && row.alternatives?.some(option => option.basket_items))
     return t("Review the matched products", "核对商店匹配的商品");
   const r = row.receipt,

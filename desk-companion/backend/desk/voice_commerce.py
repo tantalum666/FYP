@@ -3,6 +3,7 @@
 from . import hkd
 from .flight_booking import live_chat, market_search
 from .shop_checkout import conversation as shopping
+from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
 
 def available(runtime, principal):
@@ -22,15 +23,21 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if "shop_quote" in result:
-        row = runtime.shop_orders.attach(result["shop_quote"], call_key, principal, chat)
+    if "shop_quote" in result or "shop_revision_request" in result:
+        if "shop_quote" in result:
+            row = runtime.shop_orders.attach(result["shop_quote"], call_key, principal, chat)
+        else:
+            row = runtime.shop_orders.revise(BasketChange.model_validate(result["shop_revision_request"]),
+                                             call_key, principal, chat, words)
         sentence = shopping.describe(row, lang)
         options = row.get("alternatives") or []
         total = row.get("review_minor")
         if total is None and len(options) == 1:
             total = options[0].get("total_minor")
         price = hkd.amount(total)
-        if price:
+        if row["state"] in {"edit_unavailable","revising","cancelled"}:
+            spoken = sentence
+        elif price:
             spoken = (f"含运费是{price['spoken_zh']}，购物清单已经放进对话。" if lang == "zh" else
                       f"The basket is {price['display']} with delivery. Check the items in the chat.")
         else:

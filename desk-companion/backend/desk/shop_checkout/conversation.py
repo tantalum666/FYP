@@ -6,6 +6,7 @@ import unicodedata
 from ..commerce_review import ReviewDecision, language_for
 from ..store import DomainError
 from .provider import ShopQuery
+from .terms import ShopBrowse
 from .terms import ShopReviewRef
 
 TOOL = {
@@ -23,6 +24,18 @@ TOOL = {
         "This function cannot place an order, approve a price or charge a card. The owner confirms the displayed exact cart and each change."
     ),
     "parameters": ShopQuery.model_json_schema(),
+}
+
+CATALOGUE_TOOL = {
+    "name": "sandbox_shop_search",
+    "description": (
+        "Browse or compare actual sellable products in the enrolled WooCommerce TEST shop. "
+        "Use a plain product family, or leave search empty for an open-ended recommendation. "
+        "Returns up to three priced options for the requested quantity, including verified Hong Kong delivery. "
+        "Preserve the owner's original currency and whole-order budget. The owner chooses an item or basket. "
+        "Use the named seller for external-merchant research. This function never pays or places an order."
+    ),
+    "parameters": ShopBrowse.model_json_schema(),
 }
 
 
@@ -54,12 +67,18 @@ def shop_quote_subject(quote, zh: bool) -> str:
 def describe(row, language):
     q = row["quote"]
     zh = language == "zh"
+    if row["state"] == "revising":
+        return "正在核对修改后的整单价格和配送。" if zh else "I’m repricing the full edited basket with delivery."
+    if row["state"] == "edit_unavailable":
+        return failure(row["unavailable_reason"], language)
     if row["state"] == "choosing":
         product = row["unavailable_product"]
         lines = [f"{product} 无法按原要求购买。可重新核价：" if zh else
                  f"{product} is unavailable as requested. Choose an option to recheck:"]
         if any(option.get("basket_items") for option in row["alternatives"]):
             lines[0] = "商店找到了与清单相符的商品，请核对具体款式和数量。" if zh else "Check the products and quantities matched by the shop."
+        if row.get("catalogue") is not None:
+            lines[0] = "这些商品已按香港含运费总价核对，选一项可查看清单。" if zh else "These choices are ordered by verified delivered price. Select one to review."
         if row.get("unavailable_reason"):
             lines[0] = "刚选的方案已不可用。其他可选方案：" if zh else "That choice is no longer available. Other options:"
         for option in row["alternatives"]:
@@ -68,8 +87,11 @@ def describe(row, language):
             if option.get("basket_items"):
                 name = " + ".join(f"{line['name']} × {line['quantity']}" for line in option["basket_items"])
             shipping, total = price(option["shipping_minor"]), price(option["total_minor"])
-            lines.append(f"{i}. {name} · 运费 {shipping} · 整单 {total}" if zh else
-                         f"{i}. {name} · delivery {shipping} · basket {total}")
+            delivery = f"运费 {shipping}" if zh else f"delivery {shipping}"
+            if option.get("requires_delivery") is False:
+                delivery = "无需配送" if zh else "no delivery needed"
+            lines.append(f"{i}. {name} · {delivery} · 整单 {total}" if zh else
+                         f"{i}. {name} · {delivery} · basket {total}")
         return "\n".join(lines)
     if row["state"] == "items_changed":
         change = row["checkout_change"]
@@ -248,6 +270,8 @@ def choice_turn(service, ref, action, text, principal, chat, lang):
             return None
         offered = service.read(ref.id, service.owner(principal), chat)
         if offered["version"] != ref.version or offered["state"] != "choosing":
+            if offered["version"] == ref.version and offered["state"] in {"revising","edit_unavailable"}:
+                return None
             raise DomainError("SHOP_REVIEW_CHANGED", 409)
     else:
         rows = service.listing(principal, chat)
@@ -358,6 +382,16 @@ def turn(runtime, payload, principal, chat):
 
 def failure(code, lang):
     msg = {
+        "SHOP_EDIT_NOT_PAYMENT": ("请说明要调整的商品、数量或预算。核价后可以在购物单上确认付款。", "Tell me which items, quantities or budget to change. The repriced basket has its own purchase confirmation."),
+        "SHOP_SELECT_EDITABLE_BASKET": ("请在要修改的待付款购物单上选「调整清单」。", "Choose Edit basket on the unpaid order to change."),
+        "SHOP_BASKET_ALREADY_PAID": ("这张订单已经付款。你可以查看原订单，或另开一张购物清单。", "That order has been paid. You can view its receipt or start a separate basket."),
+        "SHOP_CHECK_ORIGINAL_ORDER": ("原订单已提交，请先查看它的付款进度。", "That order has been submitted. Check the payment status on the original order."),
+        "SHOP_SELECT_PRODUCT_FIRST": ("先从比较结果选一项，核对后就可以调整这张购物清单。", "Choose a product from the comparison. You can then edit that basket."),
+        "SHOP_NO_UNPAID_BASKET": ("目前没有可调整的待付款清单。告诉我想买哪些商品，我可以重新核价。", "There is no unpaid basket to edit. Tell me what to price for a new basket."),
+        "SHOP_BASKET_LINE_LIMIT": ("一张购物清单最多包含八种商品。", "One basket can contain up to eight product lines."),
+        "SHOP_EDIT_ITEM_AMBIGUOUS": ("清单里有多个可能匹配的款式，请指定商品名和款式或 SKU。", "Several basket lines could match. Specify the item and variant or SKU."),
+        "SHOP_EDIT_ITEM_NOT_FOUND": ("请核对要修改的商品，它没有匹配到当前清单中的一项。", "The requested change did not match an item in this basket."),
+        "SHOP_BUDGET_CHANGE_UNVERIFIED": ("请说明新的港币预算上限，当前清单沿用原上限。", "State the new HKD budget. The basket keeps its original ceiling."),
         "SHOP_TEST_ENROLMENT_EXPIRED": (
             "测试商户的 Stripe 授权已到期，本次订单尚未付款。",
             "The test merchant’s Stripe credentials expired before this order was paid.",

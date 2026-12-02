@@ -149,7 +149,7 @@ def create_app(
         workers = [
             asyncio.create_task(worker(name, action, interval))
             for name, action, interval in schedule
-            if scheduler or (commerce_worker and name == "commerce_receipts")
+            if scheduler or (commerce_worker and name in {"commerce_receipts", "text_session_cleanup"})
         ]
         if scheduler and services.notify.locked:
             workers.append(asyncio.create_task(worker("locked_reminders", services.notify.locked.tick, 10)))

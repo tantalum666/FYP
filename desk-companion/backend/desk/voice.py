@@ -346,7 +346,8 @@ class VoiceService:
             protocol.classroom_quotes = mode == "voice" and voice_commerce.available(self.runtime, principal)
             if protocol.classroom_quotes:
                 instructions += (" In this classroom, the owner can request a test shopping basket or flights by voice. "
-                                 "Use sandbox_shop_quote with all product names and quantities, or live_flight_search "
+                                 "Use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
+                                 "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
                                  "with the owner's exact route, dates, party and checked baggage. Ask when essential details "
                                  "are missing. Read the grounded spoken_summary once, then let the owner select or confirm on screen. "
                                  "Purchases use a separate private confirmation.")
@@ -1162,7 +1163,7 @@ class VoiceService:
                             grounded = await show_flight_review()
                             result.clear()
                             result.update(grounded)
-                        if result.get("shop_quote") or result.get("market_flight_request"):
+                        if result.get("shop_quote") or result.get("market_flight_request") or result.get("shop_revision_request"):
                             from hashlib import sha256
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
                             try:

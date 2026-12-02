@@ -32,10 +32,12 @@ from .flight_booking.conversation import TOOL as FLIGHT_QUOTE_TOOL
 from .flight_booking.shortlist import TOOL as FLIGHT_SHORTLIST_TOOL
 from .flight_booking.calendar_handoff import DRAFT_TOOL as BOOKED_FLIGHT_CALENDAR_TOOL
 from .flight_booking.provider import BookedFlightCalendarQuery, FlightQuery
-from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL
+from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, MarketFlightRequest
 from .commerce_review import ReviewRef
-from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL
+from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
 from .shop_checkout.provider import ShopQuery
+from .shop_checkout.terms import ShopBrowse
+from .shop_checkout.cart_changes import BasketChange, EDIT_TOOL
 from .shop_checkout.terms import ShopReviewRef
 from .tool_audit import ToolAudit, channel_for
 from .open_time import answer_open_time
@@ -65,6 +67,11 @@ class AssistantMessage(StrictModel):
     voice_steer: bool = Field(default=False, strict=True)
     flight_review: ReviewRef | None = None
     shopping_review: ShopReviewRef | None = None
+    basket_edit_target: ShopReviewRef | None = Field(default=None, exclude_if=lambda value: value is None)
+    basket_change: BasketChange | None = Field(default=None, exclude_if=lambda value: value is None)
+    classroom_query: MarketFlightRequest | Literal["browse_shop"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     catch_up_ref: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda ref: ref is None
     )
@@ -116,6 +123,8 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     SHOP_QUOTE_TOOL,
+    CATALOGUE_TOOL,
+    EDIT_TOOL,
     ROUTINE_SKIP_TOOL,
     {
         "name": "email_reply_draft",
@@ -635,6 +644,10 @@ class AssistantService:
                 return self.runtime.mail_followups.stop(query.followup_id, call_key)
             if name == "sandbox_shop_quote":
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
+            if name == "sandbox_shop_search":
+                return self.runtime.shop_orders.prepare(ShopBrowse.model_validate(arguments))
+            if name == "sandbox_shop_revise":
+                return {"shop_revision_request": arguments, "saved": False}
             if name == "revisit_flight_shortlist":
                 return {"flight_shortlist_query": arguments, "saved": False}
             if name == "booked_flight_calendar_draft":

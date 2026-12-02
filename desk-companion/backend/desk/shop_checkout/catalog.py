@@ -145,6 +145,41 @@ def quote_query(shop, query, cart):
     return result
 
 
+def browse(shop, query, cart):
+    """Compare addressed guest carts. A unit price by itself is not a delivered total."""
+    required = {normalized(k): normalized(v) for k,v in query.required_attributes.items()}
+    label = query.search.strip()
+    candidates = {}
+    for kind in ({}, {"type": "variation"}):
+        for product in products(shop, search=label, **kind):
+            if available(product, required):
+                candidates[product["id"]] = product
+
+    def advertised_price(product):
+        listed = product.get("prices") or {}
+        value = str(listed.get("price", ""))
+        return int(value) if listed.get("currency_code") == "HKD" and value.isdecimal() else 10**12
+
+    options = []
+    over_budget = False
+    for item in sorted(candidates.values(), key=lambda p: (advertised_price(p), p["id"]))[:8]:
+        bindings = {**attributes(item), **required} if item.get("type") == "variation" else required
+        try:
+            quote = price_basket(shop, cart, [item], [query.quantity], [bindings], query.budget_minor)
+        except DomainError as error:
+            if error.code not in {"SHOP_ITEM_UNAVAILABLE", "SHOP_OVER_BUDGET", "SHOP_DELIVERY_UNAVAILABLE"}:
+                raise
+            over_budget |= error.code == "SHOP_OVER_BUDGET"
+            continue
+        options.append({"name": quote["item_names"][str(item["id"])], "sku": item["sku"],
+                        "quantity": query.quantity, "quote": quote})
+    if not options:
+        raise DomainError("SHOP_OVER_BUDGET" if over_budget else "SHOP_NO_MATCH", 409 if over_budget else 404)
+    options.sort(key=lambda option: (option["quote"]["terms"]["total_minor"], option["sku"]))
+    return {"catalogue": query.model_dump(exclude_none=True), "alternatives": options[:3],
+            "unavailable_product": label}
+
+
 def quote_or_suggest(shop, cart, items, lines, requirements, budget):
     counts = [item.quantity for item in items]
     missing = [i for i, p in enumerate(lines) if not available(p, requirements[i])]

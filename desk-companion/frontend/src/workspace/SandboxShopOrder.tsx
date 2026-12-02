@@ -14,15 +14,19 @@ export function SandboxShopCard({
   t,
   busy,
   onDecision,
+  onEditBasket,
 }: {
   order: SandboxShop;
   t: Translate;
   busy: boolean;
   onDecision: (text: string, review: CommerceRef) => void;
+  onEditBasket?: (review: CommerceRef) => void;
 }) {
   const { quote: q, receipt: r } = order;
   const choose = (message: string) =>
     onDecision(message, reviewRef(order, "shop"));
+  const editButton = onEditBasket && <button type="button" className="secondary" disabled={busy}
+    onClick={() => onEditBasket(reviewRef(order,"shop"))}>{t("Edit basket","调整清单")}</button>;
   const findAlternatives = order.can_search_again && (
     <button type="button" disabled={busy} onClick={() => choose(t("Find same-store alternatives", "查找同店替代商品"))}>
       {t("Find same-store alternatives", "查找同店替代商品")}
@@ -33,19 +37,24 @@ export function SandboxShopCard({
       <strong>{shopStatus(order, t)}</strong>
       {order.state === "choosing" && (
         <>
+          {order.catalogue?.budget_minor != null && <p>{t("Budget including delivery","含运费预算")} {hkd(order.catalogue.budget_minor)}</p>}
           {order.unavailable_reason && <p role="status">{t("That choice is no longer available.", "刚选的方案已不可用。")}</p>}
           {order.alternatives?.map((option) => (
             <button type="button" className="commerce-choice" disabled={busy} key={option.number}
-              onClick={() => choose(option.basket_items ? String(option.number) : t(`Recheck ${option.sku} × ${option.quantity}`, `选 ${option.sku} × ${option.quantity}`))}>
+              onClick={() => choose(option.basket_items || order.catalogue ? t(`Select option ${option.number}`, `选择第${option.number}项`) : t(`Recheck ${option.sku} × ${option.quantity}`, `选 ${option.sku} × ${option.quantity}`))}>
               <strong>{option.number}. {option.basket_items ? t("Review matching items", "核对匹配的商品") : `${option.name} × ${option.quantity}`}</strong>
               {option.basket_items?.map(line => <span key={line.sku}>{line.name} × {line.quantity}</span>)}
-              <span>{option.basket_items ? "" : option.sku + " · "}{t("Delivery", "运费")} {hkd(option.shipping_minor)}</span>
+              <span>{option.subtotal_minor != null ? `${t("Items","商品")} ${hkd(option.subtotal_minor)} · ` : option.basket_items ? "" : option.sku + " · "}{option.requires_delivery === false ? t("No delivery needed", "无需配送") : `${t("Delivery", "运费")} ${hkd(option.shipping_minor)}`}</span>
               <b>{t("Basket", "整单")} {hkd(option.total_minor)}</b>
             </button>
           ))}
           <button type="button" disabled={busy} onClick={() => choose(t("Cancel", "取消购物"))}>{t("Cancel", "取消")}</button>
         </>
       )}
+      {["revising","edit_unavailable"].includes(order.state) && <div className="workspace-inline-actions">
+        {editButton}{!order.needs_edit_details && <button type="button" className="secondary" disabled={busy}
+          onClick={() => choose(t("Recheck this basket","重新核对这份购物清单"))}>{t("Recheck price","重新核价")}</button>}
+      </div>}
       {findAlternatives}
     </section>
   );
@@ -135,6 +144,7 @@ export function SandboxShopCard({
       {atCheckout ? (
         <>
           <strong>{shopTitle(q, t)}</strong>
+          {order.cart_adjusted && order.previous && <p>{t("Previous basket total","调整前整单")} {hkd(order.previous.terms.total_minor)}</p>}
           <p>
             {t("Items", "商品")} {hkd(terms.subtotal_minor)} ·{" "}
             {q.destination === "HK"
@@ -197,6 +207,7 @@ export function SandboxShopCard({
                 {revised ? t("Decline", "拒绝新价") : t("Cancel", "取消")}
               </button>
             )}
+            {!retry && editButton}
           </div>
           <details>
             <summary>{t("Order details", "订单明细")}</summary>

@@ -6,8 +6,9 @@ import os
 from ..calendar import iso
 from ..commerce_review import ChatReviews
 from ..store import DomainError
+from . import cart_changes
 from .provider import WooSandbox
-from .terms import CheckoutItemsChanged, ShopQuery
+from .terms import CheckoutItemsChanged, ShopBrowse, ShopQuery
 
 
 REFUND_STATES = {"refunded", "partially_refunded", "refund_pending", "refund_review"}
@@ -32,6 +33,26 @@ def public_quote(quote):
     return result
 
 
+def public_option(option, number, *, catalogue, edited):
+    quote = option["quote"]
+    terms = quote["terms"]
+    result = {
+        "number": option.get("number", number),
+        **{field: option[field] for field in ("name", "sku", "quantity")},
+        **{field: terms[field] for field in ("shipping_minor", "total_minor")},
+    }
+    if catalogue:
+        result.update(subtotal_minor=terms["subtotal_minor"], requires_delivery=bool(terms.get("rate_id")))
+    if edited and len(terms.get("items", [])) > 1:
+        result["basket_items"] = [
+            {"name": quote["item_names"][str(line["product_id"])], "sku": line["sku"], "quantity": line["quantity"]}
+            for line in terms["items"]
+        ]
+    elif option.get("basket_items"):
+        result["basket_items"] = option["basket_items"]
+    return result
+
+
 def public(row):
     quote = row.get("quote")
     receipt = row.get("receipt") if row["state"] in RECEIPT_STATES else None
@@ -39,19 +60,31 @@ def public(row):
         receipt = {**receipt, "last_verified": True, "can_cancel": False}
     options = {}
     if row["state"] == "choosing":
+        catalogue = row.get("catalogue") is not None
+        if catalogue:
+            options["catalogue"] = row["catalogue"]
         options["alternatives"] = [
-            {
-                "number": option.get("number", number),
-                **{k: option[k] for k in ("name", "sku", "quantity")},
-                **({"basket_items": option["basket_items"]} if option.get("basket_items") else {}),
-                **{k: option["quote"]["terms"][k] for k in ("shipping_minor", "total_minor")},
-            }
+            public_option(option, number, catalogue=catalogue, edited=bool(row.get("active_edit")))
             for number, option in enumerate(row["alternatives"], 1)
         ]
+    draft = {}
+    if row["state"] in {"edit_unavailable", "revising"}:
+        items, names, budget = cart_changes.current_basket(row)
+        draft["edit_lines"] = [
+            {"product": item["product"], "name": names.get(item["product"], item["product"]),
+             "quantity": item.get("quantity", 1)}
+            for item in items
+        ]
+    else:
+        limits = (quote or {}).get("limits") or {}
+        budget = limits.get("budget_minor", (row.get("request") or {}).get("budget_minor"))
+    if budget is not None:
+        draft["budget_minor"] = budget
     return {
         "id": row["id"],
         "version": row["version"],
         "state": row["state"],
+        **({"cart_adjusted": True} if row.get("active_edit") else {}),
         **({"quiet_update": True} if row.get("quiet_update") else {}),
         "quote": public_quote(quote) if quote else None,
         "review_minor": quote["terms"]["total_minor"] if quote else None,
@@ -60,10 +93,13 @@ def public(row):
         "receipt": receipt,
         "cancel_unavailable": row.get("cancel_unavailable", False),
         **({"checkout_change": row["checkout_change"]} if "checkout_change" in row else {}),
-        **({"unavailable_product": row["unavailable_product"]} if not quote else {}),
+        **({"unavailable_product": row["unavailable_product"]} if not quote and "unavailable_product" in row else {}),
         **({"unavailable_reason": row["unavailable_reason"]} if row.get("unavailable_reason") else {}),
-        **({"can_search_again": True} if row["state"] == "unavailable" and row.get("request") else {}),
+        **({"can_search_again": True} if row["state"] == "unavailable" and
+           (row.get("request") or row.get("catalogue") is not None) else {}),
+        **({"needs_edit_details": True} if row.get("edit_needs_clarification") else {}),
         **options,
+        **draft,
     }
 
 
@@ -119,11 +155,14 @@ class ShopOrders(ChatReviews):
         else:
             provider = self._provider_for(original)
             binding = {k: original[k] for k in ("merchant_enrolment",) if k in original}
-        quote = provider.quote(query)
+        quote = provider.browse(query) if isinstance(query, ShopBrowse) else provider.quote(query)
         return {
-            "shop_quote": {"request": query.model_dump(exclude_defaults=True), **quote, **binding},
+            "shop_quote": {**({"request": query.model_dump(exclude_defaults=True)} if isinstance(query, ShopQuery) else {}), **quote, **binding},
             "saved": False,
         }
+
+    def revise(self, change, key, principal, chat, words, reference=None):
+        return public(cart_changes.revise(self, change, principal, chat, key, words, reference))
 
     def attach(self, quote, key, principal, chat):
         row = {
@@ -134,6 +173,8 @@ class ShopOrders(ChatReviews):
         }
         if "alternatives" in quote:
             row.update(unavailable_product=quote["unavailable_product"], alternatives=quote["alternatives"])
+            if "catalogue" in quote:
+                row["catalogue"] = quote["catalogue"]
             return public(self.insert(row, key, principal, chat, state="choosing"))
         row["quote"] = {k: v for k, v in quote.items() if k not in {"checkout_basis", "request", "merchant_enrolment"}}
         return public(self.insert(row, key, principal, chat))
@@ -141,7 +182,11 @@ class ShopOrders(ChatReviews):
     def search_again(self, ref, principal, chat):
         with self.lock:
             row = self._get(ref.id, self.owner(principal), chat)
-            if row["state"] != "unavailable" or ref.version != row["version"] or not row.get("request"):
+            if row["state"] != "unavailable" or ref.version != row["version"]:
+                raise DomainError("SHOP_REVIEW_CHANGED", 409)
+            if row.get("catalogue") is not None:
+                return self.prepare(ShopBrowse.model_validate(row["catalogue"]), original=row)
+            if not row.get("request"):
                 raise DomainError("SHOP_REVIEW_CHANGED", 409)
             return self.prepare(ShopQuery.model_validate(row["request"]), original=row)
 

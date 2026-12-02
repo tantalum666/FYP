@@ -20,6 +20,7 @@ type Props = {
   t: Translate;
   busy: boolean;
   onDecision: (message: string, ref: CommerceRef) => void;
+  onEditBasket?: (ref: CommerceRef) => void;
 };
 
 export function OrderCard({ row, ...props }: Props & { row: CommerceReview }) {
