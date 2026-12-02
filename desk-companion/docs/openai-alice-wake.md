@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 2 December · Keyword detection through to A3 playback
+
+The local keyword spotter preserves soft speech onset after a long quiet interval. Standby indicates whether this page is receiving sound and whether the microphone stream has stalled. A detected call gives a short local cue. The same microphone and AudioContext continue into the ordinary Live session. Only post-detection audio reaches Live. Old untimed worklets acquire fresh input after detection. The normal Web home received and played an A3 greeting after the keyword without a microphone-button start. [Real provider and local recognition checks](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).
+
 ## 1 December · A3 on the normal Web home
 
 The existing GPT-Live 1.1 WebSocket returned a Mandarin answer using the registered A3 v9 voice. The normal browser played 1.50 seconds of returned audio. [Ordinary microphone and output evidence](../../output/qa/2026-12-01-a3-live-web/verification.md).

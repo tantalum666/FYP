@@ -2,9 +2,13 @@
 
 2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
+## 2 December evening · Wake and everyday controls
+
+The normal Mac and installed iPhone Simulator now run `feb15fa3`. The normal Web home detected one synthesized 爱丽丝 and played “我在。” from the real GPT-Live 1.1 custom A3 v9 voice. The Inbox can mark all as read or clear its current contents. Character & appearance is the live model editor, and diagnostics is outside normal settings. [Acceptance and screens](output/qa/2026-12-02-wake-inbox-appearance/verification.md).
+
 ## 2 December · Weather language and task deadlines
 
-The normal Mac Web and iPhone Simulator run `510f5e5a`. The normal desk answered an indirect Lisbon umbrella question through the real GPT-6.2 Sol and weather Function, using the city rather than the similarly named neighborhood. All 53 existing sample task IDs and due times appeared once across a year of calendar reads. The current-day brief includes overdue and upcoming work. The calendar and inbox link to the original task and do not schedule additional pushes. [Acceptance and screenshots](output/qa/2026-12-02-language-and-agenda/verification.md).
+The preceding normal Mac Web and iPhone Simulator release was `510f5e5a`. The normal desk answered an indirect Lisbon umbrella question through the real GPT-6.2 Sol and weather Function, using the city rather than the similarly named neighborhood. All 53 existing sample task IDs and due times appeared once across a year of calendar reads. The current-day brief includes overdue and upcoming work. The calendar and inbox link to the original task and do not schedule additional pushes. [Acceptance and screenshots](output/qa/2026-12-02-language-and-agenda/verification.md).
 
 ## 2 December · Everyday Alice
 

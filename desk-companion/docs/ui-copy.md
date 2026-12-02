@@ -1,8 +1,12 @@
 # Group 2 · Interface copy and disclosure
 
+## 2 December evening · User controls
+
+The notice center offers separate read and clear actions. The character page opens one live model with editable parameters and gesture previews. Diagnostics is outside ordinary settings. [Rendered checks](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).
+
 ## 1 December 2026 · The ordinary conversation
 
-The home menu provides follow-up history, local media, appearance and help. In the expanded conversation a reply with recorded work has one elapsed-time disclosure. It shows the operations observed for that turn, their timing and outcomes, and the linked browser job when available. Historic messages without measurements remain readable. Operator setup lives in Diagnostics. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+The home menu provides follow-up history, local media, appearance and help. In the expanded conversation a reply with recorded work has one elapsed-time disclosure. It shows the operations observed for that turn, their timing and outcomes, and the linked browser job when available. Historic messages without measurements remain readable. The production user navigation omits Diagnostics. The existing owner-authenticated operator report is available at `/api/diagnostics/page`. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
 
 ## 25 November · A followed reply
 
