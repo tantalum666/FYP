@@ -137,3 +137,41 @@ def test_existing_brief_gets_live_owner_view_without_republishing(tmp_path):
         assert "current_agenda" not in json.loads(
             db.execute("SELECT content FROM notice_inbox WHERE id=?", (today["id"],)).fetchone()[0]
         )
+
+
+def test_deadlines_do_not_disclose_private_tasks_to_a_display_or_hidden_owner(tmp_path):
+    from desk.schemas import SettingsInput
+
+    app = create_app(tmp_path, password="fixture", scheduler=False)
+    runtime = app.state.runtime
+    owner = login(app)
+    params = {"start": "2026-12-02T00:00:00Z", "end": "2026-12-04T00:00:00Z"}
+    for visibility in ("private", "displayable"):
+        runtime.tasks.create(
+            TaskInput(
+                title=visibility + " marker",
+                visibility=visibility,
+                due_local=datetime(2026, 12, 3, 12),
+            ),
+            visibility,
+        )
+
+    def names(client):
+        return {
+            i["title"] for i in client.get("/api/calendar", params=params).json()["task_deadlines"]
+        }
+
+    assert names(owner) == {"private marker", "displayable marker"}
+    owner.post(
+        "/api/devices/enrol-display",
+        json={"name": "Fixture display"},
+        headers={"X-Desk-Request": "1", "X-Operation-Id": "enroll"},
+    ).raise_for_status()
+    display = TestClient(
+        app, headers={"Authorization": "Bearer " + owner.cookies.get("desk_companion_device")}
+    )
+    assert names(display) == {"displayable marker"}
+    runtime.store.update_settings(
+        SettingsInput(expected_version=1, timezone="Asia/Hong_Kong", hide_private=True), "hide"
+    )
+    assert names(owner) == {"displayable marker"}

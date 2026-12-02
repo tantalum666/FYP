@@ -126,3 +126,62 @@ def test_city_change_after_official_function_uses_only_the_last_same_chat(tmp_pa
     provider.next_calls = []
     other = turn("那明天呢？", "different-chat")
     assert other["mode"] == "ai" and len(recorded) == 1
+
+
+@pytest.mark.parametrize(
+    ("requested", "wrong", "country", "zone", "latitude", "longitude"),
+    [
+        ("里斯本", "里斯本上城", "PT", "Europe/Lisbon", 38.73, -9.15),
+        ("墨尔本", "墨尔本郊区", "AU", "Australia/Melbourne", -37.81, 144.96),
+    ],
+)
+def test_exact_multilingual_city_beats_a_fuzzy_neighborhood_with_http_success(
+    requested, wrong, country, zone, latitude, longitude
+):
+    def fuzzy(_url, _params, **_kwargs):
+        return {
+            "results": [
+                {
+                    "id": -42,
+                    "name": wrong,
+                    "country_code": country,
+                    "feature_code": "PPL",
+                    "population": 9658,
+                    "latitude": 10,
+                    "longitude": 10,
+                    "timezone": zone,
+                }
+            ]
+        }
+
+    p = resolve_place(fuzzy, requested, country, "zh")
+    assert p.name == requested and (p.latitude, p.longitude) == pytest.approx(
+        (latitude, longitude), abs=0.03
+    )
+
+
+def test_only_a_fuzzy_match_must_not_generate_a_forecast_for_the_wrong_place():
+    calls = []
+
+    def fuzzy(url, _params):
+        calls.append(url)
+        return {
+            "results": [
+                {
+                    "id": -12,
+                    "name": "Expectedville Heights",
+                    "country_code": "US",
+                    "feature_code": "PPL",
+                    "population": 1200,
+                    "latitude": 42,
+                    "longitude": -84,
+                    "timezone": "America/Detroit",
+                }
+            ]
+        }
+
+    r = WeatherService(fuzzy, now=lambda: NOW).query(
+        WeatherQuery(location="Expectedville", language="en")
+    )
+    assert not r["available"] and r["status"] == "confirm_place" and "Heights" in r["summary"]
+    assert calls == [GEOCODING_URL]

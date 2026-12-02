@@ -50,6 +50,13 @@ def weather_summary(result, language):
     name = result["place"]
     if not result["available"]:
         reason = result.get("status")
+        if reason == "confirm_place":
+            options = ("、" if zh else " or ").join(result["choices"])
+            return (
+                f"“{name}”只查到近似地名。你指的是{options}吗？也可以补充国家、地区或经纬度。"
+                if zh
+                else f"The closest place matches for {name} are {options}. Which do you mean? You can also give a region or coordinates."
+            )
         if reason == "ambiguous":
             options = ("、" if zh else " or ").join(result["choices"])
             return (
