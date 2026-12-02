@@ -2,6 +2,8 @@
 
 An owner can ask for a basket in Alice’s regular composer, for example “two packs of pocket tissues and one stationery pack.” The linked WooCommerce test shop quotes in HKD for its synthetic Hong Kong customer. A virtual cart can have zero shipping. A request for real public prices continues through the existing research tools. [Single-product Simulator acceptance](../../output/qa/2026-11-19-alice-shopping-conversation/verification.md).
 
+Everyday multi-item names can produce an explicit whole-cart match. The dedicated classroom shop uses a separate loopback deployment and Stripe test merchant. New carts bind to the account and store that issued the quote. Historical orders retain their original lookup. [Classroom exercise and receipts](classroom-commerce.md).
+
 ## Quote, confirmation and receipt
 
 - The existing Session calls `sandbox_shop_quote` once with `{"items":[{"product":"FYP-QA-POCKET-TISSUES","quantity":2},{"product":"FYP-QA-DELIVERY-PACK","quantity":1}]}`. The original `{"product":"FYP-QA-DELIVERY-PACK","quantity":1}` form also works. Up to eight entries can share one review. Names and SKUs resolving to the same product or concrete variation combine, with a maximum of 99 selling units per SKU. A variable parent requires a specific variation SKU. Any ambiguous, missing or unavailable entry stops the whole quote.

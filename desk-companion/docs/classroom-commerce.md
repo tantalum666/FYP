@@ -1,0 +1,30 @@
+# Demonstrating purchases in Alice
+
+The classroom desk serves the normal Alice application and its conversation tools with a separate database. It connects to the enrolled WooCommerce test store and the Nuitée Air flight sandbox. A single review binds the selected items or itinerary, price and test merchant. The traveller is the supplier's John Doe fixture. The only agency payment method is Stripe's test Visa ending in 4242.
+
+## Run an enrolled classroom desk
+
+Start the classroom WooCommerce shop on loopback port 18993 with its basket guard and Stripe test gateway. Set up a private test merchant JSON in the format documented by the [shopping integration](conversation-shopping.md). The original desk's service environment supplies its existing API spending ledger, text credentials and opted-in Nuitée sandbox profile.
+
+```sh
+PYTHONPATH=backend python scripts/classroom_commerce.py \
+  --source-env /path/to/private/service.env \
+  --merchant-config /path/to/private/classroom-merchant.json \
+  --state /path/to/private/classroom-data --check
+
+PYTHONPATH=backend python scripts/classroom_commerce.py \
+  --source-env /path/to/private/service.env \
+  --merchant-config /path/to/private/classroom-merchant.json \
+  --state /path/to/private/classroom-data
+```
+
+Build the normal frontend first. Open [the classroom conversation](http://127.0.0.1:8841/?page=assistant&conversation=open). The classroom label is visible before any purchase. Both desks share the existing day and month spending limits. For an everyday desk with `DESK_CLASSROOM_MERCHANT_CONFIG` enrolled, “课堂沙盒” explicitly selects classroom flight checkout. New test shop quotes bind to that merchant. A historical review uses its original store and account.
+
+## Classroom exercise
+
+1. Ask for two packs of tissues and one stationery pack delivered to the Hong Kong example address with a total budget of HK$50. Review the matched items and shipping, then approve the displayed total. Open the order receipt.
+2. In the same chat, ask for one adult from Hong Kong to Tokyo two weeks from today, returning five days later, with 20 kg of checked luggage. Choose an offer and review each leg and the approved fare. One purchase confirmation authorizes the test Visa. The agency captures it after Nuitée issues the ticket. The receipt shows the merchant, amount, airline locator and ticket number.
+3. Reload and check the original order. Ask Alice to cancel and refund the shopping order. Inspect both the original capture and the settled refund.
+4. Supplier fares and stock can change. Changed conditions require a fresh review. A missing, expired or mismatched payment or supplier record leaves an explicit pending or failed state.
+
+The agency books the supplier's synthetic inventory using its documented `ACC_CREDIT_CARD` sandbox mode. FYP is the traveller's Stripe test merchant. The older, hosted Nuitée traveller-card flow has a separate payment record. Read the [classroom receipts and test scope](../../output/qa/2026-12-03-classroom-commerce/verification.md), [Nuitée booking contract](https://docs.nuitee.com/reference/post_flights-bookings) and [Stripe manual capture documentation](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method).

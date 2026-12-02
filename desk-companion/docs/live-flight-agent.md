@@ -1,5 +1,7 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+In the [classroom agency checkout](classroom-commerce.md), Nuitée Air supplies the test ticket and FYP collects the traveller’s exact fare on its separately enrolled Stripe test account. The normal live seller and older hosted test-card lane continue to use their existing original orders.
+
 Alice connects the owner through **Device → Apps & devices → LetsFG Flights → Connect**. The provider is the official LetsFG public agent service. Its OAuth consent grants flight search and booking; the owner approves a specific itinerary, passengers, currency, and amount separately in Alice. Card enrolment and any bank approval use the payment provider’s own interface. FYP does not receive a card number. [LetsFG agent guide](https://letsfg.co/for-agents) · [Official MCP/OAuth documentation](https://letsfg.co/developers/docs/mcp/).
 
 ## What an offer proves

@@ -1479,3 +1479,7 @@ On 3 December at 00:00 the real A3 session used both calendar_query and task_que
 Traced the legacy browser timer through the October workspace integration and November Live adoption. Reproduced the disconnection after a resumed utterance. Updated the ordinary Live wait and idle handover to one minute. Bounded reads, draft cancellation, output verification and the charge envelope retain their own checks. The interim turn-handling release was `d6a1a06e`; microphone pacing followed in `f9ee6622`; `e16b8242` handles a sustained low-bandwidth interval; the final `410f073d` also resolves conversational recall being mistaken for calendar access. [Release and behavior evidence](output/qa/2026-12-03-conversation-pauses/verification.md).
 
 The final normal call used one keyword and one real A3 connection. It retained the itinerary after 55.44 seconds of microphone silence, answered the departure-city follow-up at 129.92 seconds, and completed all five playbacks. Financial and travel tools recorded zero calls. The existing owner Chrome page resumed its selected local microphone after refresh.
+
+## 2026-12-03 · Classroom commerce
+
+课堂版完成真实 WooCommerce 与 Stripe 测试购物及退款。Nuitée Air 双程沙盒出票后，FYP 测试商户捕获同一个旅客卡付款。完成中文 Web 连续演示、重启查回和独立 iPhone Safari 验收。[验收记录](output/qa/2026-12-03-classroom-commerce/verification.md) · [PR #201](https://github.com/tantalum666/FYP/pull/201)。

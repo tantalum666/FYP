@@ -2,9 +2,13 @@
 
 2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
+## 3 December · Classroom purchases
+
+The normal Mac Web and original iPhone Simulator now run `aa84b0ef`. A separate classroom conversation at [127.0.0.1:8841](http://127.0.0.1:8841/?page=assistant&conversation=open) completed real WooCommerce and Stripe test shopping, full refund, and Nuitée Air sandbox ticket issuance followed by capture of the same approved FYP test payment. iPhone Simulator Safari completed a second pair of purchases. The source is in [PR #201](https://github.com/tantalum666/FYP/pull/201), stacked on #200. [Classroom guide](desk-companion/docs/classroom-commerce.md) · [Receipts](output/qa/2026-12-03-classroom-commerce/verification.md).
+
 ## 3 December · One-minute speech pauses
 
-The normal Mac Web and existing iPhone Simulator run `410f073d`. Continuous Live voice treats acoustic pauses as provisional and uses a one-minute wait. The same connection can take corrections and follow-up speech. A real 145.7-second A3 v9 call played five answers, including a recall question after 129.92 seconds. The normal desk retains its spending and approval settings. [Acceptance and prior implementation](output/qa/2026-12-03-conversation-pauses/verification.md).
+The preceding normal Mac and Simulator release was `410f073d`. Continuous Live voice treats acoustic pauses as provisional and uses a one-minute wait. The same connection can take corrections and follow-up speech. A real 145.7-second A3 v9 call played five answers, including a recall question after 129.92 seconds. The normal desk retains its spending and approval settings. [Acceptance and prior implementation](output/qa/2026-12-03-conversation-pauses/verification.md).
 
 ## 2 December · Wake, reply timing and the Home controls
 

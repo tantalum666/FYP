@@ -1212,3 +1212,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 3 December 2026 · 用户指定语音等待一分钟
 
 用户认为十秒太短，要求调为一分钟。日常连续语音把停顿和新的输入接在原连接里。由服务端统一判断当前是在等用户、等真实工作还是等播放。独立的执行时限、十分钟会话上限和费用约束仍有效。此决定取代日常 Live 的十秒判错和三十秒空闲收线。[验收](output/qa/2026-12-03-conversation-pauses/verification.md)。
+
+## 2026-12-03 · 可独立运行的购物与机票课堂演示
+
+用户要求优先把购物和买票推进到可直接给老师演示的完整流程，允许使用沙盒，并在本周额度剩余 5% 时停止。工程采用 WooCommerce 测试商店、FYP 自有 Stripe 测试商户和 Nuitée Air 测试票源。购物核对整篮和运费后确认，机票按同一预订及行报价确认一次，先验旅客测试卡预授权，查回客票后才完成原付款扣款。历史 Nuitée 托管支付与生产商户权限继续单独追踪。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
