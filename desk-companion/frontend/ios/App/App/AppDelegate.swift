@@ -82,6 +82,9 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
     private let originKey = "desk.server.origin.v1"
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
+        // Retain the desk's expiring HTTP-only login across application relaunches.
+        // Response bodies and the URL cache still use the ephemeral configuration.
+        config.httpCookieStorage = HTTPCookieStorage.shared
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 20
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
@@ -159,7 +162,9 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         ]
         let ownerControl = path.hasPrefix("/computer/jobs/") && ["page","return","takeover"].contains(String(path.split(separator:"/").last ?? ""))
         let extended = extendedPaths.contains(path) || path.hasPrefix("/assistant/flight-checkouts/") || path == "/apps/letsfg/connect"
-        let transport = method == "POST" && (ownerControl || extended) ? extendedSession : session
+        let receiptRead = method == "GET" && path.hasPrefix("/assistant/purchases/") &&
+            URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "verify", value: "true")) == true
+        let transport = ((method == "POST" && (ownerControl || extended)) || receiptRead) ? extendedSession : session
         if method == "POST" && ownerControl { request.timeoutInterval = 30 }
         transport.dataTask(with: request) { [weak self] data, response, error in
             guard let self, let data, let response = response as? HTTPURLResponse, error == nil, data.count <= 8_000_000 else { call.reject("Desk connection failed"); return }

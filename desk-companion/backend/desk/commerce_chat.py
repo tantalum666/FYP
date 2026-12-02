@@ -1,6 +1,6 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
-from . import commerce_aftercare
+from . import commerce_aftercare, purchase_history
 from .store import DomainError
 from .commerce_review import language_for
 from .flight_booking import calendar_handoff, issued_calendar
@@ -73,8 +73,12 @@ def validate_form(runtime, payload, principal):
 def turn(runtime, payload, principal, chat, *, key=None):
     edit_target = getattr(payload, "basket_edit_target", None)
     classroom_query = getattr(payload, "classroom_query", None)
-    if classroom_query:
-        if classroom_query == "browse_shop":
+    local_shop = (not classroom_query and not edit_target and not payload.shopping_review and not payload.flight_review
+                  and not payload.attachment_ids and chat and not chat.attachment_ids
+                  and principal and principal.get("kind") == "owner" and runtime.shop_orders.enabled
+                  and purchase_history.browses_test_shop(payload.message))
+    if classroom_query or local_shop:
+        if classroom_query == "browse_shop" or local_shop:
             from .shop_checkout.terms import ShopBrowse
 
             try:
@@ -100,6 +104,13 @@ def turn(runtime, payload, principal, chat, *, key=None):
         row=runtime.shop_orders.revise(cart_changes.BasketChange(recheck=True),key,principal,chat,payload.message,payload.shopping_review)
         lang=language_for(payload.message,payload.language)
         return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":row,"message":shopping.describe(row,lang)}
+    if (chat and principal and principal.get("kind") == "owner" and not payload.attachment_ids
+        and not payload.shopping_review and not payload.flight_review
+        and (kind := purchase_history.requested_filter(payload.message))):
+        runtime.personal_context.require_visible(principal)
+        return {"kind": "purchase_history", "mode": "local", "saved": False, "purchase_filter": kind,
+                "message": "已打开购买记录。" if language_for(payload.message, payload.language) == "zh"
+                           else "Your purchase history is open."}
     if result := issued_calendar.chat_turn(runtime, payload, principal, chat):
         return result
     if result := calendar_handoff.turn(runtime.flight_bookings, payload, principal, chat):

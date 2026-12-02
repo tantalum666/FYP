@@ -331,6 +331,8 @@ def test_classroom_buttons_reuse_auth_and_scope_but_do_not_call_a_language_model
 
     browse = {"message": "逛逛商店", "language": "zh", "classroom_query": "browse_shop"}
     assert submit("everyday-mode", browse).status_code == 403
+    ordinary = submit("ordinary-test-store", {"message": "逛逛测试商店", "language": "zh"})
+    assert ordinary.json()["shopping_order"]["state"] == "choosing" and not model.requests
     runtime.live_flight_checkouts.classroom = True
     response = submit("guided-browse", browse)
     response.raise_for_status()

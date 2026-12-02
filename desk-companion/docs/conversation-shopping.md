@@ -32,3 +32,6 @@ Set `DESK_WOO_SANDBOX_CONFIG` on the authorized backend to an owner-only regular
 The shipped example SKU is `FYP-QA-DELIVERY-PACK`. The sandbox’s HK delivery fixture is back at HK$8 after acceptance. The older virtual SKU and its previous guest order remain available. A re-read of a paid order uses its historical amounts.
 
 The local basket fixture quotes two HK$4 tissue packs and a HK$17 stationery variation with HK$8 delivery, then verifies the HK$33 capture and full refund. A pending pre-basket quote gets a fresh review of its itemized terms before payment. Run `.venv/bin/pytest -q tests/test_shop_basket.py` from the desk directory. The direct merchant terms fixture also runs when a local PHP CLI is available. [Basket tests](../tests/test_shop_basket.py)
+
+
+The owner's **Purchase history** menu can retrieve submitted baskets after the original tab closes. The current login and task determine the visible orders. A quote still awaiting its buyer's decision stays in its original chat. **Verify original purchase** rereads the original Woo and Stripe records, including settled and pending refunds.

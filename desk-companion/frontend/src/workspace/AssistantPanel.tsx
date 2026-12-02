@@ -5,6 +5,8 @@ import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef,
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
 import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
+import { PurchaseHistory, type PurchaseFilter } from "./PurchaseHistory";
+import { opensPurchaseHistory, browsesTestShop } from "./purchaseLanguage";
 import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
@@ -185,8 +187,9 @@ export function AssistantPanel({
     };
   }, [refreshFence]);
   const [view, setView] = useState<
-    "chat" | "help" | "followups"
+    "chat" | "help" | "followups" | "purchases"
   >("chat");
+  const [historyFilter, setHistoryFilter] = useState<PurchaseFilter>("all");
   const [voiceSlow, setVoiceSlow] = useState(false);
   const [menu, setMenu] = useState(false);
   const [attachments, setAttachments] = useState(false);
@@ -740,6 +743,11 @@ export function AssistantPanel({
       if (result.desk_vision === "choose_source" && immersive && !suspended) {
         onExpandedChange?.(true);
       }
+      if (result.kind === "purchase_history" && result.purchase_filter) {
+        setHistoryFilter(result.purchase_filter);
+        setView("purchases");
+        if (immersive && !suspended) onExpandedChange?.(true);
+      }
       if(result.conversation_id && result.live_flight_checkout){
         receiveFlight(result.conversation_id,result.live_flight_checkout);
         if(immersive && !suspended) onExpandedChange?.(true);
@@ -860,6 +868,7 @@ export function AssistantPanel({
     const submitted = choice ? choice.message : text.trim()
       ? text
       : t("Please review these files.", "请帮我看看这些文件。");
+    const opensCommerce = opensPurchaseHistory(submitted) || browsesTestShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
     const catchUpRef = catchUp === "ack"
@@ -869,7 +878,7 @@ export function AssistantPanel({
       !choice && basketEdit?.chat === conversationId.current && basketEdit?.task === taskId ? basketEdit?.ref : undefined
     );
     const review = editing ? undefined : choice?.review ?? (
-      !choice && !statusAsk && !catchUp && lastTurn?.kind !== "quiet_catch_up" ? typedCommerceReview.current : undefined
+      !choice && !opensCommerce && !statusAsk && !catchUp && lastTurn?.kind !== "quiet_catch_up" ? typedCommerceReview.current : undefined
     );
     // Saved Work uses the local HTTP worker even when realtime text is available.
     const savedWork = submitted.split(/[\r\n]/).some((line) =>
@@ -883,7 +892,7 @@ export function AssistantPanel({
     const refreshQuestion = /(?:google|谷歌)\s*(?:calendar|日[历曆])/i.test(submitted) &&
       /(?:what|(?:last|latest|recent)\s+(?:confirmed\s+)?(?:refresh|sync)|什么|什麼|甚麼|哪些)/i.test(submitted) &&
       /(?:chang|updat|refresh|sync|更新|刷新|同步|变更|變更|变化|變化|改动)/i.test(submitted);
-    const useOmni = omni && !editing && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
+    const useOmni = omni && !opensCommerce && !editing && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
     if (catchUp && immersive && !suspended) onExpandedChange?.(true);
     if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000
         && !taskId && !editing && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
@@ -1668,6 +1677,12 @@ export function AssistantPanel({
               }
             }}
           >
+            {privateOrdersVisible && <button onClick={() => {
+              onExpandedChange?.(true);
+              setHistoryFilter("all");
+              setView("purchases");
+              setMenu(false);
+            }}>{t("Purchase history", "购买记录")}</button>}
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
               setView("followups");
@@ -1701,6 +1716,8 @@ export function AssistantPanel({
           </div>
         )}
       </div>
+      {view === "purchases" && privateOrdersVisible && !suspended &&
+        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} />}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,

@@ -37,3 +37,8 @@ Choose **Browse shop** to compare actual WooCommerce carts. Each choice shows th
 **Find flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
 
 The classroom accepts one or two test adults. The two-person fare comes from the supplier’s total for that party. Alice checks the passenger manifest and matches each issued ticket to its traveller before capturing the group payment. After issuance, **Add to calendar** previews each direction in the desk calendar’s time zone. A separate calendar confirmation saves one private event per direction, with the connecting segments inside that event. The linked entries open on their actual dates.
+
+
+## Find a previous purchase
+
+Open **Purchase history** in the conversation menu or type “我的购买记录”. Shopping and flight filters show purchases submitted by the current desk login in that workspace. Open an entry to see its original merchant order, refunds, or the ticket numbers and booking reference. **Verify original purchase** reads the seller, airline and payment records again. Opening the history or verifying a receipt never submits, captures, cancels or refunds an order. Another login and a forgotten conversation have separate access boundaries. The classroom and everyday desk keep independent data.

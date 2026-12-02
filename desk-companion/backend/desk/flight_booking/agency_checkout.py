@@ -27,6 +27,7 @@ def approve(service, principal, row, session, offer, *, defer=False):
         row,
         state="processing",
         approved_minor=offer["total_minor"],
+        purchase_at=session["approved_at"],
         agency_recovery_epoch=privacy_epoch,
         next_read=service.store.clock().timestamp() + (0 if defer else 15),
         card_session=service.nuitee.seal(session),

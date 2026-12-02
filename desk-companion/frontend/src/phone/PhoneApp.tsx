@@ -37,7 +37,7 @@ import "./phone.css";
 
 export function PhoneApp() {
   const pendingOperation = usePendingWrite();
-  const { data, offline, stale, reconnecting, refresh: refreshWorkspace } = useWorkspace();
+  const { data, offline, reconnecting, refresh: refreshWorkspace } = useWorkspace();
   const assistantGuard = useDraftState();
   const [localWaiting,setLocalWaiting]=useState(false);
   const [language, setLang] = useState<Language>(() =>
@@ -367,7 +367,7 @@ export function PhoneApp() {
               calendar={calendar}
               t={t}
               language={language}
-              offline={offline || stale}
+              offline={reconnecting || !!calendar.error}
               planTab={planTab}
               onNew={() => newEvent()}
               onOpen={setDetail}

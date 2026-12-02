@@ -43,7 +43,7 @@ def launch(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("A local Work continuation attempted external dispatch")
 
-    def commerce(runtime, payload, principal, chat):
+    def commerce(runtime, payload, principal, chat, *, key=None):
         assert not (parse_work_continue(payload.message) or {}).get("saved_work")
         return None
 
