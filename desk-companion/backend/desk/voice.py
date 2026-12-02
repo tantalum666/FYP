@@ -919,6 +919,7 @@ class VoiceService:
                                     and turns.current.needs_tool
                                     and not turns.current.tool_delivered
                                 ):
+                                    turns.current.withheld_audio_packets += 1
                                     continue  # Never play a schedule answer backed only by old chat.
                                 if waiting := turns.response_wait():
                                     await deliver_provider(waiting)
@@ -945,7 +946,9 @@ class VoiceService:
                                 normalized = self.work.observe(work_session_ref, event)
                                 if normalized is not None:
                                     await deliver_provider(normalized)
-                                if event.get("role") == "user":
+                                current_input = (not isinstance(protocol, OpenAILiveProtocol)
+                                                 or group == protocol.captions.groups[-1]["id"])
+                                if event.get("role") == "user" and current_input:
                                     from .flight_booking.checkout_source import purchase_intent
                                     words = normalized.get("text", "") if normalized else event.get("text", "")
                                     if (normalized or event.get("final")) and purchase_intent(words):
@@ -964,9 +967,11 @@ class VoiceService:
                                     }
                                 }
                                 if event.get("role") == "user":
-                                    turns.transcript(
-                                        (normalized or event).get("text", ""), visual_context=image_count > 0
-                                    )
+                                    if current_input:
+                                        words = (normalized or event).get("text", "")
+                                        if normalized is None and isinstance(protocol, OpenAILiveProtocol):
+                                            words = protocol.input_words
+                                        turns.transcript(words, visual_context=image_count > 0)
                                     if conversation and event.get("final"):
                                         conversation.append("user", event.get("text", ""))
                                 else:
@@ -975,6 +980,7 @@ class VoiceService:
                                         and turns.current.needs_tool
                                         and not turns.current.tool_delivered
                                     ):
+                                        turns.current.withheld_caption_fragments += 1
                                         continue
                                     assistant_text = (
                                         event.get("text", "")

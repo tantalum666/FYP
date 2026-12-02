@@ -16,6 +16,50 @@ from .weather_conversation import direct_query
 LIVE_WAIT_SECONDS = 60
 
 
+_PLAN_TOPIC = re.compile(r"日程|行程|日[历曆]|[会會][议議]|安排|\b(?:calendar|schedule|meetings?|appointments?|itinerary)\b", re.I)
+_CALENDAR_SOURCE = re.compile(
+    r"(?:查|翻|打开|打開|核[对對]|看看).{0,10}(?:日[历曆]|日程表)|日[历曆][上里裡中]"
+    r"|\b(?:check|open|look at|look up|on)\s+(?:(?:my|the)\s+)?calendar\b", re.I
+)
+_RECALL_SOURCE = re.compile(
+    r"[刚剛][才刚剛]|之前.{0,10}[说說提]|[我你][说說][过過]|[对對][话話][里裡中]|前面.{0,8}[说說提]|复述|複述"
+    r"|\b(?:earlier|previously|repeat|recap)\b|\b(?:I|you|we)\s+(?:just\s+)?(?:said|mentioned|told|discussed)\b", re.I
+)
+_NO_CALENDAR_READ = re.compile(
+    r"(?:不要|不用|无需|無需|别|別)(?:再|去)?(?:查(?:看)?|看|翻|核[对對])[^，。！？,.;!?]{0,8}(?:日[历曆]|日程表)"
+    r"|\b(?:do not|don't|without)\s+(?:check(?:ing)?|open(?:ing)?|look(?:ing)? at)\s+(?:(?:my|the)\s+)?calendar\b", re.I
+)
+_PLAN_LOOKUP = re.compile(
+    r"查[询詢看]|看看|列出|核[对對]|[几幾][多场場项項个個次点點]|多少|哪些|[什甚][么麼](?:時候|时候)"
+    r"|有.{0,3}(?:什么|什麼|[没沒]有)|我的(?:日[历曆]|日程表?)"
+    r"|\b(?:check|list|show|when|how many|what time|what is on|what's on|my calendar|my schedule"
+    r"|what (?:meetings|appointments|events)|do I have|is there|are there)\b", re.I
+)
+_AGENDA_SHORTHAND = re.compile(
+    r"\s*(?:(?:我|今天|明天|后天|後天|这周|這周|本周|下周|下週|本月|下个月|下個月)的?\s*)*"
+    r"(?:日程|日[历曆]|行程|安排|[会會][议議])(?:是什么|是什麼|怎么样|怎麼樣)?[呢啊吗嗎。？?\s]*"
+    r"|\s*(?:my|today['’]s|tomorrow['’]s)\s+(?:calendar|schedule|appointments|meetings|itinerary)[?.\s]*", re.I
+)
+
+
+def calendar_read_required(words):
+    """Distinguish questions about the saved calendar from discussion of a plan."""
+    words = _NO_CALENDAR_READ.sub("", words)
+    if not _PLAN_TOPIC.search(words):
+        return False
+    creation = re.search(
+        r"(?:创建|創建|新建|添加|新增).{0,12}(?:日程|[会會][议議])|\b(?:create|add)\b.*\b(?:meeting|event|appointment)",
+        words, re.I,
+    )
+    if creation:
+        return False
+    if _CALENDAR_SOURCE.search(words):
+        return True
+    if _RECALL_SOURCE.search(words):
+        return False
+    return bool(_PLAN_LOOKUP.search(words) or _AGENDA_SHORTHAND.fullmatch(words))
+
+
 @dataclass
 class Turn:
     id: int
@@ -42,6 +86,8 @@ class Turn:
     awaiting_continuation: bool = False
     last_user_words_at: float | None = None
     assistant_words_received: bool = False
+    withheld_audio_packets: int = 0
+    withheld_caption_fragments: int = 0
     pause_cue_sent: bool = False
     cue_grace_until: float | None = None
     resumed_inputs: int = 0
@@ -139,33 +185,19 @@ class VoiceTurns:
         return event
 
     def transcript(self, value, *, visual_context=False):
+        if not value.strip():
+            return
         turn = self.current or self.start()
-        if value.strip():
-            turn.last_user_words_at = self.clock()
+        turn.last_user_words_at = self.clock()
         visual_question = visual_context and re.search(
             r"image|screen|picture|photo|截图|图片|画面|屏幕|照片|相片", value, re.I
         )
         turn.weather_query = None if visual_question else direct_query(value)
-        if visual_question and not turn.pending and not turn.tool_delivered:
-            turn.needs_tool = False
-        creation_request = re.search(
-            r"(?:创建|新建|添加|新增).{0,12}(?:日程|会议|會議)|\b(?:create|add)\b.*\b(?:meeting|event|appointment)",
-            value,
-            re.I,
-        )
-        # A schedule question must not be satisfied by a pre-query filler sound.
-        # Creation may legitimately ask for a missing date/duration before any tool.
-        # Once a tool is issued, tool() independently gates its claimed result.
-        if (
-            not visual_question
-            and not creation_request
-            and re.search(
-                r"日程|行程|日历|日曆|会议|會議|calendar|schedule|meeting|appointment", value, re.I
-            )
-        ):
-            turn.needs_tool = True
-            if turn.post_tool_played_ms is None:
-                turn.progress_at = None
+        # Providers can revise a fragment. Re-evaluate the whole utterance;
+        # hearing a schedule noun in an early fragment must not latch a tool gate.
+        turn.needs_tool = bool(turn.seen_calls) or (not visual_question and calendar_read_required(value))
+        if turn.needs_tool and turn.post_tool_played_ms is None:
+            turn.progress_at = None
 
     def tool(self, call_id, name=None):
         turn = self.current or self.start()
@@ -371,6 +403,8 @@ class VoiceTurns:
             "resumed_inputs": t.resumed_inputs,
             "delayed_replies": t.delayed_replies,
             "pause_cue_sent": t.pause_cue_sent,
+            "withheld_audio_packets": t.withheld_audio_packets,
+            "withheld_caption_fragments": t.withheld_caption_fragments,
             "first_received_ms": t.first_received_ms,
             "first_text_ms": t.first_text_ms,
             "first_played_ms": t.first_played_ms,

@@ -117,6 +117,15 @@ def test_delivered_review_card_waits_for_owner_without_claiming_spoken_success()
         (False, "下個星期有幾多個會議？", True),
         (False, "Check my appointments next week", True),
         (False, "帮我创建一个会议", False),
+        (False, "沿用刚才那段行程，我从哪个城市出发？只回答地名。", False),
+        (False, "What city did I mention earlier in our itinerary?", False),
+        (False, "我的旅行行程准备从香港出发。", False),
+        (False, "复述刚才说的会议名称。", False),
+        (False, "刚才聊过这个，现在请查日历，明天有几场会议？", True),
+        (False, "Check my calendar for the meeting we discussed earlier.", True),
+        (False, "明天的行程", True),
+        (False, "不要查日历，复述一下我刚才说的行程。", False),
+        (False, "What meetings do I have tomorrow?", True),
         (False, "Create a meeting for me", False),
     ],
 )
@@ -141,6 +150,17 @@ def test_visual_schedule_answers_do_not_require_unrelated_database_query(
     assert result["response_started"] is not requires_tool
     now[0] = 11
     assert (turns.poll() is not None) is requires_tool
+
+
+def test_revised_transcript_can_change_the_source_but_cannot_erase_actual_work():
+    turns = VoiceTurns()
+    turns.transcript("明天的日程")
+    assert turns.current.needs_tool
+    turns.transcript("明天的日程是我举的例子，请复述我刚才说的出发地。")
+    assert not turns.current.needs_tool
+    turns.tool("read", "calendar_query")
+    turns.transcript("复述这段行程。")
+    assert turns.current.needs_tool
 
 
 def test_first_sound_does_not_satisfy_a_calendar_query_or_extend_deadline():
