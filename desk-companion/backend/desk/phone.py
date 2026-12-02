@@ -73,6 +73,7 @@ def phone_snapshot(runtime):
         "timezone": settings["timezone"],
         "items": upcoming[:3],
         "notifications": notifications[:64],
+        "notification_preview": prefs["notification_preview"],
         "notifications_truncated": len(notifications) > 64,
         "source": "local_calendar",
     }

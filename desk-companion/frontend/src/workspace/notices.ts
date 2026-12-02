@@ -16,21 +16,15 @@ export interface DeskNotice {
   push: { title: string; body: string; tag: string };
 }
 
-export function browserPayload(notice: DeskNotice, language: "en" | "zh") {
-  const title = language === "zh" ? notice.title_zh : notice.title_en;
-  const body =
-    notice.kind === "memory_morning"
-      ? language === "zh"
-        ? "请打开记忆页查看早晨核对。"
-        : "Open Memory to read the morning check-in."
-      : language === "zh"
-        ? notice.body_zh
-        : notice.body_en;
-  return { title, options: { body, tag: notice.push.tag } };
+export interface NotificationPreview {
+  title: string;
+  body: string;
+  body_zh: string;
+  tag: string;
 }
 
 export function showBrowserNotice(
-  notice: DeskNotice,
+  preview: NotificationPreview | null,
   language: "en" | "zh",
   notifier:
     | {
@@ -42,11 +36,10 @@ export function showBrowserNotice(
   if (
     !notifier ||
     notifier.permission !== "granted" ||
-    notice.state === "dismissed"
+    !preview
   )
     return false;
-  const payload = browserPayload(notice, language);
-  notifier.show(payload.title, payload.options);
+  notifier.show(preview.title, {body: language === "zh" ? preview.body_zh : preview.body, tag: preview.tag});
   return true;
 }
 

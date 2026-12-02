@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from desk.app import create_app
 from desk.locked_reminders import LockedReminders, SimulatorReceiver
 from desk.notify import Notice
+from desk.notification_preview import new_message
 
 
 def test_durable_delivery_per_destination_quiet_revoke_and_dismiss(tmp_path, monkeypatch):
@@ -14,7 +15,9 @@ def test_durable_delivery_per_destination_quiet_revoke_and_dismiss(tmp_path, mon
         tmp_path, clock=lambda: now[0], scheduler=False, password="fixture"
     ).state.runtime
     sim_calls, web_calls = [], []
-    sim = SimpleNamespace(udid="fixture", send=lambda ident: sim_calls.append(ident) or "accepted")
+    sim = SimpleNamespace(
+        udid="fixture", send=lambda payload: sim_calls.append(payload) or "accepted"
+    )
     queue = LockedReminders(runtime, date(2027, 5, 24), sim)
     runtime.notify.locked = queue
     with runtime.store.connection(write=True) as db:
@@ -43,7 +46,7 @@ def test_durable_delivery_per_destination_quiet_revoke_and_dismiss(tmp_path, mon
     now[0] = datetime(2026, 11, 25, 23, 10, tzinfo=UTC)
     for _ in range(4):
         queue.tick()
-    assert sim_calls == ["first"] and web_calls == ["browser-one", "browser-two"]
+    assert sim_calls == [new_message("first")] and web_calls == ["browser-one", "browser-two"]
     queue = LockedReminders(runtime, queue.through, sim)
     now[0] += timedelta(minutes=3)
     queue.tick()
@@ -52,7 +55,7 @@ def test_durable_delivery_per_destination_quiet_revoke_and_dismiss(tmp_path, mon
     runtime.notify.dismiss("second", "owner-handled-second")
     for _ in range(4):
         queue.tick()
-    assert sim_calls == ["first"]
+    assert sim_calls == [new_message("first")]
     with runtime.store.connection() as db:
         assert {
             r[0]
@@ -84,7 +87,7 @@ def test_simulator_transport_requires_same_origin_explicit_opt_in_and_fixed_targ
             prefs.write_text(json.dumps({"origin": bind}))
         else:
             prefs.unlink(missing_ok=True)
-        assert receiver.send("private agenda") == expected
+        assert receiver.send(new_message("private agenda")) == expected
     assert (
         len(sent) == 1
         and sent[0]["desk_route"] == "assistant"

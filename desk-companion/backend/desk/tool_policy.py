@@ -486,7 +486,9 @@ def _audit(
         call_key=call_key,
         channel=channel_name,
         risk=risk,
-        outcome=outcome,
+        outcome=(result.get("status") or outcome)
+        if name == "weather_query" and outcome == "ok" and isinstance(result, dict)
+        else outcome,
         result=result,
         message=message,
     )

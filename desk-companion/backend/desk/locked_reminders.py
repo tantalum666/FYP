@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from .calendar import iso
+from .notification_preview import web_envelope
 from .workspace_data import is_quiet
 
 APP_ID = "dev.group2.deskcompanion"
@@ -55,7 +56,7 @@ class SimulatorReceiver:
             },
         )
 
-    def send(self, notice_id):
+    def send(self, preview):
         try:
             container = self.command("get_app_container", self.udid, APP_ID, "data")
             if container.returncode:
@@ -66,13 +67,14 @@ class SimulatorReceiver:
             binding = directory / "Library/Application Support/alice-lock-reminder-receiver.json"
             if not binding.is_file() or binding.is_symlink() or binding.stat().st_size > 1024:
                 return "off"
-            if json.loads(binding.read_bytes()).get("origin") != self.origin:
+            receiver = json.loads(binding.read_bytes())
+            if receiver.get("origin") != self.origin:
                 return "off"
             alert = {
                 "aps": {
                     "alert": {
-                        "title": "Alice",
-                        "body": "Open Alice to see your update. 打开 Alice 查看动态。",
+                        "title": preview["title"],
+                        "body": preview["body_zh"] if receiver.get("language") == "zh" else preview["body"],
                     },
                     "thread-id": "alice-updates",
                 },
@@ -197,19 +199,17 @@ class LockedReminders:
                 "UPDATE locked_reminder_outbox SET lease=?,lease_until=? WHERE notice_id=? AND destination=?",
                 (lease, iso(now + timedelta(minutes=2)), ident, target),
             )
-        if target.startswith("web/") and self.runtime.notify.push:
-            payload = {
-                "title": "Alice",
-                "body": "Open Alice to see your update. 打开 Alice 查看动态。",
-                "tag": ident,
-            }
+        payload = self.runtime.notify.preview(ident)
+        if not payload:
+            status = "off"
+        elif target.startswith("web/") and self.runtime.notify.push:
             status = (
                 "accepted"
-                if self.runtime.notify.push.dispatch(payload, subscription_id=target[4:])
+                if self.runtime.notify.push.dispatch(web_envelope(ident, payload), subscription_id=target[4:])
                 else "retry"
             )
         elif self.simulator and target == "sim/" + self.simulator.udid:
-            status = self.simulator.send(ident)
+            status = self.simulator.send(payload)
         else:
             status = "off"
         with self.store.connection(write=True) as db:

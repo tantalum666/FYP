@@ -73,3 +73,5 @@ Open-Meteo supplies worldwide forecast data and its public geocoding API uses Ge
 The Apache-2.0 OpenCC project supplies the Simplified and Traditional Chinese conversion software and dictionaries through the locked pure-Python `opencc-py` and `opencc-data` packages. [OpenCC project](https://github.com/BYVoid/OpenCC) · [Python implementation](https://pypi.org/project/opencc-py/1.4.2/).
 
 - 桌面物品识别使用 OpenCV Zoo YOLOX-S。权重按校验值单独下载，CPU 预处理和输出解码沿用上游示例。[模型记录](backend/desk/tabletop/model-source.json) · [Apache-2.0 许可](licenses/YOLOX.txt)
+
+Worldwide weather can include Locationforecast data from the Norwegian Meteorological Institute (MET Norway), licensed under CC BY 4.0. Alice groups forecast samples by local date and summarizes temperature and precipitation for the covered periods. [Forecast data model](https://docs.api.met.no/doc/locationforecast/datamodel.html) · [Attribution and licensing](https://docs.api.met.no/doc/License) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

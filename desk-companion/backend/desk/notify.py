@@ -12,6 +12,7 @@ from datetime import timedelta
 from fastapi import APIRouter, Depends
 
 from .calendar import iso
+from .notification_preview import new_message, notification_preview, web_envelope
 from .store import DomainError, encode
 
 
@@ -134,8 +135,9 @@ class DeviceChannel:
 
 
 class Notifier:
-    def __init__(self, store, channels=None, push=None):
+    def __init__(self, store, channels=None, push=None, *, runtime=None):
         self.store = store
+        self.runtime = runtime
         self.owner_projection = lambda notice: notice
         self.locked = None
         self.push = push
@@ -187,6 +189,9 @@ class Notifier:
                 "WHERE source IS NOT NULL"
             )
 
+    def preview(self, ident):
+        return notification_preview(self.runtime, ident) if self.runtime else new_message(ident)
+
     @staticmethod
     def dismiss_pending(conn, notice_id):
         if notice_id:
@@ -237,7 +242,8 @@ class Notifier:
                 self.locked.enqueue(conn, notice, at)
             if wrote:
                 self.store.bump(conn)
-        if browser_delivered and not self.locked and self.push is not None and self.push.dispatch(notice.payload()["push"]):
+        if (browser_delivered and not self.locked and self.push is not None
+                and (preview := self.preview(notice.id)) and self.push.dispatch(web_envelope(notice.id, preview))):
             # A browser outbox entry is local. Record the separate push-service
             # acknowledgement only after at least one subscription accepted the payload.
             with self.store.connection(write=True) as conn:
@@ -375,6 +381,11 @@ def notice_routes(runtime, owner, operation_id):
     @router.get("")
     def listing(open_only: bool = False, before: str | None = None):
         return runtime.notify.listing(open_only=open_only, before=before)
+
+    @router.get("/{notice_id}/preview")
+    def preview(notice_id: str):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"preview": runtime.notify.preview(notice_id)}, headers={"Cache-Control": "no-store"})
 
     @router.post("/{notice_id}/dismissals")
     def dismiss(notice_id: str, key=Depends(operation_id)):

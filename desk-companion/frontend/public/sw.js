@@ -6,12 +6,28 @@ self.addEventListener("push", (event) => {
   } catch (_error) {
     data = {};
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title || "Desk Companion", {
-      body: data.body || "",
+  event.waitUntil((async () => {
+    const saved = await caches.open(SHELL_CACHE).then(cache => cache.match("/.alice-notification-language")).catch(() => null);
+    const language = saved ? await saved.text() : self.navigator?.language;
+    let body = language?.toLowerCase().startsWith("zh") ? "你收到一条新消息。" : "You have a new message.";
+    if (typeof data.preview_id === "string" && data.preview_id.length <= 80) {
+      try {
+        const response = await fetch("/api/notices/" + encodeURIComponent(data.preview_id) + "/preview", {
+          credentials: "same-origin", cache: "no-store", headers: {"X-Desk-Request":"1"}, signal: AbortSignal.timeout(4000),
+        });
+        if (response.status === 401 || response.status === 403) return;
+        if (response.ok) {
+          const {preview} = await response.json();
+          if (!preview || preview.tag !== data.tag) return;
+          body = (language?.toLowerCase().startsWith("zh") ? preview.body_zh : preview.body) || body;
+        }
+      } catch { /* An offline browser keeps the private preview on the desk. */ }
+    }
+    return self.registration.showNotification("Alice", {
+      body,
       tag: data.tag || "desk",
-    }),
-  );
+    });
+  })());
 });
 self.addEventListener("notificationclick", event => {
   event.notification.close();
@@ -28,6 +44,11 @@ self.addEventListener("notificationclick", event => {
   })());
 });
 const SHELL_CACHE = "desk-shell-v1";
+self.addEventListener("message", event => {
+  if (event.data?.type === "notification-language" && ["zh","en"].includes(event.data.language)) {
+    event.waitUntil(caches.open(SHELL_CACHE).then(cache => cache.put("/.alice-notification-language", new Response(event.data.language))));
+  }
+});
 const SHELL_FILES = [
   "/index.html",
   "/manifest.webmanifest",

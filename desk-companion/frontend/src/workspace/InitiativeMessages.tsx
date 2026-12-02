@@ -60,7 +60,7 @@ export function InitiativeMessage({
   expandedSources: boolean;
   onSourcesChange: (id:string,open:boolean) => void;
 }) {
-  const { data, offline, stale, refresh } = useWorkspace();
+  const { data, offline, stale, reconnecting, refresh } = useWorkspace();
   const mutation = usePrivateMutation();
   const cardRef = useRef<HTMLElement | null>(null);
   const detailsRef = useRef<HTMLDetailsElement | null>(null);
@@ -86,7 +86,7 @@ export function InitiativeMessage({
     card?.focus();
     onFocused?.();
   }, [focused, visible, offline, stale, finding.id]);
-  if (!visible || offline || stale) return null;
+  if (!visible || reconnecting) return null;
   const followup = finding.followup_status;
   const actionable = canActOnFinding(finding);
   return (
@@ -153,7 +153,7 @@ export function InitiativeMessage({
             {actionable && !followup && (
               <button
                 className="primary"
-                disabled={mutation.busy || mutation.pending}
+                disabled={stale || mutation.busy || mutation.pending}
                 onClick={() =>
                   void mutation.run("/initiative/" + finding.id + "/follow-ups", {}, refresh)
                 }
@@ -164,7 +164,7 @@ export function InitiativeMessage({
             {actionable && (
               <button
                 className="text-button"
-                disabled={mutation.busy || mutation.pending}
+                disabled={stale || mutation.busy || mutation.pending}
                 onClick={() =>
                   void mutation.run(
                     "/initiative/" + finding.id + "/snoozes",
@@ -178,7 +178,7 @@ export function InitiativeMessage({
             )}
             <button
               className="text-button"
-              disabled={mutation.busy || mutation.pending}
+              disabled={stale || mutation.busy || mutation.pending}
               onClick={() =>
                 void mutation.run("/initiative/" + finding.id + "/dismissals", {}, refresh)
               }
