@@ -147,7 +147,7 @@ export interface PendingPlaybackMark {
   turn: number;
   audio: number;
   at: number;
-  afterTool: boolean;
+  toolRound: number;
 }
 export interface TurnMeasurement {
   turn_id: number;
@@ -158,4 +158,5 @@ export interface TurnMeasurement {
   endpoint_source?: string | null;
   semantic_verified?: boolean;
   response_started?: boolean;
+  tool_rounds?: number;
 }

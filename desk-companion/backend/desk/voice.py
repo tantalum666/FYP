@@ -1001,6 +1001,8 @@ class VoiceService:
                                     "_turn_id": turns.tool(event["id"], event["name"]),
                                 }
                                 dispatcher.submit(event)
+                                if waiting := turns.work_wait(event["_turn_id"]):
+                                    await send_client(waiting)
                                 continue
                             elif kind == "usage":
                                 if isinstance(protocol, RealtimeProtocol) and not isinstance(
@@ -1131,6 +1133,8 @@ class VoiceService:
                             await send_client({"type": "jobs_changed", "job": result["job"]})
                         if await send_tool_result(event, result):
                             dispatcher.delivered(event["id"], result)
+                            if waiting := turns.work_wait(event.get("_turn_id")):
+                                await send_client(waiting)
                             if conversation and result.get("desk_vision") == "choose_source":
                                 await send_client({
                                     "type": "desk_vision_offer", "conversation_id": conversation.id,
