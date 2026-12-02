@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 2 December · Word order and a change of destination
+
+For a standalone weather question, location, weather subject and date or range can appear in any order. A short follow-up may replace the location or the date of the immediately preceding weather exchange. The verified arguments are held in the scoped in-memory chat and checked against its last assistant operation. Another topic, chat, hidden context or expired session drops that shortcut. The normal OpenAI Sessions and Functions path handles broader natural language. Exact geographic identities take precedence over fuzzy district matches. Location ambiguity returns a choice. When the online geocoder cannot resolve a place, the desk can match public city aliases, coordinates and IANA zones in the GeoNames data shipped with the application. [Worldwide tests and source provenance](../../output/qa/2026-12-02-language-and-agenda/verification.md).
+
 ## 2 December · Weather and connection recovery
 
 One explicit destination and a supported forecast range use the existing weather function directly, including a range spoken after the question. Longer contextual questions continue through OpenAI Sessions. If the model connection ends after a successful weather read, the desk can return the sourced partial result after checking authority. A healthy in-flight workspace poll keeps the current transcript and scroll position. Failed reads, loss of authorization, resuming after a long absence and an identity change trigger revalidation. [Acceptance](../../output/qa/2026-12-02-forecast-and-previews/verification.md).

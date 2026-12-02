@@ -2,9 +2,13 @@
 
 2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
+## 2 December · Weather language and task deadlines
+
+The normal Mac Web and iPhone Simulator run `510f5e5a`. The normal desk answered an indirect Lisbon umbrella question through the real GPT-6.2 Sol and weather Function, using the city rather than the similarly named neighborhood. All 53 existing sample task IDs and due times appeared once across a year of calendar reads. The current-day brief includes overdue and upcoming work. The calendar and inbox link to the original task and do not schedule additional pushes. [Acceptance and screenshots](output/qa/2026-12-02-language-and-agenda/verification.md).
+
 ## 2 December · Everyday Alice
 
-The normal Mac and iPhone Simulator run `a9ba6440`. The Beijing seven-day request completed in 4.83 seconds in the normal composer and survived reopening. Slow workspace polls retain the transcript. The owner can select detailed or generic notifications in reminder settings. Both variants were observed in Chrome and iOS Simulator system notifications. The existing desk reads back generic. [Release, source and behavior checks](output/qa/2026-12-02-forecast-and-previews/verification.md).
+The preceding normal Mac and iPhone Simulator release was `a9ba6440`. The Beijing seven-day request completed in 4.83 seconds in the normal composer and survived reopening. Slow workspace polls retain the transcript. The owner can select detailed or generic notifications in reminder settings. Both variants were observed in Chrome and iOS Simulator system notifications. The existing desk reads back generic. [Release, source and behavior checks](output/qa/2026-12-02-forecast-and-previews/verification.md).
 
 ## 1 December · Ordinary Alice conversation
 
