@@ -334,7 +334,7 @@ class VoiceService:
         grounding_retries = set()
         turns = self.turn_factory()
         turns.continuous_speech = isinstance(protocol, OpenAILiveProtocol) and mode == "voice"
-        live_input = LiveAudioInput() if turns.continuous_speech else None
+        live_input = LiveAudioInput(max_seconds=turns.live_wait) if turns.continuous_speech else None
         caption_turns = {}
         allow_memory = principal["kind"] in {"owner", "agent"}
         revision, facts = memory_context(self.runtime, allow_memory)

@@ -58,8 +58,37 @@ def test_local_stop_discards_the_audio_tail_while_the_sender_is_paced():
 
 
 def test_backlog_is_bounded_by_audio_duration():
-    stream = LiveAudioInput()
-    stream.append(bytes(6 * 32000))
+    stream = LiveAudioInput(max_seconds=6)
+    stream.append(b"ab" * (6 * 16000))
     with pytest.raises(DomainError) as error:
         stream.append(b"zz")
     assert error.value.code == "VOICE_INPUT_BACKLOG"
+
+
+def test_delayed_silence_keeps_its_edges_and_all_quiet_speech_in_order():
+    async def run():
+        now = [0.0]
+        async def sleep(delay):
+            now[0] += delay
+        stream = LiveAudioInput(lambda: now[0], sleep)
+        first = b"ab" * 800
+        quiet = b"\x02\x00" * (12 * 16000)
+        soft_words = b"\x55\x00" * 1400
+        stream.append(first + quiet + soft_words)
+        assert stream.quiet_elided > 10 * 32000
+        assert stream.peak < 2 * 32000
+        expected = len(first + quiet + soft_words) - stream.quiet_elided
+        received = bytearray()
+        done = asyncio.Event()
+        async def send(part):
+            received.extend(part)
+            if len(received) == expected:
+                done.set()
+        task = asyncio.create_task(stream.forward(send))
+        await asyncio.wait_for(done.wait(), 2)
+        stream.close()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert received[:len(first)] == first and received[-len(soft_words):] == soft_words
+        assert b"\x02\x00" * (16000 // 2) in received
+    asyncio.run(run())
