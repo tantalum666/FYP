@@ -485,8 +485,8 @@ def test_city_and_coordinate_forecasts_expire_at_the_destination_midnight():
         assert len(forecasts) == 2
 
 
-@pytest.mark.parametrize(("failing_name", "available"), [("东京", True), ("東京", False)])
-def test_unavailable_script_variant_never_substitutes_a_village(failing_name, available):
+@pytest.mark.parametrize("failing_name", ["东京", "東京"])
+def test_unavailable_script_variant_never_substitutes_a_village(failing_name):
     def fetch(url, params):
         if params.get("name") == failing_name:
             raise ValueError("Geocoding connection failed")
@@ -495,8 +495,5 @@ def test_unavailable_script_variant_never_substitutes_a_village(failing_name, av
     out = WeatherService(fetch, now=lambda: NOW).query(
         WeatherQuery(location="东京", period="today")
     )
-    assert out["available"] is available
-    if available:
-        assert out["country_code"] == "JP"
-    else:
-        assert out["status"] == "unavailable"
+    assert out["available"] and out["country_code"] == "JP"
+    assert out["timezone"] == "Asia/Tokyo"

@@ -12,6 +12,7 @@ import { eventTime, inZone, locale, title } from "../dates";
 import { privateDisplayHidden } from "../device/privacy";
 import type { Language, Occurrence, Snapshot, Translate } from "../types";
 import { lunarDate } from "../workspace/calendarExtras";
+import { TaskDeadline } from "./TaskDeadline";
 import { MomentCard } from "../workspace/MomentCard";
 import { feedbackText, postureLabel } from "../workspace/PosturePanel";
 import { useWorkspace } from "../workspace/WorkspaceContext";
@@ -54,6 +55,7 @@ export function TodayView({
         )
         .slice(0, 4)
     : [];
+  const due = fresh ? (snapshot.task_deadlines ?? []).filter(item => visible || item.visibility === "displayable") : [];
   const upcoming = snapshot.occurrences.find(
     (event) =>
       !event.completed && !event.all_day && inZone(event.end, zone) > now,
@@ -108,7 +110,8 @@ export function TodayView({
                 {t("Example calendar", "含示例日程")}
               </small>
             )}
-            {snapshot.occurrences.length ? (
+            {due.map(item => <TaskDeadline key={item.task_id} item={item} zone={zone} t={t} onOpen={id=>onTasks(id)} />)}
+            {snapshot.occurrences.length || due.length ? (
               snapshot.occurrences.map((e) => (
                 <button
                   key={e.id + e.occurrence_key}

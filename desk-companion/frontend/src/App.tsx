@@ -636,6 +636,8 @@ export function App() {
                       <MonthGrid
                         anchor={anchor}
                         events={visible.occurrences}
+                        deadlines={visible.task_deadlines}
+                        onTask={id => goPage("tasks", id)}
                         zone={zone}
                         language={language}
                         onOpen={setDetail}
@@ -647,6 +649,8 @@ export function App() {
                         anchor={anchor}
                         view={view}
                         events={visible.occurrences}
+                        deadlines={visible.task_deadlines}
+                        onTask={id => goPage("tasks", id)}
                         zone={zone}
                         language={language}
                         initialHour={scrollHour}

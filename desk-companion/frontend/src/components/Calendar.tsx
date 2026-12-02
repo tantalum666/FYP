@@ -18,7 +18,8 @@ import {
   occursOn,
   title,
 } from "../dates";
-import type { Language, Occurrence, Translate, View } from "../types";
+import { TaskDeadline, deadlinesOn } from "./TaskDeadline";
+import type { CalendarDeadline, Language, Occurrence, Translate, View } from "../types";
 import { useWorkspace } from "../workspace/WorkspaceContext";
 import { busyMinutes, lunarDate } from "../workspace/calendarExtras";
 
@@ -162,6 +163,8 @@ export function CalendarToolbar({
 export function MonthGrid({
   anchor,
   events,
+  deadlines = [],
+  onTask,
   zone,
   language,
   onOpen,
@@ -170,6 +173,8 @@ export function MonthGrid({
 }: {
   anchor: DateTime;
   events: Occurrence[];
+  deadlines?: CalendarDeadline[];
+  onTask?: (id: string) => void;
   zone: string;
   language: Language;
   onOpen: (event: Occurrence) => void;
@@ -191,6 +196,8 @@ export function MonthGrid({
       <div className="month-grid">
         {days.map((day) => {
           const found = events.filter((e) => occursOn(e, day, zone));
+          const due = deadlinesOn(deadlines, dayISO(day), zone);
+          const total = found.length + due.length;
           return (
             <div
               key={dayISO(day)}
@@ -232,12 +239,15 @@ export function MonthGrid({
                     compact
                   />
                 ))}
-                {found.length > 3 && (
+                {due.slice(0, Math.max(0, 3 - found.length)).map(item => (
+                  <TaskDeadline key={item.task_id} item={item} zone={zone} t={t} onOpen={onTask} />
+                ))}
+                {total > 3 && (
                   <button
                     className="text-button more-events"
                     onClick={() => onDay(day)}
                   >
-                    +{found.length - 3} {t("more", "项")}
+                    +{total - 3} {t("more", "项")}
                   </button>
                 )}
               </div>
@@ -298,6 +308,8 @@ export function TimeGrid({
   anchor,
   view,
   events,
+  deadlines = [],
+  onTask,
   zone,
   language,
   onOpen,
@@ -308,6 +320,8 @@ export function TimeGrid({
   anchor: DateTime;
   view: "week" | "day";
   events: Occurrence[];
+  deadlines?: CalendarDeadline[];
+  onTask?: (id: string) => void;
   zone: string;
   language: Language;
   onOpen: (event: Occurrence) => void;
@@ -378,6 +392,18 @@ export function TimeGrid({
           </div>
         ))}
       </div>
+      {deadlines.length > 0 && (
+        <div className="all-day-grid deadline-grid" style={{gridTemplateColumns: `60px repeat(${days.length}, minmax(0,1fr))`}}>
+          <div className="all-day-label">{t("Due", "待办截止")}</div>
+          {days.map(day => (
+            <div key={dayISO(day)} className={day.weekday > 5 ? "weekend" : ""}>
+              {deadlinesOn(deadlines, dayISO(day), zone).map(item => (
+                <TaskDeadline key={item.task_id} item={item} zone={zone} t={t} onOpen={onTask} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
       <div className="time-scroll" ref={scroller}>
         <div
           className="time-grid-body"

@@ -90,12 +90,21 @@ export function NoticeInbox({
               <ul>
                 {items.map((item) => {
                   const target = onReview && noticeTarget(item);
+                  const nextTask = item.current_agenda?.next_task;
                   return (
                   <li key={item.id}>
                     {items.length > 1 && <time>{dateOf(item)}</time>}
-                    {(!target || item.kind !== "initiative") && <p>{t(item.body_en, item.body_zh)}</p>}
-                    {target && onReview && <button type="button" className="text-button"
-                        onClick={() => onReview(target.page, target.itemId)}>{t(target.en, target.zh)}</button>}
+                    {item.current_agenda ? (
+                      <p>{t("Current plan · ", "当前安排 · ")}{t(item.current_agenda.body_en, item.current_agenda.body_zh)}</p>
+                    ) : (!target || item.kind !== "initiative") && <p>{t(item.body_en, item.body_zh)}</p>}
+                    {target && onReview && <div className="inbox-plan-actions">
+                      {nextTask && <button type="button" className="text-button" onClick={() => onReview("tasks", nextTask.id)}>
+                        {nextTask.title}
+                      </button>}
+                      <button type="button" className="text-button" onClick={() => onReview(target.page, target.itemId)}>
+                        {t(target.en, target.zh)}
+                      </button>
+                    </div>}
                     {t(item.reason_en, item.reason_zh) && (
                       <small>{t(item.reason_en, item.reason_zh)}</small>
                     )}

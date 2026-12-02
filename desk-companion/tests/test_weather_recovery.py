@@ -65,14 +65,15 @@ def test_failed_source_is_identifiable_and_backoff_respects_the_server(
         return read_weather_json(url, params, transport=httpx.MockTransport(upstream))
 
     svc = WeatherService(fetch, now=lambda: NOW, clock=lambda: clock[0])
-    query = WeatherQuery(location="Córdoba", period="today")
+    # A place absent from the independent city index exercises geocoder backoff itself.
+    query = WeatherQuery(location="Backoffville-QA", period="today")
     first = svc.query(query)
     assert (
         first["source_failure"]["stage"] == "geocoding"
         and first["source_failure"]["reason"] == reason
     )
     assert not first["available"] and len(calls) == max_requests
-    assert "Córdoba" not in json.dumps(first["source_failure"], ensure_ascii=False)
+    assert query.location not in json.dumps(first["source_failure"], ensure_ascii=False)
     clock[0] = backoff - 0.1
     assert (
         svc.query(query)["source_failure"] == first["source_failure"] and len(calls) == max_requests

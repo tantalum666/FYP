@@ -360,6 +360,7 @@ export function PhoneApp() {
           {panel === "plan" ? (
             <PhonePlan
               initialTaskId={selectedTask}
+              onTask={id => reviewPage("tasks",id)}
               calendar={calendar}
               t={t}
               language={language}

@@ -493,6 +493,7 @@ export function DeviceApp() {
               <MonthGrid
                 anchor={anchor}
                 events={data.occurrences}
+                deadlines={data.task_deadlines}
                 zone={zone}
                 language={language}
                 onOpen={openEvent}
@@ -504,6 +505,7 @@ export function DeviceApp() {
                 anchor={anchor}
                 view={view}
                 events={data.occurrences}
+                deadlines={data.task_deadlines}
                 zone={zone}
                 language={language}
                 onOpen={openEvent}

@@ -56,11 +56,16 @@ export interface Reminder {
   snooze_until: string | null;
   version: number;
 }
+export interface CalendarDeadline {
+  task_id: string; title: string; due_at: string; is_sample: boolean; visibility: "private" | "displayable";
+}
+
 export interface Snapshot {
   revision: number;
   server_time: string;
   settings: Settings;
   occurrences: Occurrence[];
+  task_deadlines?: CalendarDeadline[];
   event_count: number;
   has_samples: boolean;
   reminders: Reminder[];

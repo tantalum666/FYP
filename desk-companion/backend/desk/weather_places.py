@@ -2,13 +2,22 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import lru_cache
 import math
 import re
 import unicodedata
 
 import httpx
-from opencc import OpenCC
+
+from .weather_city_index import (
+    city_matches,
+    qualified_city,
+    territory_codes,
+    territory_names,
+    name_key,
+    HAN,
+    simplified,
+    script_variants,
+)
 
 PLACE_READS = ThreadPoolExecutor(max_workers=6, thread_name_prefix="weather-place")
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -31,16 +40,6 @@ FIXED_SITE_CODES = {
     "PK",
     "VLC",  # mountains, peaks and volcanoes
 }
-HAN = re.compile(r"[\u3400-\u9fff]")
-
-
-@lru_cache(maxsize=2)
-def _converter(direction):
-    return OpenCC(direction)
-
-
-def simplified(text):
-    return _converter("t2s").convert(text) if HAN.search(text) else text
 
 
 @dataclass(frozen=True)
@@ -93,6 +92,45 @@ def _weight(row):
 
 def resolve_place(read, location, country_code, language):
     text = unicodedata.normalize("NFKC", location).strip()
+    if not COORDINATES.fullmatch(text) and text.casefold() not in HK_NAMES:
+        text, country_code = qualified_city(simplified(text), country_code)
+    try:
+        return _online_place(read, text, country_code, language)
+    except (ValueError, httpx.HTTPError) as failure:
+        if isinstance(failure, PlaceProblem) and failure.reason != "not_found":
+            raise
+        if name_key(text) in territory_codes() or "," in text:
+            raise
+        rows = [
+            row
+            for row in city_matches(text)
+            if row["timezone"] and (not country_code or row["country_code"] == country_code)
+        ]
+        if text.isascii() and text.isupper() and len(text) <= 4:
+            rows = [row for row in rows if row["name"].casefold() == text.casefold()]
+        if not rows:
+            raise
+        top = rows[0]
+        if len(rows) > 1 and not (
+            _weight(top) >= 100_000 and _weight(top) >= 8 * max(1, _weight(rows[1]))
+        ):
+            choices = [{**r, "country": r["country_code"]} for r in rows[:3]]
+            raise PlaceProblem("ambiguous", _choices(choices, language)) from None
+        country = (
+            territory_names().get(top["country_code"], {}).get(language, [top["country_code"]])[0]
+        )
+        return Place(
+            text if HAN.search(text) else top["name"],
+            top["latitude"],
+            top["longitude"],
+            country,
+            "",
+            top["country_code"],
+            top["timezone"],
+        )
+
+
+def _online_place(read, text, country_code, language):
     if text.casefold() in {
         "here",
         "near me",
@@ -116,9 +154,7 @@ def resolve_place(read, location, country_code, language):
 
     # GeoNames has distinct alternate-name entries for the two Chinese scripts.
     # Some simplified forms also name unrelated villages. Rank across both scripts.
-    variants = [text]
-    if HAN.search(text):
-        variants = list(dict.fromkeys([_converter("s2t").convert(text), simplified(text)]))
+    variants = script_variants(text)
 
     # The returned place name is localized. Use the input's script for an exact site
     # comparison, even when the requested weather reply is in the other language.

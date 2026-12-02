@@ -606,6 +606,8 @@ class TextFunctions:
             self.reusable = False
         if name != "weather_query":
             self.weather_result = None
+            if self.chat:
+                self.chat.weather_turn = None
         if self.on_event:
             self.on_event({"type": "tool", "phase": "started", "tool": name})
         arguments = a["arguments"]
@@ -628,6 +630,9 @@ class TextFunctions:
         )
         if name == "weather_query" and result.get("available") and result.get("summary"):
             self.weather_result = result["summary"]
+            if self.chat and self.allow_memory and self.reusable and arguments.get("location"):
+                # Only the matching completed exchange may later supply a missing place or range.
+                self.chat.weather_turn = (self.key, dict(arguments))
         if self.on_event:
             self.on_event(
                 {

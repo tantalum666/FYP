@@ -7,6 +7,7 @@ import {
 import { dayISO, eventTime, locale, title } from "../dates";
 import type { EventInput, Language, Occurrence, Translate } from "../types";
 import { useDraftState } from "../components/DraftGuard";
+import { TaskDeadline, deadlinesOn } from "../components/TaskDeadline";
 import { MonthGrid } from "../components/Calendar";
 import { TaskPanel } from "../workspace/TaskPanel";
 import type { usePhoneCalendar } from "./usePhoneCalendar";
@@ -18,7 +19,7 @@ export function PhonePlan({
   offline,
   planTab,
   onNew,
-  onOpen,
+  onOpen, onTask,
   onPlan,
   onDiscuss,
   initialTaskId,
@@ -31,6 +32,7 @@ export function PhonePlan({
   initialTaskId?: string;
   onNew: () => void;
   onOpen: (event: Occurrence) => void;
+  onTask: (id:string) => void;
   onPlan: (event: EventInput) => void;
   onDiscuss: (id: string, title: string) => void;
 }) {
@@ -47,6 +49,7 @@ export function PhonePlan({
     snapshot,
     daysEvents,
   } = calendar;
+  const due = deadlinesOn(snapshot?.task_deadlines, dayISO(anchor), zone);
   return (
     <>
       {changingBlocked && (
@@ -122,6 +125,7 @@ export function PhonePlan({
             <MonthGrid
               anchor={anchor}
               events={snapshot.occurrences}
+              deadlines={snapshot.task_deadlines} onTask={onTask}
               zone={zone}
               language={language}
               onOpen={onOpen}
@@ -133,9 +137,10 @@ export function PhonePlan({
             />
           )}
           <div className="phone-agenda">
+            {due.map(item => <TaskDeadline key={item.task_id} item={item} zone={zone} t={t} onOpen={onTask} />)}
             {daysEvents === null ? (
               <p role="status">{t("Loading your day…", "正在读取当天安排…")}</p>
-            ) : daysEvents.length ? (
+            ) : daysEvents.length || due.length ? (
               daysEvents.map((event) => (
                 <button
                   key={event.id + event.occurrence_key}

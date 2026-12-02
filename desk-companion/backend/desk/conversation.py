@@ -29,10 +29,20 @@ class Conversation:
     attachments: dict = field(default_factory=dict)
     attachment_ids: list[str] = field(default_factory=list)
     home_generation: int | None = None
+    weather_turn: tuple[str, dict] | None = None
+
+    def preceding_weather(self):
+        if self.weather_turn and self.items:
+            key, args = self.weather_turn
+            last = self.items[-1]
+            if last.get("role") == "assistant" and last.get("operation_id") == key:
+                return args
+        return None
 
     def clear_context(self):
         self.items.clear()
         self.recall_id = None
+        self.weather_turn = None
         self.attachments.clear()
         self.attachment_ids.clear()
 
