@@ -403,6 +403,7 @@ export function errorText(
       "OpenAI 当前不向这条连接所在的地区提供此服务。",
     ],
     VOICE_TURN_TIMEOUT: ["This reply timed out. You can retry or type here.", "本轮语音回复超时，可重试或继续输入。"],
+    VOICE_PLAYBACK_UNCONFIRMED: ["The page received audio but could not confirm playback. Check the sound output.", "网页已收到语音，但未能确认播放。请检查声音输出。"],
     VOICE_UNGROUNDED_RESPONSE: ["I couldn’t verify the result this time.", "这次未能核实查询结果。"],
     ASSISTANT_TOOL_RETRY_LIMIT: ["I couldn’t verify the result this time.", "这次未能核实查询结果。"],
     VOICE_MODEL_ACCESS_DENIED: ["OpenAI denied access to this voice model.", "OpenAI 拒绝了这台桌面对语音模型的访问。"],

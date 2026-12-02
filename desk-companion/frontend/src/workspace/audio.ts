@@ -23,6 +23,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   continuous?: boolean;
   input_markers?: boolean;
   playback_timeout_receipt?: boolean;
+  server_turn_wait?: boolean;
   mode?: "text" | "voice";
   conversation_id?: string;
   input_kind?: "text";
@@ -32,6 +33,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   tool_round?: number;
   remaining_ms?: number;
   input_end_ms?: number | null;
+  captured_input_end_ms?: number | null;
   timeout_ms?: number;
   type: string;
   state?: string;
@@ -70,6 +72,7 @@ export class VoiceAudio {
   private continuous = false;
   private inputMarkers = false;
   private timeoutReceipt = false;
+  private serverTurnWait = false;
   private started = false;
   private capture: AudioWorkletNode | null = null;
   private inputNode: MediaStreamAudioSourceNode | null = null;
@@ -316,6 +319,7 @@ export class VoiceAudio {
       this.continuous = event.continuous === true;
       this.inputMarkers = event.input_markers === true;
       this.timeoutReceipt = event.playback_timeout_receipt === true;
+      this.serverTurnWait = this.continuous && event.server_turn_wait === true;
       if (event.mode) this.mode = event.mode;
       this.ready = true;
       this.clearConnectTimer();
@@ -332,6 +336,10 @@ export class VoiceAudio {
       this.clearPlayback();
       this.clearTurn();
     }
+    if (event.type === "turn_listening" && event.reason === "speech_resumed" &&
+        this.serverTurnWait && this.turn?.id === event.turn_id) {
+      this.clearTurn();
+    }
     if (event.type === "turn_waiting" && Number.isSafeInteger(event.turn_id)) {
       if (this.turn?.id !== event.turn_id) {
         if (!this.continuous) this.clearPlayback();
@@ -340,7 +348,7 @@ export class VoiceAudio {
           event.input_kind === "text"
             ? { at: performance.now(), source: "text_submit" }
             : this.captureTimeline.endpoint(
-                event.input_end_ms,
+                this.serverTurnWait ? event.captured_input_end_ms ?? event.input_end_ms : event.input_end_ms,
                 performance.now(),
               );
         this.turn = {
@@ -353,10 +361,12 @@ export class VoiceAudio {
           qualified: false,
         };
         // A suspended output context cannot turn an enqueued packet into a reply.
-        this.turnTimer = setTimeout(
-          () => this.fail("VOICE_TURN_TIMEOUT"),
-          Math.max(0, 10000 - (performance.now() - end.at)),
-        );
+        if (!this.serverTurnWait) {
+          this.turnTimer = setTimeout(
+            () => this.fail("VOICE_TURN_TIMEOUT"),
+            Math.max(0, 10000 - (performance.now() - end.at)),
+          );
+        }
       }
     }
     if (event.type === "turn_work_wait" && this.turn && event.turn_id === this.turn.id &&
@@ -368,8 +378,9 @@ export class VoiceAudio {
         turn.expectedToolRound = event.tool_round!;
         turn.qualified = false;
         if (this.turnTimer !== null) clearTimeout(this.turnTimer);
-        this.turnTimer = setTimeout(() => this.fail("VOICE_TURN_TIMEOUT"),
-          Math.max(0, Math.min(30000, event.remaining_ms!)));
+        if (!this.serverTurnWait)
+          this.turnTimer = setTimeout(() => this.fail("VOICE_TURN_TIMEOUT"),
+            Math.max(0, Math.min(30000, event.remaining_ms!)));
       }
     }
     if (event.type === "audio") {

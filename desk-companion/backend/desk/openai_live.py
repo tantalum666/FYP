@@ -88,6 +88,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             + SPEECH_GUIDANCE
             + self.voice_style
         )
+        prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         initial = list(self.initial_items)
         if self.wake_triggered:
             initial.append(
@@ -143,6 +144,20 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 "content": self.greeting(),
             }
         ]
+
+    @staticmethod
+    def pause_cue():
+        return {
+            "type": "session.commentary.append",
+            "event_id": uuid4().hex,
+            "delegation_id": None,
+            "content": (
+                "A pause followed the caller's words. If they are speaking again, listen. "
+                "If the thought remains unfinished, briefly invite them to continue or ask for one missing detail "
+                "in their language. If a conversational question is complete, answer it. "
+                "This turn-taking cue does not request a tool call, a repeated operation or an external action."
+            ),
+        }
 
     def instructions_update(self, instructions):
         return {

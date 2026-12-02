@@ -9,6 +9,60 @@ from desk.voice_turns import VoiceTurns
 from test_voice_omni import QuietOmni, begin
 
 
+def test_live_pause_can_resume_and_late_speech_is_played_on_the_same_turn():
+    now = [50.0]
+    turns = VoiceTurns(clock=lambda: now[0])
+    turns.continuous_speech = True
+    turns.capture_started()
+    turns.transcript("I was thinking")
+    first = turns.capture_ended(600)
+    assert first["timeout_ms"] == 60000
+    now[0] = 105
+    assert turns.poll() is None  # 55 seconds after the first acoustic end.
+    assert turns.capture_started() == {"type": "turn_listening", "reason": "speech_resumed", "turn_id": 1}
+    now[0] = 114
+    assert turns.poll() is None  # Still speaking past the first pause's deadline.
+    turns.transcript("I would like to go from")
+    second = turns.capture_ended(64600)
+    assert first["turn_id"] == second["turn_id"]
+    now[0] = 173.99
+    assert turns.poll() is None
+    now[0] = 174
+    assert turns.poll()["reason"] == "reply_delayed"
+    assert turns.poll() is None
+    now[0] = 179
+    signal = turns.response_wait()
+    assert signal["input_end_ms"] is None and signal["captured_input_end_ms"] == 64600
+    assert turns.response_wait() is None
+    packet = turns.audio()
+    timing = turns.playback({
+        **packet, "elapsed_ms": 65000, "timing_source": "output_timestamp",
+        "endpoint_source": "capture_energy",
+    })
+    assert timing["response_started"]
+    assert timing["resumed_inputs"] == timing["delayed_replies"] == 1
+    assert not turns.history
+
+
+def test_continuous_speech_still_bounds_real_work_and_unplayed_output():
+    now = [1.0]
+    turns = VoiceTurns(clock=lambda: now[0], live_wait=10)
+    turns.continuous_speech = True
+    turns.end()
+    turns.tool("draft", "calendar_create_draft")
+    now[0] = 9
+    assert turns.capture_started() is None
+    now[0] = 12
+    assert turns.poll()["code"] == "VOICE_TURN_TIMEOUT"
+    turns.finish("timeout")
+    turns.end()
+    now[0] = 24
+    assert turns.poll()["reason"] == "reply_delayed"
+    turns.audio()
+    now[0] = 35
+    assert turns.poll()["code"] == "VOICE_PLAYBACK_UNCONFIRMED"
+
+
 def test_playback_survives_acoustic_overlap_until_confirmed_new_speech():
     turns = VoiceTurns()
     waiting = turns.end()

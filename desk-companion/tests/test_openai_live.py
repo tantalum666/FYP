@@ -325,7 +325,7 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
                 await client_ready.wait()
                 yield json.dumps({"type": "input_started"})
                 if finish == "idle":
-                    clock[0] = 31.0
+                    clock[0] = 61.0
                     await asyncio.Event().wait()
                 else:
                     if finish == "ungrounded":
