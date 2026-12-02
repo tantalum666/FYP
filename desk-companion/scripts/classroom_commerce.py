@@ -33,6 +33,11 @@ def main():
     )
     parser.add_argument("--port", type=int, default=8841)
     parser.add_argument(
+        "--voice",
+        action="store_true",
+        help="Enable the enrolled OpenAI Live voice when the microphone is used",
+    )
+    parser.add_argument(
         "--check", action="store_true", help="Read and verify the enrolled test merchants"
     )
     args = parser.parse_args()
@@ -40,9 +45,21 @@ def main():
     for key in list(os.environ):
         if key.startswith("DESK_"):
             os.environ.pop(key)
+    allowed = set(SHARED_SETTINGS)
+    if args.voice:
+        allowed.update(
+            {
+                "DESK_VOICE_PROVIDER",
+                "DESK_VOICE_MODEL",
+                "DESK_VOICE_ENDPOINT",
+                "DESK_VOICE_API_KEY",
+                "DESK_VOICE_VOICE",
+                "DESK_LIVE_BACKEND_MODEL",
+            }
+        )
     for line in args.source_env.read_text().splitlines():
         key, separator, value = line.partition("=")
-        if separator and key in SHARED_SETTINGS:
+        if separator and key in allowed:
             os.environ[key] = " ".join(shlex.split(value))
     if not os.getenv("DESK_OPENAI_DAILY_LEDGER"):
         parser.error("The shared daily and monthly API budget ledger is required.")
@@ -53,7 +70,7 @@ def main():
         DESK_WOO_SANDBOX_CONFIG=str(args.merchant_config.resolve()),
         DESK_AUTO_OWNER="1",
         DESK_TEXT_BACKGROUND="0",
-        DESK_VOICE_PROVIDER="none",
+        DESK_VOICE_PROVIDER=os.getenv("DESK_VOICE_PROVIDER", "none") if args.voice else "none",
         DESK_LETSFG_SANDBOX_ENABLED="1",
     )
     if args.check:
@@ -84,6 +101,7 @@ def main():
     app = create_app(
         args.state,
         scheduler=False,
+        commerce_worker=True,
         connector_configs=(),
         development_origin=f"http://127.0.0.1:{args.port}",
     )

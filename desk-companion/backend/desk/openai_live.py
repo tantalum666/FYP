@@ -37,6 +37,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.clock = clock
         self.resampler = PCM16To24()
         self.language = "en"
+        self.classroom_quotes = False
         self.fare_speech = LiveFareSpeech(clock)
         self.input_words = ""
         self.input_group = None
@@ -89,6 +90,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
             + self.voice_style
         )
         prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
+        if self.classroom_quotes:
+            prompt += (" The owner is using the classroom sandbox. Delegate new shopping and flight requests "
+                       "to the catalogue or flight search. Speak the backend's verified next step and show "
+                       "the review in chat. The owner confirms the displayed test purchase on screen.")
         initial = list(self.initial_items)
         if self.wake_triggered:
             initial.append(
@@ -126,7 +131,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                                 "strict": False,
                             }
                             for tool in TOOLS
-                            if tool_visible(tool["name"], allow_memory)
+                            if tool_visible(tool["name"], allow_memory, classroom_quotes=self.classroom_quotes)
                         ],
                         "parallel_tool_calls": False,
                         "tool_choice": "auto",

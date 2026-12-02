@@ -213,7 +213,7 @@ export function AssistantPanel({
   const jobScope = useRef(taskId);
   jobScope.current = taskId;
   const jobAttention = jobs.filter(
-    (job) => job.state === "review" || job.state === "unknown",
+    (job) => job.state === "review" || job.state === "unknown" || job.state === "owner_takeover",
   ).length;
   const menuButton = useRef<HTMLButtonElement>(null),
     menuPanel = useRef<HTMLDivElement>(null);
@@ -636,14 +636,15 @@ export function AssistantPanel({
     ],
   );
   useEffect(() => {
-    if (!ownerView || !data?.personal_context_visible || conversationId.current)
+    if (!ownerView || !data?.personal_context_visible)
       return;
     let current = true;
-    const stillCurrent = () => current && !conversationId.current;
+    // A flight card and a shopping basket can restore independently into one chat.
+    const stillCurrent = (chat: string) => current && (!conversationId.current || conversationId.current === chat);
     void commerce
       .restore(taskId, stillCurrent)
       .then((result) => {
-        if (result && stillCurrent()) {
+        if (result && stillCurrent(result.chat)) {
           conversationId.current = result.chat;
           showOrderUpdates(result.updates);
         }
@@ -1252,6 +1253,10 @@ export function AssistantPanel({
         }
         if(event.type === "flight_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.live_flight_checkout){
           receiveFlight(event.conversation_id,event.live_flight_checkout);
+          if(immersive && !suspended) onExpandedChange?.(true);
+        }
+        if(event.type === "shopping_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.shopping_order){
+          commerce.receive(event.conversation_id,{...event.shopping_order,kind:"shop"},taskId);
           if(immersive && !suspended) onExpandedChange?.(true);
         }
         if (event.type === "proposal" || event.type === "proposals_changed")
