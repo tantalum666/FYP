@@ -1,0 +1,35 @@
+# Group 2 · Ordinary chat, seven-day forecasts and notification previews
+
+2 December 2026, Hong Kong. Self-review of application commit `a9ba6440090ad31bc2e2cbe60fdb299255573829`, based on `49ecba2d` from PR 195. The normal Mac Web and installed iPhone Simulator both reported the application commit after activation.
+
+## Original incidents
+
+- The retained weather question put the forecast range after the city and question. The previous standalone parser missed it and passed the turn to Sessions. Two weather-function calls were recorded and the owner received the generic interruption after 52.868 seconds. The historical trace establishes the two calls and interruption. It does not record a definitive upstream exception for that turn.
+- A separate cold read resolved Beijing, then the primary forecast timed out after 9.02 seconds. The secondary provider served the same coordinates. Both providers were available at other times during acceptance.
+- In the original desktop conversation, workspace and revision polls returned HTTP 200. A slow poll tripped the 2.5-second freshness check. Nine rendered turns disappeared, scroll position went from 701 to zero, and history was fetched again. The prior lock-screen sender also hard-coded a bilingual notification, while the foreground path used a different projection.
+
+## Ordinary chat and weather
+
+The direct route accepts the horizon before or after the place, and after a pause following the question. The existing place resolver handles named destinations, ambiguity, and local dates. The existing weather function supplies the factual reply. Cloud conversations continue through official Sessions and application Functions. On an interrupted cloud turn, an already available public weather result can still be presented after the authority check. Tests cover the final cloud answer failing after a weather result and a compound request staying on the normal model route. [OpenAI Sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions) · [OpenAI Functions](https://developers.openai.com/api/docs/guides/agents-api/tools/functions).
+
+The normal Mac composer received the original Chinese wording. The stream contained one weather start and one finish, then a local answer in 4.82 seconds (4.83 seconds to visible result). There was one submission. Open-Meteo supplied seven consecutive Beijing dates, 2–8 December, including temperatures and peak hourly precipitation probabilities. The signed-in continuity endpoint returned the same question followed by the same answer after reopening. A separate ordinary GPT-6.2 Sol request using the existing authorized service returned a relevant Chinese explanation of a forecast period in 9.84 seconds, with zero tools.
+
+A controlled primary outage was applied to Beijing and Wellington, New Zealand, while geocoding and the secondary forecast used real public HTTPS. Each returned seven dates in the destination's own timezone. MET Norway rows describe the temperatures and wet or dry periods actually covered by the model. Consecutive samples never imply an observation or a measured probability. Transport tests and cold real calls cover source identification, unit checks, local dates and failure. [Open-Meteo](https://open-meteo.com/en/docs) · [MET Norway data model](https://docs.api.met.no/doc/locationforecast/datamodel.html) · [API terms](https://docs.api.met.no/doc/TermsOfService).
+
+## Slow polls and recovery
+
+With an unsent Chinese draft and the reader scrolled away from the bottom, two forced 3.7-second workspace polls succeeded. All 70 samples retained six turns, the draft and the same scroll offset. A real HTTP 401 in the fixture hid the transcript. Restoring the authenticated response restored it, without replaying a write. In the combined normal deployment all sampled HTTP responses were 200. The twelve retained turn rows joined three proactive cards on first load. The rendered count then stayed at 15, with one history fetch, no reconnect message and no page exception.
+
+## Notification acceptance
+
+The desk owner can save either a generic message or an excerpt from the notification settings. Existing desks default to generic. Old clients preserve the saved choice on unrelated preference updates, and the server enforces version and owner checks. Sources are validated when producing a detailed suggestion. A queued browser push contains at most a reference for obtaining details. The authenticated service worker requests the permitted text at display time. Quiet hours, inbox state and hidden/private sources still govern the result.
+
+Using a disposable desk, Chrome saved each mode and the running service worker displayed and returned the matching OS notification through its notifications API. The detailed fixture read “演示事项：十点核对草图。” and the generic message read “你收到一条新消息。” The setting persisted across reload. On a separate iPhone 17 Pro Simulator, with the app terminated, the configured reminder queue delivered both messages to iOS. The system's delivered-notification records and the actual system notification interface showed the expected text in each mode. This was a Simulator notification test. Physical iPhone push delivery remains unverified. The normal owner's saved mode was read back as generic. The normal Mac was kept unlocked.
+
+## Release and evidence scope
+
+The staged Web build and Simulator bundle had matching build metadata, index hash and 85 public assets. The release operator checked the existing services, account connections, A3 v9 profile, local messages, SQLite and native state before and after the switch. The normal Simulator launched against its customary Mac origin and its composer was usable. The existing rollback retains the current owner store. The Pi was outside this release. Only synthetic notification bodies were presented in the test banners. Account identifiers, raw traffic and private screenshots stay outside Git.
+
+Focused checks included 45 passing existing weather, notification and lock-worker cases, and 17 passing selected checks on the final edits, including new regressions. These selections overlap. The notification client cases, PWA shell cases, TypeScript, Vite production build, native build, targeted lint, staged secret scan and whitespace checks passed. Browser tests distinguished a granted response from an actual displayed notification and source outages from successful calls. The original implementation, failed fixture selectors and early synthetic event attempts were retained in private diagnostics. The final Web Push observation used the installed service worker, a browser-dispatched push event and independently read OS notification records.
+
+Recovery scope included the active project instructions, the relevant product, handoff and decision sections, current chat, continuity, weather, proactive, notification and release paths, and their focused tests. Updated the project contract, decision log, handoff, work log, proactive and Sessions guides and third-party attribution. GitHub review is separate from the normal local installation.

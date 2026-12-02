@@ -1,5 +1,9 @@
 # Group 2 · Contextual proactive assistance
 
+## 2 December · Notification previews
+
+In Settings, the owner can save a generic new-message alert or a short reminder excerpt. Existing desks default to the generic alert. Browser push carries a wake-up reference for details. The service worker retrieves the permitted preview from the current desk session just before displaying it. Foreground browser notifications and the Simulator delivery worker use the same preview. Source withdrawal, dismissal, private mode and quiet hours are checked again. The iOS calendar receiver applies the saved preference when it synchronizes its scheduled reminders. Private calendar titles and saved-memory facts stay inside Alice. [Verification](../../output/qa/2026-12-02-forecast-and-previews/verification.md).
+
 ## 26 November · Operating policy and finding actions
 
 Allow a user statement to settle for 30 minutes before using it in new background research. A lone conversational request cannot generate a reminder by restating the request or noting that completion is unknown. Independent evidence may still trigger a finding. Keep an already-delivered echo in Follow-up history and out of the ordinary conversation. [Behavior checks](../../output/qa/2026-11-26-airport-choice-and-reminder/verification.md).
@@ -14,7 +18,7 @@ The normal model allowance through 24 November has ended. A successful Gmail pol
 
 ## 24 November · Evidence, background delivery and mail authority
 
-The existing desk worker checks the standing read-only source while the page is closed. It uses a bounded inbox preview window, excludes promotional, outgoing and verification-code mail, and considers approved local conversation context alongside current sources. The destination and personal settings fence each paid analysis. Existing normal OpenAI daily allowances govern dispatch. A closed allowance can still surface explicit mail action cues locally. Findings remain bound to the exact evidence, are deduplicated and respect quiet hours. The signed-in Conversation orders dated findings with the owner’s actual turns and links a current Gmail citation to its original thread. Lock-screen notifications use a generic attention message.
+The existing desk worker checks the standing read-only source while the page is closed. It uses a bounded inbox preview window, excludes promotional, outgoing and verification-code mail, and considers approved local conversation context alongside current sources. The destination and personal settings fence each paid analysis. Existing normal OpenAI daily allowances govern dispatch. A closed allowance can still surface explicit mail action cues locally. Findings remain bound to the exact evidence, are deduplicated and respect quiet hours. The signed-in Conversation orders dated findings with the owner’s actual turns and links a current Gmail citation to its original thread. The initial lock-screen delivery used a generic attention message. The current owner preference is described above.
 
 Google may invalidate a previously stored refresh credential. A real rejection is shown as requiring a fresh sign-in. Normal Gmail setup requests inbox reading and sending after owner review. Users can choose reminder-only access. Reconnect preserves the current grant profile and the narrower profile can be upgraded explicitly. The standing inbox monitor only reads previews. The Apps catalog retains the prior account until a new owner-bound PKCE flow succeeds. Browser notification enrollment is an owner gesture in calendar and companion preferences. [Verification](../../output/qa/2026-11-24-continuity/verification.md).
 

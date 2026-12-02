@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 2 December · Weather and connection recovery
+
+One explicit destination and a supported forecast range use the existing weather function directly, including a range spoken after the question. Longer contextual questions continue through OpenAI Sessions. If the model connection ends after a successful weather read, the desk can return the sourced partial result after checking authority. A healthy in-flight workspace poll keeps the current transcript and scroll position. Failed reads, loss of authorization, resuming after a long absence and an identity change trigger revalidation. [Acceptance](../../output/qa/2026-12-02-forecast-and-previews/verification.md).
+
 ## 1 December 2026 · Retained home and turn evidence
 
 The visible home is a single ongoing conversation when local history is enabled. Earlier turns can be paged by a cursor bound to that retained thread. The short-lived provider and login contexts still rotate on privacy, expiry or authority changes. Trace data is limited to observed steps, outcomes, safe source references and elapsed time. It follows the retained assistant message and is removed with it. Screen sharing and purchase authority are never recovered from a displayed message. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
