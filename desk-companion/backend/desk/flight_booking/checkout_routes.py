@@ -2,7 +2,7 @@
 
 import ipaddress
 from typing import Annotated, Literal
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from . import nuitee_checkout
 from pydantic import Field
@@ -23,7 +23,7 @@ class Action(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
     action: Literal[
-        "search", "select", "status", "verify_seller", "verify_original", "other_offers"
+        "search", "select", "status", "verify_seller", "verify_original", "other_offers", "refund_quote"
     ]
     share_seller_page: bool = Field(default=False, strict=True)
     number: int | None = Field(default=None, strict=True, ge=1, le=8)
@@ -129,10 +129,16 @@ def routes(runtime, authenticated):
         return JSONResponse(result, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     @router.post("/{ident}/agency-test-purchase")
-    def confirm_agency_purchase(ident: str, req: CardApproval, request: Request, principal=Depends(who)):
+    def confirm_agency_purchase(ident: str, req: CardApproval, request: Request, background: BackgroundTasks, principal=Depends(who)):
         require_secure_form(request)
+        defer = "respond-async" in {v.strip().lower() for v in request.headers.get("prefer","").split(",")}
         result = nuitee_checkout.start(service, principal, req.conversation_id, ident, req.version,
-                                       req.amount_minor, req.currency, agency=True)
+                                       req.amount_minor, req.currency, agency=True, defer=defer)
+        if defer and result["view"]["state"] in service.follow_states:
+            background.add_task(service.finish_approved, ident, service.owner(principal), req.conversation_id)
+            return JSONResponse(result["view"], status_code=202, background=background, headers={
+                "Cache-Control": "no-store", "Preference-Applied": "respond-async",
+            })
         return JSONResponse(result["view"], headers={"Cache-Control": "no-store"})
 
     @router.post("/{ident}/confirm")

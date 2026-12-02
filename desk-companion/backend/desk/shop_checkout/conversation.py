@@ -358,6 +358,10 @@ def turn(runtime, payload, principal, chat):
 
 def failure(code, lang):
     msg = {
+        "SHOP_TEST_ENROLMENT_EXPIRED": (
+            "测试商户的 Stripe 授权已到期，本次订单尚未付款。",
+            "The test merchant’s Stripe credentials expired before this order was paid.",
+        ),
         "SHOP_CHOICE_AMBIGUOUS": (
             "请选择一个方案编号，或指定完整 SKU 和数量。",
             "Choose an option number, or specify its exact SKU and quantity.",

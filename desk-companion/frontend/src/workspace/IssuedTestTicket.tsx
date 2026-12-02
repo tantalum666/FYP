@@ -24,9 +24,9 @@ function Direction({ label, legs }: { label: string; legs: LiveLeg[] }) {
   </div>;
 }
 
-export function IssuedTestTicket({ fare, receipt, t, busy, check, error }: {
+export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quoteRefund, error }: {
   fare: Fare; receipt: NonNullable<LiveCheckout["receipt"]>; t: Translate;
-  busy: boolean; check: () => void; error: string;
+  estimate?: LiveCheckout["refund_estimate"]; busy: boolean; check: () => void; quoteRefund: () => void; error: string;
 }) {
   return <section className="commerce-order issued-test-ticket" aria-label={t("Nuitée test flight", "Nuitée 测试机票")}>
     <header>
@@ -35,6 +35,7 @@ export function IssuedTestTicket({ fare, receipt, t, busy, check, error }: {
     </header>
     <Direction label={t("Outbound", "去程")} legs={fare.outbound} />
     <Direction label={t("Return", "回程")} legs={fare.inbound} />
+    <small>{t("Airport local times", "起降均为机场当地时间")}</small>
     <dl>
       <div><dt>{t("Passenger", "旅客")}</dt><dd>John Doe</dd></div>
       <div><dt>{t("Checked baggage", "托运行李")}</dt><dd>{fare.checked_bags ?? 0} × {fare.checked_bag_kg ?? 0} kg</dd></div>
@@ -45,12 +46,20 @@ export function IssuedTestTicket({ fare, receipt, t, busy, check, error }: {
       <strong>{formatCurrencyMinor(receipt.charged_minor!, receipt.currency ?? fare.currency)}</strong>
     </div>
     <footer>
-      {fare.fare_conditions && <details><summary>{t("Fare conditions", "退改条款")}</summary>
-        {fare.fare_conditions.refundable && <p>{t("Refund", "退票")} · {fareRule(fare.fare_conditions.refundable, t)}</p>}
-        {fare.fare_conditions.changeable && <p>{t("Change", "改签")} · {fareRule(fare.fare_conditions.changeable, t)}</p>}
-      </details>}
+      <details><summary>{t("Fare conditions", "退改条款")}</summary>
+        {fare.fare_conditions?.refundable && <p>{t("Refund", "退票")} · {fareRule(fare.fare_conditions.refundable, t)}</p>}
+        {fare.fare_conditions?.changeable && <p>{t("Change", "改签")} · {fareRule(fare.fare_conditions.changeable, t)}</p>}
+        <button type="button" className="secondary" disabled={busy} onClick={quoteRefund}>{t("Get refund estimate", "查询退票估价")}</button>
+      </details>
       <button type="button" className="secondary" disabled={busy} onClick={check}><RotateCw size={14} aria-hidden="true" /> {t("Check original order", "查回原订单")}</button>
     </footer>
+    {estimate && <section aria-label={t("Refund estimate", "退票试算")} className="ticket-estimate">
+      <b>{estimate.expired ? t("Expired refund estimate", "已过期的退票试算") : t("Supplier’s refund estimate", "供应商退票试算")}</b>
+      <p>{t("Potential refund", "预计可退")} · {estimate.refund_minor == null ? t("Not supplied", "待确认") : formatCurrencyMinor(estimate.refund_minor, estimate.currency)}</p>
+      <p>{t("Estimated penalty", "预计退票费")} · {estimate.penalty_minor == null ? t("Not supplied", "待确认") : formatCurrencyMinor(estimate.penalty_minor, estimate.currency)}</p>
+      <small>{t("Estimate valid until", "试算有效至")} {new Intl.DateTimeFormat(t("en-HK","zh-HK"), {
+        dateStyle:"short", timeStyle:"short",timeZone:"Asia/Hong_Kong"}).format(new Date(estimate.expires))} HKT</small>
+    </section>}
     {error && <p role="status">{error}</p>}
   </section>;
 }

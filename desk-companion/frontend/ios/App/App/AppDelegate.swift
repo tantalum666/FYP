@@ -145,6 +145,9 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         if let token = token(server) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         for (name, value) in call.getObject("headers") ?? [:] {
             if ["x-operation-id", "x-desk-share"].contains(name.lowercased()), let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
+            if name.lowercased() == "prefer", (value as? String)?.lowercased() == "respond-async" {
+                request.setValue("respond-async", forHTTPHeaderField: "Prefer")
+            }
         }
         if let body = call.getString("body") {
             guard body.utf8.count <= 5_000_000 else { call.reject("Request too large"); return }

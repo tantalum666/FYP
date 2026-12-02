@@ -32,16 +32,23 @@ _EITHER = re.compile(
 )
 
 
+def _airport_choice(text):
+    # "Both airports are fine" contains the word airport. It answers a choice
+    # in the current trip and carries the seller selected for that trip.
+    new_search = re.search(r"买|買|订|訂|另.{0,4}(?:查|飞|飛)|搜|帮我查|幫我查|\b(?:book|buy|new trip|find|search)\b", text, re.I)
+    return len(text) <= 100 and _EITHER.search(text) and not new_search
+
+
 def explicit_test(message, chat):
     if _REAL.search(message):
         return False
     if _TEST.search(message):
         return True
-    if _FLIGHT.search(message):
+    if _FLIGHT.search(message) and not _airport_choice(message):
         return False
     for item in reversed(getattr(chat, "items", ())):
         text = item.get("text", "")
-        if item.get("role") == "user" and _FLIGHT.search(text):
+        if item.get("role") == "user" and _FLIGHT.search(text) and not _airport_choice(text):
             return bool(_TEST.search(text))
     return False
 
@@ -59,7 +66,7 @@ def nuitee_test_requested(message, chat, *, classroom=False):
             return not re.search(r"\bLetsFG\b", text, re.I)
         if not classroom and re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I) and _TEST.search(text):
             return True
-        if _FLIGHT.search(text) or _TEST.search(text):
+        if (_FLIGHT.search(text) and not _airport_choice(text)) or _TEST.search(text):
             return False
     return False
 

@@ -83,7 +83,7 @@ def _check_original_terms(
         return False
 
 
-def start(service, principal, chat, ident, version, amount, currency, *, agency=False):
+def start(service, principal, chat, ident, version, amount, currency, *, agency=False, defer=False):
     with service.lock:
         row = service._get(ident, service.owner(principal), chat)
         if row.get("provider") != NAME or not row.get("active"):
@@ -169,7 +169,7 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
                 # No payment material has been issued to the browser and only a prebook was attempted.
                 return {"view": _restart(service, principal, row, exc.code)}
             if agency:
-                return {"view": agency_checkout.approve(service, principal, row, session, offer)}
+                return {"view": agency_checkout.approve(service, principal, row, session, offer, defer=defer)}
             service._write(
                 principal,
                 row,

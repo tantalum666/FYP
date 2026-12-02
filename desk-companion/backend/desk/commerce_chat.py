@@ -13,7 +13,7 @@ from .shop_checkout import conversation as shopping
 
 def follow_orders(runtime):
     """Run on the desk even while its conversation surface is closed."""
-    for service in (runtime.shop_orders, runtime.flight_bookings):
+    for service in (runtime.shop_orders, runtime.flight_bookings, runtime.live_flight_checkouts):
         try:
             service.follow_one()
         except DomainError as error:
@@ -22,6 +22,8 @@ def follow_orders(runtime):
                 "COMMERCE_FOLLOW_SCOPE_CHANGED",
                 "SHOP_REVIEW_CHANGED",
                 "FLIGHT_REVIEW_CHANGED",
+                "LIVE_FLIGHT_REVIEW_CHANGED",
+                "LIVE_FLIGHT_NOT_FOUND",
                 "SHOP_NOT_FOUND",
                 "FLIGHT_NOT_FOUND",
             }:

@@ -91,6 +91,21 @@ def test_classroom_quote_stays_with_its_original_merchant_after_rotation(tmp_pat
     assert changed.value.code == "SHOP_TEST_CONFIG"
 
 
+def test_expired_test_merchant_is_reported_before_order_submission(desk, monkeypatch):
+    client, runtime, woo, _ = desk
+    chat, row = start(client)
+    def expired(*_):
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+    monkeypatch.setattr(woo, "checkout", expired)
+    principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    result = runtime.shop_orders.decide(
+        ReviewDecision(id=row["id"], version=row["version"], amount_minor=row["review_minor"], action="confirm"),
+        principal, chat,
+    )
+    assert result["state"] == "unavailable" and result["unavailable_reason"] == "SHOP_TEST_ENROLMENT_EXPIRED"
+    assert not result["receipt"] and not woo.orders
+
+
 def test_one_cart_one_review_then_original_full_refund(desk):
     client, _, woo, session = desk
     chat, row = start(client)

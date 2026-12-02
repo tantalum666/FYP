@@ -244,6 +244,8 @@ export function shopStatus(row: SandboxShop, t: Translate): string {
   }
   if (row.state === "unavailable" && row.unavailable_reason === "SHOP_OVER_BUDGET")
     return `${item} · ${t("Over the original budget", "超出原预算")}`;
+  if (row.state === "unavailable" && row.unavailable_reason === "SHOP_TEST_ENROLMENT_EXPIRED")
+    return t("Test merchant enrolment expired", "测试商户付款授权已到期");
   if (r?.last_verified) return `${item} · ${t("Receipt needs checking", "回执待核实")}`;
   if (row.state === "refunded" && r?.refunded_minor != null)
     return `${item} · ${t("Refunded", "已退款")} ${hkd(r.refunded_minor)}`;

@@ -13,6 +13,15 @@ def verified(condition):
         raise DomainError("FLIGHT_AGENCY_PAYMENT_UNVERIFIED", 502)
 
 
+def response_data(response):
+    if response.status_code == 429 or response.status_code >= 500:
+        raise DomainError("FLIGHT_AGENCY_PAYMENT_UNAVAILABLE", 503)
+    verified(response.is_success)
+    data = response.json()
+    verified(isinstance(data, dict))
+    return data
+
+
 def payment_reference(review, version, session, offer, account):
     return fingerprint(
         [
@@ -56,8 +65,7 @@ class AgencyTestCard:
         )
         if result.status_code == 402:
             raise DomainError("FLIGHT_AGENCY_CARD_DECLINED", 409)
-        verified(result.is_success)
-        return result.json()
+        return response_data(result)
 
     def create(self, session, offer):
         with self.connection(session) as client:
@@ -95,8 +103,7 @@ class AgencyTestCard:
         ident = session["intent"]
         with self.connection(session) as client:
             response = client.get("payment_intents/" + ident)
-            verified(response.is_success)
-            intent = response.json()
+            intent = response_data(response)
             self.check(intent, ident, session, offer)
             status = intent.get("status")
             receipt = {"processor_status": status, "currency": offer["currency"]}
@@ -104,8 +111,7 @@ class AgencyTestCard:
                 charge_id = intent.get("latest_charge")
                 verified(isinstance(charge_id, str) and re.fullmatch(r"ch_[A-Za-z0-9]+", charge_id))
                 result = client.get("charges/" + charge_id)
-                verified(result.is_success)
-                charge = result.json()
+                charge = response_data(result)
                 card = (charge.get("payment_method_details") or {}).get("card") or {}
                 verified(
                     charge.get("id") == charge_id

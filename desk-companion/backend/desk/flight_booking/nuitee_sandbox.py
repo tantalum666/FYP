@@ -348,6 +348,11 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
         return book
 
+    def cancellation_estimate(self, session):
+        self.require_account(session["account"])
+        path = "/flights/bookings/" + _id(session["booking_id"]) + "/cancellations"
+        return _first(self._request("GET", path))
+
     def seal(self, value):
         return Vault(self.store.directory).encrypt(encode(value))
 

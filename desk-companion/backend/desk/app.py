@@ -82,6 +82,7 @@ def create_app(
     allow_public_capture_migration=False,
     public_capture_enabled=None,
     development_origin=None,
+    commerce_worker=False,
 ):
     if public_capture_enabled is not None and type(public_capture_enabled) is not bool:
         raise DomainError("CAPTURE_CAPABILITY_INVALID", 422)
@@ -145,14 +146,11 @@ def create_app(
 
         if scheduler:
             services.public_captures.start()
-        workers = (
-            [
-                asyncio.create_task(worker(name, action, interval))
-                for name, action, interval in schedule
-            ]
-            if scheduler
-            else []
-        )
+        workers = [
+            asyncio.create_task(worker(name, action, interval))
+            for name, action, interval in schedule
+            if scheduler or (commerce_worker and name == "commerce_receipts")
+        ]
         if scheduler and services.notify.locked:
             workers.append(asyncio.create_task(worker("locked_reminders", services.notify.locked.tick, 10)))
         try:
@@ -225,6 +223,7 @@ def create_app(
             allow_headers=[
                 "Authorization",
                 "Content-Type",
+                "Prefer",
                 "X-Desk-Request",
                 "X-Operation-Id",
                 "X-Desk-Native",

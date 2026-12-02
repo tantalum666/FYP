@@ -380,6 +380,7 @@ class ShopOrders(ChatReviews):
             except DomainError as error:
                 if not recovering and error.code in {
                     "SHOP_ITEM_UNAVAILABLE", "SHOP_AMBIGUOUS", "SHOP_DELIVERY_UNAVAILABLE", "SHOP_OVER_BUDGET",
+                    "SHOP_TEST_ENROLMENT_EXPIRED",
                 }:
                     row["unavailable_reason"] = error.code
                     self._state(row, "unavailable")

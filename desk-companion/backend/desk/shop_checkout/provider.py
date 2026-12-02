@@ -105,6 +105,7 @@ class WooSandbox:
             if (
                 not str(keys["test_publishable_key"]).startswith("pk_test_")
                 or not keys["test_secret_key"]
+                or (self.store_url == CLASSROOM_STORE and not keys["test_secret_key"].startswith(("sk_test_", "rk_test_", "rkcs_test_")))
                 or keys["test_secret_key"].startswith(("sk_live_", "rk_live_"))
                 or not config["stripe_account"].startswith("acct_")
                 or len(config["review_key"]) < 32
@@ -188,7 +189,15 @@ class WooSandbox:
                 follow_redirects=False,
                 timeout=14,
             ) as stripe:
-                account = _json(stripe.get("account"))
+                account_response = stripe.get("account")
+                if account_response.status_code == 401:
+                    try:
+                        expired = (account_response.json().get("error") or {}).get("code") == "api_key_expired"
+                    except (ValueError, AttributeError):
+                        expired = False
+                    if expired:
+                        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+                account = _json(account_response)
                 if not isinstance(account, dict) or account.get("id") != cfg["stripe_account"]:
                     raise DomainError("SHOP_TEST_CONFIG", 503)
                 yield stripe, account["id"]

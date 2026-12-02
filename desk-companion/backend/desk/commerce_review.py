@@ -31,6 +31,8 @@ class ReviewDecision(ReviewRef):
 
 
 class ChatReviews:
+    follow_approval = "$.approved"
+    follow_requires_proactivity = True
     # SQL identifiers are fixed by the application, never supplied by a quote or caller.
     tables = {"FLIGHT": "sandbox_flight_bookings", "SHOP": "sandbox_shop_orders", "LIVE_FLIGHT": "live_flight_checkouts"}
 
@@ -95,13 +97,13 @@ class ChatReviews:
                 JOIN settings s ON s.id=1
                 JOIN personal_settings c ON c.id=1
                 WHERE o.id=? AND o.owner=? AND o.chat=? AND o.chat!='' AND l.expires>?
-                  AND COALESCE(json_extract(p.data,'$.proactivity'),'normal')!='off'""",
-            (ident, owner, chat, iso(self.store.clock())),
+                  AND (?=0 OR COALESCE(json_extract(p.data,'$.proactivity'),'normal')!='off')""",
+            (ident, owner, chat, iso(self.store.clock()), self.follow_requires_proactivity),
         ).fetchone()
         return tuple(scope) if scope and not self.store.settings(conn)["hide_private"] else None
 
     def follow_one(self):
-        """Refresh one already-approved order using its existing read-only reconciliation."""
+        """Select one due, owner-bound order for its service's follow-up."""
         if not self.enabled:
             return
         now = self.store.clock()
@@ -109,11 +111,11 @@ class ChatReviews:
         with self.store.connection() as db:
             candidate = db.execute(
                 f"""SELECT o.id,o.owner,o.chat FROM {self.table} o JOIN sessions l ON l.token_hash=o.owner
-                    WHERE o.chat!='' AND l.expires>? AND json_extract(o.data,'$.approved') IS NOT NULL
+                    WHERE o.chat!='' AND l.expires>? AND json_extract(o.data,?) IS NOT NULL
                       AND json_extract(o.data,'$.state') IN ({states})
                       AND json_extract(o.data,'$.next_read')<=?
                     ORDER BY json_extract(o.data,'$.next_read'),o.rowid LIMIT 1""",
-                (iso(now), *self.follow_states, now.timestamp()),
+                (iso(now), self.follow_approval, *self.follow_states, now.timestamp()),
             ).fetchone()
         if candidate:
             self.read(candidate["id"], candidate["owner"], candidate["chat"], following=True)

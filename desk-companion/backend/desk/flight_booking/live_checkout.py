@@ -12,7 +12,7 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import agency_checkout, market_search, nuitee_checkout
+from . import agency_aftercare, agency_checkout, market_search, nuitee_checkout
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
@@ -60,6 +60,11 @@ PUBLIC_RECEIPT = (
 
 class LiveFlightCheckouts(ChatReviews):
     enabled = True
+    # This marker is written only by the one-confirmation classroom purchase.
+    # Finishing a commissioned transaction is independent of proactive messages.
+    follow_approval = "$.agency_recovery_epoch"
+    follow_requires_proactivity = False
+    follow_states = ("processing", "uncertain", "ticketed_payment_pending", "paid_pending_ticket")
 
     def __init__(self, runtime):
         super().__init__(runtime, "LIVE_FLIGHT")
@@ -113,10 +118,59 @@ class LiveFlightCheckouts(ChatReviews):
 
     def _write(self, principal, row, **fields):
         with self.store.connection(write=True) as db:
-            self.runtime.personal_context.require_owner_transaction(db, principal)
+            if principal is not None:
+                self.runtime.personal_context.require_owner_transaction(db, principal)
+            elif "_follow" not in row:
+                raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
+            # _write_row checks the current login, privacy scope and original serial.
             row.update(fields, version=row["version"] + 1)
             self._write_row(db, row)
         return row
+
+    def authorize_effect(self, principal, row):
+        with self.store.connection() as db:
+            valid = db.execute(
+                "SELECT 1 FROM live_flight_checkouts WHERE id=? AND serial=? AND chat!='' AND json_extract(data,'$.active')=1",
+                (row["id"], row["_serial"]),
+            ).fetchone()
+            if not valid:
+                raise DomainError("LIVE_FLIGHT_REVIEW_CHANGED", 409)
+            if principal is not None:
+                self.runtime.personal_context.require_owner_transaction(db, principal)
+                return
+            owner, chat, scope = row["_follow"]
+            if self._follow_scope(db, owner, chat, row["id"]) != scope or scope[-1] != row.get("agency_recovery_epoch"):
+                raise DomainError("COMMERCE_FOLLOW_SCOPE_CHANGED", 409)
+
+    def read(self, ident, owner, chat, *, following=False):
+        with self.lock:
+            row = self._read_row(ident, owner, chat, following)
+            if not row or not following:
+                return self._view(row) if row else None
+            if (not self.agency_card or row.get("settlement") != AGENCY_SETTLEMENT
+                or not row.get("active") or not row.get("card_session") or row["state"] not in self.follow_states):
+                return None
+            if row["next_read"] > self.store.clock().timestamp():
+                return None
+            if row["_follow"][2][-1] != row.get("agency_recovery_epoch"):
+                # A new privacy epoch requires the owner to revisit the original
+                # order. Retire just its background admission to unblock other work.
+                self._write(None, row, agency_recovery_epoch=None)
+                return None
+            self.authorize_effect(None, row)
+            # A crashed or concurrently running worker shares the same original
+            # supplier and payment keys. Back off when a remote reply stays unclear.
+            attempts = min(row.get("recovery_attempts", 0) + 1, 7)
+            self._write(None, row, recovery_attempts=attempts,
+                        next_read=self.store.clock().timestamp() + min(15 * 2 ** (attempts - 1), 900))
+            return agency_checkout.reconcile(self, None, row)
+
+    def finish_approved(self, ident, owner, chat):
+        try:
+            self.read(ident, owner, chat, following=True)
+        except DomainError as error:
+            if error.code not in {"COMMERCE_FOLLOW_SCOPE_CHANGED", "LIVE_FLIGHT_REVIEW_CHANGED", "LIVE_FLIGHT_NOT_FOUND"}:
+                raise
 
     def _rows(self, principal, chat):
         owner = self.owner(principal)
@@ -239,6 +293,8 @@ class LiveFlightCheckouts(ChatReviews):
             ]} if row.get("market") else {}),
             "provider": row.get("provider", "letsfg"),
             **({"settlement": AGENCY_SETTLEMENT} if row.get("settlement") == AGENCY_SETTLEMENT else {}),
+            **({"refund_estimate": {**row["refund_estimate"], "expired": row["refund_estimate"]["expires"] <= iso(self.store.clock())}}
+               if row.get("refund_estimate") else {}),
             "connected": bool(self._account(row).get("connected")),
             "source": (
                 {k: v for k, v in source.items() if k not in {"job_id", "evidence"}}
@@ -408,6 +464,9 @@ class LiveFlightCheckouts(ChatReviews):
         row = self._get(ident, self.owner(principal), chat)
         if not row.get("active"):
             raise DomainError("FLIGHT_CHECKOUT_NOT_FOUND", 404)
+        if row.get("settlement") == AGENCY_SETTLEMENT and row["state"] in PAYMENT_STATES:
+            # A GET observes verified progress while the desk is waiting on the bank or airline.
+            return self._view(row)
         with self.lock:
             if row.get("market") and row["state"] not in PAYMENT_STATES:
                 if not self._sync_source(principal, row):
@@ -623,6 +682,10 @@ class LiveFlightCheckouts(ChatReviews):
     def action(self, principal, chat, ident, action, version, number=None, share_seller_page=False):
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
+            if action == "refund_quote":
+                if row["version"] != version:
+                    raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+                return agency_aftercare.preview(self, principal, row)
             if action == "status" and row["state"] in PAYMENT_STATES:
                 return self._read_payment(principal, row)
             if row["version"] != version or row["state"] in PAYMENT_STATES or not row.get("active"):

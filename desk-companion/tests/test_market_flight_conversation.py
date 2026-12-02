@@ -253,3 +253,22 @@ def test_parallel_searches_cannot_drop_different_bag_or_budget_constraints():
             combine(left, right | extra)
         with pytest.raises(DomainError, match="FLIGHT_DIFFERENT_SEARCH_TERMS"):
             combine(left | extra, right)
+
+def test_airport_reply_in_daily_chat_keeps_the_requested_classroom_supplier(desk, monkeypatch):
+    client, runtime, model, real_seller = desk
+    checkout = runtime.live_flight_checkouts
+    checkout.agency_card = object()  # This test stops after price discovery.
+    monkeypatch.setattr(checkout.nuitee, "account", lambda: {"connected": True, "version": "classroom"})
+    seen = []
+    def search(query, *, principal, search_id=None):
+        seen.append((query.origin, query.destination, query.checked_bag_kg, query.adults))
+        return {"state":"unavailable", "offers":[]}
+    monkeypatch.setattr(checkout.nuitee, "search", search)
+    model.final = QUESTION
+    first = send(client, "用课堂沙盒找明天台北去东京的机票，一个人十八公斤托运。", "start-classroom")
+    assert not seen and not real_seller.searches
+    model.next_calls = [("live_flight_search", {**REQUEST, "destination": ["NRT"]})]
+    result = send(client, "两个机场都可以。", "answer-airports", first["conversation_id"])
+    view = result["live_flight_checkout"]
+    assert view["provider"] == "nuitee_sandbox" and view["settlement"] == "agency_sandbox"
+    assert seen == [("TPE","NRT",18,1), ("TPE","HND",18,1)] and not real_seller.searches

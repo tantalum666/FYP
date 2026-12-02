@@ -183,12 +183,23 @@ def describe(view, zh):
 
 
 def reply(view, chat, message, language):
+    zh = language_for(message, language) == "zh"
+    sentence = describe(view, zh)
+    if _asks_for_refund_estimate(message) and (estimate := view.get("refund_estimate")):
+        ceiling = estimate.get("refund_minor")
+        if estimate.get("expired"):
+            sentence = "上次退票估价已过期，可以在原票上重新查询。" if zh else "The last estimate expired. The original ticket can request a fresh quote."
+        elif ceiling is not None:
+            sentence = (f"供应商试算这张测试票最多可退 {price(ceiling)}。有效时间和预计退票费在原票卡中。"
+                        if zh else f"The supplier estimates a refund of up to {price(ceiling)}. The ticket card shows the expiry and estimated penalty.")
+        else:
+            sentence = "供应商尚未给出可核实的退款金额，请查看原票的试算。" if zh else "The supplier has not quoted an amount. Check the estimate on the original ticket."
     return {
         "kind": "live_flight_checkout",
         "mode": "local",
         "saved": False,
         "conversation_id": chat.id,
-        "message": describe(view, language_for(message, language) == "zh"),
+        "message": sentence,
         "live_flight_checkout": view,
     }
 
@@ -222,6 +233,12 @@ def replay_scope(runtime, cached, principal, payload):
     return scope["chat"]
 
 
+def _asks_for_refund_estimate(message):
+    topic = re.search(r"退[机機]?票|(?:这|這|那|我的|刚买的|剛買的).{0,8}票.{0,10}退|\b(?:ticket|flight)\b.*\b(?:refund|cancel)|\brefund.*\b(?:ticket|flight)\b", message, re.I)
+    question = re.search(r"能|可|多少|费用|費用|手续费|手續費|估|试算|試算|吗|嗎|[?？]|\b(?:how|what|can|estimate|quote)\b", message, re.I)
+    return bool(topic and question)
+
+
 def _asks_for_flight_receipt(message):
     topic = re.search(
         r"电子[客机]?票号|电子客票|電子[客機]?票號|是否出票|出票了[吗嗎]|订座编号|訂座編號"
@@ -239,6 +256,25 @@ def turn(runtime, payload, principal, chat):
         return None
     if payload.selected_commerce_card or payload.attachment_ids or payload.flight_review or payload.shopping_review:
         return None
+    if _asks_for_refund_estimate(payload.message):
+        service = runtime.live_flight_checkouts
+        rows = [r for r in service._rows(principal, chat.id) if r.get("active") and
+                r.get("settlement") == "agency_sandbox" and r["state"] == "completed"]
+        zh = language_for(payload.message, payload.language) == "zh"
+        if len(rows) > 1:
+            return {"kind":"clarify", "saved":False, "message":("这段对话里有多张票，请在要查询的客票上打开「退改条款」。" if zh else
+                    "This chat has several tickets. Open Fare conditions on the ticket you want to check.")}
+        if rows:
+            from ..store import DomainError
+            row = rows[0]
+            try:
+                view = service.action(principal, chat.id, row["id"], "refund_quote", row["version"])
+            except DomainError as error:
+                if error.code not in {"FLIGHT_REFUND_ESTIMATE_UNVERIFIED", "FLIGHT_NUITEE_REQUEST_FAILED", "FLIGHT_NUITEE_RECORD_EXPIRED"}:
+                    raise
+                return {"kind":"clarify", "saved":False, "message":("暂未取得这张票的有效退票估价。" if zh else
+                        "A verified refund estimate is currently unavailable for this ticket.")}
+            return reply(view, chat, payload.message, payload.language)
     # Read only the current conversation's original order. Generic payment or shop
     # questions and a fresh flight search keep their existing routing.
     if _asks_for_flight_receipt(payload.message):

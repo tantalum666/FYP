@@ -85,3 +85,10 @@
 .issued-test-ticket dt { font-size: .85em; color: var(--assistant-muted, var(--device-muted, currentColor)); }
 .issued-test-ticket dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ticket-payment strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.ticket-estimate { border-top: 1px solid var(--device-line, #90a5ac55); padding-top: .7rem; }
+.ticket-estimate small { color: var(--assistant-muted, currentColor); }
+.live-flight-checkout .market-fare-option {
+  display: grid; width: 100%; gap: .25rem; padding: .65rem .8rem;
+}
+.market-fare-heading { display: flex; gap: .3rem .9rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.market-fare-option small, .issued-test-ticket > small { color: var(--assistant-muted, var(--device-muted, currentColor)); }
