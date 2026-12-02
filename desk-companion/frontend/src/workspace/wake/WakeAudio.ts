@@ -20,6 +20,7 @@ export class WakeAudio {
   private signalTimer: ReturnType<typeof setInterval> | null = null;
   private lastSignal = 0;
   private lastFrame = 0;
+  private timedCapture = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private emit: (event: WakeEvent) => void;
   constructor(emit: (event: WakeEvent) => void) {
@@ -99,6 +100,11 @@ export class WakeAudio {
         const pcm =
           event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
         if (!pcm?.byteLength) return;
+        this.timedCapture =
+          !(event.data instanceof ArrayBuffer) &&
+          Number.isFinite(
+            (event.data as { end_context_time?: number }).end_context_time,
+          );
         socket.send(pcm);
         this.lastFrame = performance.now();
         const samples = new Int16Array(pcm);
@@ -139,6 +145,7 @@ export class WakeAudio {
     if (
       this.stopped ||
       !this.ready ||
+      !this.timedCapture ||
       !this.context ||
       !this.input ||
       !this.node ||

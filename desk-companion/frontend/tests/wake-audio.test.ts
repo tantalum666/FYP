@@ -204,6 +204,9 @@ test("handover owns one graph and forwards only complete post-keyword packets", 
     const local = f.sockets[0];
     local.onopen();
     local.onmessage({ data: JSON.stringify({ type: "ready" }) });
+    f.worklet().port.onmessage({
+      data: { pcm: new Int16Array(640).buffer, end_context_time: 9.96 },
+    });
     local.onmessage({ data: JSON.stringify({ type: "wake" }) });
     await start;
     assert.equal(f.sockets.length, 2);
@@ -233,6 +236,27 @@ test("handover owns one graph and forwards only complete post-keyword packets", 
   } finally {
     wake.stop();
     voice.close();
+    f.restore();
+  }
+});
+
+test("legacy untimed audio reopens capture after detection instead of transferring an unbounded preroll", async () => {
+  const f = fixtures();
+  let claimed = false;
+  const listener = new WakeAudio((e) => {
+    if (e.type === "wake") claimed = !!e.takeInput();
+  });
+  try {
+    await listener.start(f.ticket, "ws://localhost/api/wake/ws");
+    const socket = f.sockets[0];
+    socket.onopen();
+    socket.onmessage({ data: '{"type":"ready"}' });
+    f.worklet().port.onmessage({ data: new ArrayBuffer(1280) });
+    socket.onmessage({ data: '{"type":"wake"}' });
+    assert.equal(claimed, false);
+    assert.equal(f.counts().stopped, 1);
+  } finally {
+    listener.stop();
     f.restore();
   }
 });
