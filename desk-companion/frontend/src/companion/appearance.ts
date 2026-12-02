@@ -17,38 +17,70 @@ export const MODELS = {
     file: "/avatars/open-models/victoria-ready.vrm",
   },
 } as const;
+export const HAIR = {
+  original: null,
+  silver: ["#b7b3c6", "#858196"],
+  chestnut: ["#986f59", "#765140"],
+  charcoal: ["#58535d", "#383640"],
+} as const;
+export const EYES = {
+  original: null,
+  hazel: ["#b39b72", "#857246"],
+  green: ["#92b6a1", "#658473"],
+  blue: ["#9baed5", "#7187b1"],
+} as const;
+export const appearanceRanges = {
+  headRatio: [0.92, 1.08],
+  expressionStrength: [0.4, 1.25],
+  mouthStrength: [0.5, 1.4],
+  gazeStrength: [0, 1.25],
+} as const;
+export type NumericAppearance = keyof typeof appearanceRanges;
 export type Appearance = {
   model: keyof typeof MODELS;
-  palette: "original" | "silver";
-  headRatio: number;
-};
-const DEFAULT: Appearance = {
+  palette: keyof typeof HAIR;
+  iris: keyof typeof EYES;
+} & Record<NumericAppearance, number>;
+export const DEFAULT_APPEARANCE: Appearance = {
   model: "alice",
   palette: "original",
+  iris: "original",
   headRatio: 1,
+  expressionStrength: 1,
+  mouthStrength: 1,
+  gazeStrength: 1,
 };
+function bounded(key: NumericAppearance, value: unknown) {
+  const [min, max] = appearanceRanges[key];
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(min, Math.min(max, value))
+    : DEFAULT_APPEARANCE[key];
+}
 export function readAppearance(): Appearance {
   try {
-    const raw: unknown = JSON.parse(
+    const value = JSON.parse(
       localStorage.getItem(APPEARANCE_KEY) ?? "null",
-    );
-    if (!raw || typeof raw !== "object") return { ...DEFAULT };
-    const value = raw as Partial<Appearance>;
-    if (!value.model || !Object.hasOwn(MODELS, value.model))
-      return { ...DEFAULT };
+    ) as Partial<Appearance> | null;
+    if (!value?.model || !Object.hasOwn(MODELS, value.model))
+      return { ...DEFAULT_APPEARANCE };
     return {
-      model:
-        value.model && Object.hasOwn(MODELS, value.model)
-          ? value.model
-          : "alice",
-      palette: value.palette === "silver" ? "silver" : "original",
-      headRatio:
-        typeof value.headRatio === "number" && Number.isFinite(value.headRatio)
-          ? Math.max(0.92, Math.min(1.08, value.headRatio))
-          : 1,
+      model: value.model,
+      palette:
+        value.palette && Object.hasOwn(HAIR, value.palette)
+          ? value.palette
+          : "original",
+      iris:
+        value.iris && Object.hasOwn(EYES, value.iris) ? value.iris : "original",
+      headRatio: bounded("headRatio", value.headRatio),
+      expressionStrength: bounded(
+        "expressionStrength",
+        value.expressionStrength,
+      ),
+      mouthStrength: bounded("mouthStrength", value.mouthStrength),
+      gazeStrength: bounded("gazeStrength", value.gazeStrength),
     };
   } catch {
-    return { ...DEFAULT };
+    return { ...DEFAULT_APPEARANCE };
   }
 }
 export function saveAppearance(value: Appearance): boolean {

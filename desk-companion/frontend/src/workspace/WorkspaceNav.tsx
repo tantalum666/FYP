@@ -1,5 +1,4 @@
 import {
-  Activity,
   BookOpen,
   CalendarDays,
   Globe,
@@ -32,7 +31,6 @@ export const destinations = [
   },
   { id: "records", en: "Records", zh: "记录", Icon: NotebookText },
   { id: "device", en: "Settings", zh: "设置", Icon: Settings },
-  { id: "diagnostics", en: "Diagnostics", zh: "诊断", Icon: Activity },
 ] as const;
 
 export function WorkspaceNav({
@@ -43,7 +41,6 @@ export function WorkspaceNav({
   onCollapse,
   count,
   connection,
-  showDiagnostics,
   language,
   onLanguage,
   onPage,
@@ -57,7 +54,6 @@ export function WorkspaceNav({
   onCollapse: () => void;
   count: number;
   connection: "connecting" | "online" | "offline";
-  showDiagnostics: boolean;
   language: Language;
   onLanguage: (language: Language) => void;
   onPage: (page: Page) => void;
@@ -65,7 +61,6 @@ export function WorkspaceNav({
   t: Translate;
 }) {
   function link(item: (typeof destinations)[number]) {
-    if (item.id === "diagnostics" && !showDiagnostics) return null;
     const name = t(item.en, item.zh);
     return (
       <button

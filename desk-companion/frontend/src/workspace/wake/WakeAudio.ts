@@ -1,7 +1,10 @@
 import { LocalCapture } from "../media/localCapture.ts";
 import { microphoneConstraints } from "../media/microphone.ts";
 
-type WakeEvent = { type: "ready" | "wake" | "error" };
+import type { TakeWakeInput, WakeInput } from "../media/wakeInput.ts";
+type WakeEvent =
+  | { type: "ready" | "quiet" | "no_input" | "error" }
+  | { type: "wake"; takeInput: TakeWakeInput };
 /** Microphone PCM goes only to the connected desk's local keyword detector. */
 export class WakeAudio {
   private capture = new LocalCapture();
@@ -13,6 +16,10 @@ export class WakeAudio {
   private stopped = false;
   private started = false;
   private ready = false;
+  private signal: "starting" | "ready" | "quiet" | "no_input" = "starting";
+  private signalTimer: ReturnType<typeof setInterval> | null = null;
+  private lastSignal = 0;
+  private lastFrame = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private emit: (event: WakeEvent) => void;
   constructor(emit: (event: WakeEvent) => void) {
@@ -62,10 +69,15 @@ export class WakeAudio {
             this.ready = true;
             if (this.timer) clearTimeout(this.timer);
             this.timer = null;
-            this.emit({ type: "ready" });
+            this.watchSignal();
           } else if (event.type === "wake" && this.ready) {
-            this.stop();
-            this.emit({ type: "wake" });
+            // The receiver can take this exact live graph synchronously. Everything
+            // else, including the local recognition socket, is released either way.
+            try {
+              this.emit({ type: "wake", takeInput: () => this.takeInput() });
+            } finally {
+              this.stop();
+            }
           } else if (event.type === "error") this.fail();
         } catch {
           this.fail();
@@ -84,13 +96,71 @@ export class WakeAudio {
           this.fail();
           return;
         }
-        socket.send(
-          event.data instanceof ArrayBuffer ? event.data : event.data.pcm,
-        );
+        const pcm =
+          event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
+        if (!pcm?.byteLength) return;
+        socket.send(pcm);
+        this.lastFrame = performance.now();
+        const samples = new Int16Array(pcm);
+        if (samples.some((value) => Math.abs(value - samples[0]) > 3)) {
+          if (this.signal !== "ready") {
+            this.signal = "ready";
+            this.emit({ type: "ready" });
+          }
+          this.lastSignal = this.lastFrame;
+        } else if (this.signal === "starting" || this.signal === "no_input") {
+          this.signal = "quiet";
+          this.emit({ type: "quiet" });
+        }
       };
     } catch {
       if (!this.stopped) this.fail();
     }
+  }
+  private watchSignal() {
+    this.lastSignal = this.lastFrame = performance.now();
+    this.signalTimer = setInterval(() => {
+      if (this.stopped) return;
+      const now = performance.now();
+      const track = this.input?.mediaStream?.getAudioTracks()[0];
+      const silent = now - this.lastSignal >= 4000;
+      const missing =
+        now - this.lastFrame >= 4000 ||
+        track?.muted ||
+        track?.readyState === "ended";
+      const next = missing ? "no_input" : silent ? "quiet" : this.signal;
+      if (next !== this.signal && (next === "quiet" || next === "no_input")) {
+        this.signal = next;
+        this.emit({ type: next });
+      }
+    }, 1000);
+  }
+  private takeInput(): WakeInput | undefined {
+    if (
+      this.stopped ||
+      !this.ready ||
+      !this.context ||
+      !this.input ||
+      !this.node ||
+      !this.mute
+    )
+      return;
+    const stream = this.capture.takeStream();
+    if (!stream) return;
+    const input = {
+      context: this.context,
+      detectedAt: this.context.currentTime,
+      stream,
+      capture: this.node,
+      input: this.input,
+      mute: this.mute,
+    };
+    this.node.port.onmessage = null;
+    this.context = null;
+    this.input = null;
+    this.node = null;
+    this.mute = null;
+    return input;
   }
   private fail() {
     if (this.stopped) return;
@@ -101,6 +171,8 @@ export class WakeAudio {
     if (this.stopped) return;
     this.stopped = true;
     this.ready = false;
+    if (this.signalTimer) clearInterval(this.signalTimer);
+    this.signalTimer = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.capture.stop();

@@ -9,7 +9,9 @@ import {
 } from "@pixiv/three-vrm";
 import { mouthLevel, subscribePlayback, type PlaybackSample } from "./output";
 import type { Presentation } from "./renderer";
-import { MODELS, readAppearance } from "./appearance";
+import { MODELS, DEFAULT_APPEARANCE, readAppearance, type Appearance } from "./appearance";
+import { CharacterColours } from "./character-colours";
+import type { Delivery } from "./delivery";
 import type { HandPose } from "./hand-pose";
 import { bindResidentRig } from "./resident-rig";
 import { addAsymmetricShapes } from "./face-asymmetry";
@@ -50,11 +52,10 @@ export class VrmViewer {
   private height = 1.6;
   private target = new THREE.Vector3(0, 1.45, 0);
   private angle = 0;
-  private palette: "original" | "silver" = "original";
-  private originalColors = new Map<
-    MToonMaterial,
-    { color: THREE.Color; shade: THREE.Color }
-  >();
+  private appearance: Appearance = { ...DEFAULT_APPEARANCE };
+  private readonly floating: boolean;
+  private readonly studio: boolean;
+  private colours = new CharacterColours();
   private headRatio = 1;
   private headScale = new THREE.Vector3(1, 1, 1);
   private presentation: Presentation | null = null;
@@ -85,8 +86,11 @@ export class VrmViewer {
     source: string | ArrayBuffer,
     private ready: () => void,
     private failed: () => void,
-    private floating = false,
+    mode: boolean | "editor" = false,
   ) {
+    const floating = mode === true;
+    this.floating = floating;
+    this.studio = mode === "editor";
     this.framingMode = floating ? "full" : "portrait";
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -96,7 +100,7 @@ export class VrmViewer {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.NoToneMapping;
-    this.renderer.setClearColor(floating ? 0 : 0xf1f0ee, floating ? 0 : 1);
+    this.renderer.setClearColor(floating || this.studio ? 0 : 0xf1f0ee, floating || this.studio ? 0 : 1);
     this.renderer.domElement.setAttribute("aria-hidden", "true");
     host.append(this.renderer.domElement);
     host.dataset.loaded = "false";
@@ -118,8 +122,8 @@ export class VrmViewer {
       this.schedule();
     });
     this.intersection.observe(host);
+    if (floating || this.studio) window.addEventListener("pointermove", this.follow, { passive: true });
     if (floating) {
-      window.addEventListener("pointermove", this.follow, { passive: true });
       this.unsubscribe = subscribePlayback((sample) => {
         this.sample = sample;
         if (!this.paused) this.schedule();
@@ -206,10 +210,7 @@ export class VrmViewer {
       this.vrm = vrm;
       for (const material of vrm.materials ?? [])
         if (material instanceof MToonMaterial)
-          this.originalColors.set(material, {
-            color: material.color.clone(),
-            shade: material.shadeColorFactor.clone(),
-          });
+          this.colours.remember(material);
       const head = vrm.humanoid.getRawBoneNode("head");
       if (head) this.headScale.copy(head.scale);
       this.scene.add(vrm.scene);
@@ -218,7 +219,7 @@ export class VrmViewer {
       this.bones = rig.bones;
       this.hands = rig.hands;
       if (source === MODELS.alice.file) this.uniform = new RestingUniform(vrm);
-      if (this.floating) this.faces = new FacePerformance(vrm);
+      if (this.floating || this.studio) this.faces = new FacePerformance(vrm);
       const left = vrm.humanoid.getRawBoneNode("leftUpperArm");
       const right = vrm.humanoid.getRawBoneNode("rightUpperArm");
       // Greet on the free side of the phone scene, away from its left calendar.
@@ -250,7 +251,7 @@ export class VrmViewer {
       delete this.host.dataset.error;
       this.host.dataset.loaded = "true";
       this.framing(this.framingMode);
-      this.setPalette(this.palette);
+      this.setAppearance(this.appearance);
       this.ready();
       this.schedule();
     } catch (error) {
@@ -344,17 +345,19 @@ export class VrmViewer {
     );
   };
 
-  setPalette(palette: "original" | "silver") {
-    this.palette = palette;
-    for (const [material, original] of this.originalColors) {
-      material.color.copy(original.color);
-      material.shadeColorFactor.copy(original.shade);
-      if (palette === "silver" && /hair|brow/i.test(material.name)) {
-        material.color.set("#b7b3c6");
-        material.shadeColorFactor.set("#858196");
-      }
-    }
-    this.host.dataset.palette = palette;
+  setAppearance(value: Appearance) {
+    this.appearance = value;
+    this.setHeadRatio(value.headRatio);
+    this.colours.apply(value);
+    this.host.dataset.palette = value.palette;
+    this.host.dataset.iris = value.iris;
+    this.schedule();
+  }
+
+  previewDelivery(delivery: Delivery) {
+    if (!this.studio) return;
+    this.setExpression("neutral");
+    this.cues.respond(this.elapsed, delivery);
     this.schedule();
   }
 
@@ -418,12 +421,12 @@ export class VrmViewer {
     const cue = this.cues.sample(this.elapsed, state);
     const motion = aliceMotion(this.elapsed, {
       state,
-      lookX: this.pointer.x,
-      lookY: this.pointer.y,
+      lookX: this.pointer.x * this.appearance.gazeStrength,
+      lookY: this.pointer.y * this.appearance.gazeStrength,
       ...cue,
       waveSide: this.waveSide,
     });
-    if (this.floating && this.vrm && !this.paused) {
+    if ((this.floating || this.studio) && this.vrm && !this.paused) {
       for (const [name, { node, rest, response }] of this.bones) {
         const [x, y, z] = response.update(
           motion.pose[name],
@@ -469,22 +472,21 @@ export class VrmViewer {
       manager.setValue(
         "happy",
         this.expression === "smile"
-          ? 0.25
-          : this.floating
-            ? motion.smile * (1 - (motion.face?.weight ?? 0))
+          ? 0.25 * this.appearance.expressionStrength
+          : this.floating || this.studio
+            ? motion.smile * (1 - (motion.face?.weight ?? 0)) * this.appearance.expressionStrength
             : 0,
       );
-      manager.setValue(
-        "aa",
-        this.expression === "speak"
-          ? 0.1 + 0.14 * (0.5 + 0.5 * Math.sin(this.elapsed * 9))
-          : playback * 0.5,
-      );
-      if (!this.paused && this.expression === "neutral")
-        this.faces?.apply(manager, motion.face, playback, elapsed);
-      this.host.dataset.mouth = (
-        this.expression === "speak" ? 0.2 : playback * 0.5
-      ).toFixed(3);
+      const mouth = (this.expression === "speak"
+        ? 0.1 + 0.14 * (0.5 + 0.5 * Math.sin(this.elapsed * 9))
+        : playback * 0.5) * this.appearance.mouthStrength;
+      manager.setValue("aa",mouth);
+      if (!this.paused && this.expression === "neutral") {
+        const face = motion.face && this.appearance.expressionStrength !== 1
+          ? {...motion.face, weight:Math.min(1,motion.face.weight*this.appearance.expressionStrength)} : motion.face;
+        this.faces?.apply(manager, face, playback, elapsed);
+      }
+      this.host.dataset.mouth = mouth.toFixed(3);
     }
     if (this.vrm) {
       if (this.paused) {
@@ -526,8 +528,8 @@ export class VrmViewer {
     this.hands = null;
     this.uniform = null;
     this.renderer.domElement.removeEventListener("webglcontextlost", this.lost);
+    this.colours.dispose();
     if (this.vrm) VRMUtils.deepDispose(this.vrm.scene);
-    this.originalColors.clear();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
@@ -546,8 +548,7 @@ export class NativeA1Renderer {
       failed,
       true,
     );
-    this.viewer.setPalette(appearance.palette);
-    this.viewer.setHeadRatio(appearance.headRatio);
+    this.viewer.setAppearance(appearance);
   }
   update(presentation: Presentation) {
     this.viewer.present(presentation);

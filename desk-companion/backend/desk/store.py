@@ -192,6 +192,8 @@ class Store:
             for statement in bootstrap.split(";"):
                 if statement.strip():
                     conn.execute(statement)
+            from .inbox_state import install as install_inbox_state
+            install_inbox_state(conn,"calendar")
             initialize_watch_schema(conn, legacy=existing and schema_version == 1)
             if target_version == SCHEMA_VERSION and schema_version != SCHEMA_VERSION:
                 initialize_public_capture_schema(conn)
@@ -573,7 +575,9 @@ class Store:
     def reminder_list(self, conn, settings):
         result = []
         for row in conn.execute(
-            "SELECT * FROM reminders WHERE status IN ('due','snoozed') ORDER BY due_at DESC LIMIT 100"
+            """SELECT r.*, i.state AS inbox_state FROM reminders r LEFT JOIN inbox_items i
+               ON i.kind='calendar' AND i.item_id=r.id WHERE r.status IN ('due','snoozed') AND COALESCE(i.state,'unread') != 'cleared'
+               ORDER BY r.due_at DESC LIMIT 100"""
         ):
             try:
                 event = self.event(conn, row["event_id"])

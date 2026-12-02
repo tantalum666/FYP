@@ -63,7 +63,7 @@ export function NoticeInbox({
               ? Moon
               : Bell;
         return (
-          <article className="inbox-group" key={key}>
+          <article className={items.every(item => item.read) ? "inbox-group is-read" : "inbox-group"} key={key}>
             <button
               className="inbox-group-toggle"
               type="button"

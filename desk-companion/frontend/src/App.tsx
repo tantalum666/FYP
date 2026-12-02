@@ -26,7 +26,6 @@ import {
   request,
   retryPending,
 } from "./api";
-import { DiagnosticsPanel } from "./diagnostics.tsx";
 import { dayISO, savedEventPosition, viewRange } from "./dates";
 import type { Language, Page, Snapshot, Translate, View } from "./types";
 import {
@@ -93,9 +92,7 @@ export function App() {
         : "week",
   );
   const deviceLayout = query.get("surface") === "device";
-  const pages = nav.filter(
-    (item) => item.id !== "diagnostics" || !deviceLayout,
-  );
+  const pages = nav;
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null),
     [connection, setConnection] = useState<"connecting" | "online" | "offline">(
       "connecting",
@@ -432,7 +429,8 @@ export function App() {
     );
   const visible = loadedRange === startISO + "/" + endISO ? snapshot : null;
   const dueCount =
-    snapshot?.reminders.filter((r) => r.status === "due").length ?? 0;
+    snapshot?.reminders.filter((r) => r.status === "due" && !["read","cleared"].includes(r.inbox_state ?? "")).length ?? 0;
+  const inboxBadge = inbox.bulk?.badge ?? (dueCount + inbox.total);
   return (
     <div
       className={`app-shell conversation-shell ${page === "assistant" ? "home-open" : "desk-workspace"} ${deviceLayout ? "device-layout" : ""} ${navigationOpen ? "navigation-open" : ""} ${pinned && railCollapsed ? "rail-compact" : ""}`}
@@ -454,8 +452,7 @@ export function App() {
         collapsed={railCollapsed}
         onCollapse={toggleRail}
         connection={connection}
-        count={dueCount + inbox.total}
-        showDiagnostics={!deviceLayout}
+        count={inboxBadge}
         language={language}
         onLanguage={setLanguage}
         onPage={goPage}
@@ -518,7 +515,7 @@ export function App() {
                   : t("Connecting to desk…", "正在连接桌面…")}
             </span>
             <button
-              className={`reminder-button ${dueCount + inbox.total ? "has-due" : ""}`}
+              className={`reminder-button ${inboxBadge ? "has-due" : ""}`}
               aria-label={t("Open reminders", "打开提醒")}
               title={t("Reminders and updates", "提醒与动态")}
               onClick={() =>
@@ -526,8 +523,8 @@ export function App() {
               }
             >
               <Bell size={19} />
-              {dueCount + inbox.total > 0 && (
-                <span>{dueCount + inbox.total}</span>
+              {inboxBadge > 0 && (
+                <span>{inboxBadge}</span>
               )}
             </button>
           </div>
@@ -746,9 +743,6 @@ export function App() {
                   }
                 />
               )}
-              {page === "diagnostics" && (
-                <DiagnosticsPanel t={t} language={language} />
-              )}
             </>
           ))}
       </main>
@@ -779,8 +773,8 @@ export function App() {
             >
               <span className="dock-icon">
                 <Icon />
-                {id === "inbox" && dueCount + inbox.total > 0 && (
-                  <small>{dueCount + inbox.total}</small>
+                {id === "inbox" && inboxBadge > 0 && (
+                  <small>{inboxBadge}</small>
                 )}
               </span>
               {t(en, zh)}

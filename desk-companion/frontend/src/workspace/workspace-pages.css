@@ -783,3 +783,14 @@
 .phone-agenda .calendar-task-deadline, .daily-agenda .calendar-task-deadline { min-height: 44px; }
 .inbox-plan-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1rem; row-gap: .25rem; }
 .desk-workspace .time-grid-head button { color: var(--ink); }
+.inbox-bulk-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+  margin-block: .25rem 1rem;
+}
+.inbox-bulk-actions button { min-height: 36px; }
+.inbox-group.is-read .inbox-group-toggle strong { font-weight: 450; }
+
+.inbox-bulk-result { color: var(--muted, currentColor); font-size: .85rem; margin: 0 0 .6rem; }

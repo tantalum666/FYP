@@ -1,5 +1,6 @@
 import { encodeVoiceImage } from "./vision.ts";
 import { microphoneConstraints } from "./media/microphone.ts";
+import { acknowledgeWake, type TakeWakeInput } from "./media/wakeInput.ts";
 import { OutputMeter } from "../companion/output.ts";
 import {
   CaptureTimeline,
@@ -74,6 +75,7 @@ export class VoiceAudio {
   private audioSent = false;
   private mode: "text" | "voice" = "voice";
   private captureGeneration = 0;
+  private wakeBoundary: number | null = null;
   private pendingCapture: Array<{ pcm: ArrayBuffer; endAt: number }> = [];
   private pendingCaptureBytes = 0;
   private pendingSpeech = false;
@@ -100,14 +102,23 @@ export class VoiceAudio {
       conversationId?: string;
       taskId?: string;
       wakeTriggered?: boolean;
+      takeWakeInput?: TakeWakeInput;
     } = {},
   ) {
     if (this.started || this.stopped) return;
     this.started = true;
     this.mode = options.mode ?? "voice";
     try {
-      if (this.mode === "voice")
-        await this.prepareCapture(options.wakeTriggered === true);
+      if (this.mode === "voice") {
+        const handoff = options.wakeTriggered ? options.takeWakeInput?.() : undefined;
+        if (handoff) {
+          this.context = handoff.context; this.stream = handoff.stream;
+          this.wakeBoundary = handoff.detectedAt;
+          this.inputNode = handoff.input; this.capture = handoff.capture; this.muteNode = handoff.mute;
+          this.bindCapture();
+          acknowledgeWake(this.context);
+        } else await this.prepareCapture(options.wakeTriggered === true);
+      }
       if (this.stopped) return;
       // Permission may take as long as the user needs. Bound network/setup work
       // only after it is granted; cancellation is checked after every await.
@@ -224,6 +235,12 @@ export class VoiceAudio {
       if (this.stopped || this.mode !== "voice") return;
       const pcm =
         event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
+      if (this.wakeBoundary !== null) {
+        // A queued pre-detection worklet event can arrive after switching listeners.
+        if (event.data instanceof ArrayBuffer || !Number.isFinite(event.data.end_context_time) ||
+            event.data.end_context_time - pcm.byteLength / 32000 < this.wakeBoundary) return;
+        this.wakeBoundary = null;
+      }
       const endAt =
         performance.now() +
         (event.data instanceof ArrayBuffer
@@ -438,6 +455,7 @@ export class VoiceAudio {
     await this.waitReady();
   }
   private stopCapture() {
+    this.wakeBoundary = null;
     this.captureGeneration++;
     this.pendingCapture = [];
     this.pendingCaptureBytes = 0;

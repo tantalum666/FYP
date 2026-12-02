@@ -11,6 +11,8 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends
 
+from . import inbox_state
+from .inbox_state import InboxAction
 from .calendar import iso
 from .notification_preview import new_message, notification_preview, web_envelope
 from .store import DomainError, encode
@@ -188,6 +190,7 @@ class Notifier:
                 "CREATE UNIQUE INDEX IF NOT EXISTS notice_inbox_source ON notice_inbox(source) "
                 "WHERE source IS NOT NULL"
             )
+            inbox_state.install(conn,"notice")
 
     def preview(self, ident):
         return notification_preview(self.runtime, ident) if self.runtime else new_message(ident)
@@ -262,8 +265,9 @@ class Notifier:
 
         with self.store.connection() as conn:
             if open_only:
-                scope = "source IS NULL AND state='open'"
-                total = conn.execute(f"SELECT count(*) FROM notice_inbox WHERE {scope}").fetchone()[0]
+                scope = "n.source IS NULL AND n.state='open' AND i.state!='cleared'"
+                source = "notice_inbox n JOIN inbox_items i ON i.kind='notice' AND n.id=i.item_id"
+                total = conn.execute(f"SELECT count(*) FROM {source} WHERE {scope}").fetchone()[0]
                 params = ()
                 if before:
                     anchor = conn.execute(
@@ -271,27 +275,29 @@ class Notifier:
                     ).fetchone()
                     if not anchor:
                         raise DomainError("NOTICE_NOT_FOUND", 404)
-                    scope += " AND (created_at < ? OR (created_at = ? AND id > ?))"
+                    scope += " AND (n.created_at < ? OR (n.created_at = ? AND n.id > ?))"
                     params = (anchor["created_at"], anchor["created_at"], anchor["id"])
                 rows = conn.execute(
-                    f"SELECT * FROM notice_inbox WHERE {scope} ORDER BY created_at DESC,id LIMIT 21",
+                    f"SELECT n.*, i.state AS inbox_state FROM {source} WHERE {scope} ORDER BY n.created_at DESC,n.id LIMIT 21",
                     params,
                 ).fetchall()
                 return {
                     "total": total,
+                    "bulk": inbox_state.summary(conn),
                     "next": rows[19]["id"] if len(rows) > 20 else None,
                     "notices": [
                         {**self._inbox_projection({**json.loads(row["content"]), "state": row["state"]}),
-                         "created_at": row["created_at"]}
+                         "created_at": row["created_at"], "read": row["inbox_state"]=="read"}
                         for row in rows[:20]
                     ],
                 }
             rows = conn.execute(
-                "SELECT * FROM notice_inbox WHERE source IS NULL ORDER BY created_at DESC, id LIMIT 20"
+                """SELECT n.*,i.state AS inbox_state FROM notice_inbox n LEFT JOIN inbox_items i ON i.kind='notice' AND i.item_id=n.id
+                   WHERE n.source IS NULL AND COALESCE(i.state,'unread')!='cleared' ORDER BY n.created_at DESC,n.id LIMIT 20"""
             ).fetchall()
         return {
             "notices": [
-                self._inbox_projection({**json.loads(row["content"]), "state": row["state"]})
+                self._inbox_projection({**json.loads(row["content"]), "state": row["state"], "read":row["inbox_state"]=="read"})
                 for row in rows
             ]
         }
@@ -344,8 +350,9 @@ def claim_device_notice(store, conn, client_id: str, zone: str):
         return None
     now = iso(store.clock())
     row = conn.execute(
-        "SELECT * FROM device_notices WHERE claimed_by IS NULL AND expires_at>? "
-        "ORDER BY created_at, id LIMIT 1",
+        """SELECT d.* FROM device_notices d LEFT JOIN inbox_items i ON i.kind='notice' AND i.item_id=d.id
+           WHERE d.claimed_by IS NULL AND d.expires_at>? AND COALESCE(i.state,'unread')='unread'
+           ORDER BY d.created_at,d.id LIMIT 1""",
         (now,),
     ).fetchone()
     while row:
@@ -372,8 +379,9 @@ def claim_device_notice(store, conn, client_id: str, zone: str):
             content = json.loads(row["content"])
             return {"id": row["canonical_id"], "timezone": zone, **content}
         row = conn.execute(
-            "SELECT * FROM device_notices WHERE claimed_by IS NULL AND expires_at>? "
-            "ORDER BY created_at, id LIMIT 1",
+            """SELECT d.* FROM device_notices d LEFT JOIN inbox_items i ON i.kind='notice' AND i.item_id=d.id
+               WHERE d.claimed_by IS NULL AND d.expires_at>? AND COALESCE(i.state,'unread')='unread'
+               ORDER BY d.created_at,d.id LIMIT 1""",
             (now,),
         ).fetchone()
     return None
@@ -385,6 +393,10 @@ def notice_routes(runtime, owner, operation_id):
     @router.get("")
     def listing(open_only: bool = False, before: str | None = None):
         return runtime.notify.listing(open_only=open_only, before=before)
+
+    @router.post("/bulk")
+    def bulk(payload: InboxAction, key=Depends(operation_id)):
+        return inbox_state.apply(runtime.store,payload,key)
 
     @router.get("/{notice_id}/preview")
     def preview(notice_id: str):
