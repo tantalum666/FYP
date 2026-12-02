@@ -167,7 +167,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         }
 
     def audio(self, value):
-        pcm = self.resampler.convert(base64.b64decode(value, validate=True))
+        return self.pcm_audio(base64.b64decode(value, validate=True))
+
+    def pcm_audio(self, raw):
+        pcm = self.resampler.convert(raw)
         return {"type": "session.input_audio.append", "audio": base64.b64encode(pcm).decode()}
 
     def fare_readback(self, minor, *, review_sentence=None):
@@ -264,6 +267,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 if error.get("type") == "invalid_request_error"
                 else "VOICE_PROVIDER_ERROR"
             )
+            if error.get("code") == "input_audio_rate_limit_exceeded":
+                code = "VOICE_INPUT_RATE_LIMITED"
             return [{"type": "error", "code": code}]
         if kind == "session.started":
             model = data.get("session", {}).get("model")

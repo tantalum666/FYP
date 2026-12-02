@@ -1262,7 +1262,8 @@ export function AssistantPanel({
         }
         if (event.type === "error") {
           if (["VOICE_TURN_TIMEOUT", "VOICE_PLAYBACK_UNCONFIRMED", "VOICE_CONNECT_TIMEOUT", "VOICE_CONNECTION_FAILED",
-            "AUDIO_CONNECTION_SLOW", "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
+            "AUDIO_CONNECTION_SLOW", "VOICE_INPUT_RATE_LIMITED", "VOICE_INPUT_BACKLOG",
+            "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
             wake.rearm();
           } else wake.failed();
           modeSwitching.current = false;

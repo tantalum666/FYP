@@ -43,6 +43,7 @@ from .voice_protocols import (
 )
 from .openai_spend import VOICE, voice_estimate
 from .openai_live import OpenAILiveProtocol, OPENAI_LIVE_ENDPOINT
+from .live_audio_input import LiveAudioInput
 from .openai_voice import OpenAIRealtimeProtocol, OPENAI_REALTIME_ENDPOINT, OPENAI_REALTIME_MODELS
 from .voice_media import MAX_IMAGE_BASE64, jpeg_image
 from .voice_turns import VoiceTurns
@@ -333,6 +334,7 @@ class VoiceService:
         grounding_retries = set()
         turns = self.turn_factory()
         turns.continuous_speech = isinstance(protocol, OpenAILiveProtocol) and mode == "voice"
+        live_input = LiveAudioInput() if turns.continuous_speech else None
         caption_turns = {}
         allow_memory = principal["kind"] in {"owner", "agent"}
         revision, facts = memory_context(self.runtime, allow_memory)
@@ -630,7 +632,10 @@ class VoiceService:
                                 * 1.3
                             ):
                                 raise DomainError("AUDIO_RATE_LIMIT", 429)
-                            await send_provider(protocol.audio(message["audio"]))
+                            if live_input is not None:
+                                live_input.append(chunk)
+                            else:
+                                await send_provider(protocol.audio(message["audio"]))
                         elif message.get("type") in {"vision_start", "vision_stop", "image"}:
                             if isinstance(protocol, OpenAILiveProtocol):
                                 raise DomainError("VOICE_VISION_NOT_ALLOWED", 403)
@@ -1278,12 +1283,22 @@ class VoiceService:
                     asyncio.create_task(fn())
                     for fn in (receive_client, receive_provider, receive_tools, deadline)
                 ]
+                input_sender = None
+                if live_input is not None:
+                    input_sender = asyncio.create_task(
+                        live_input.forward(lambda pcm: send_provider(protocol.pcm_audio(pcm)))
+                    )
+                    tasks.append(input_sender)
                 tasks.append(asyncio.create_task(client_gone.wait()))
                 try:
                     done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                     for task in done:
                         task.result()
                 finally:
+                    if input_sender is not None:
+                        live_input.close()
+                        input_sender.cancel()
+                        await asyncio.gather(input_sender, return_exceptions=True)
                     if isinstance(protocol, OpenAILiveProtocol):
                         dispatcher.stop_accepting()
                         protocol.closing = True
@@ -1365,6 +1380,7 @@ class VoiceService:
                             "model": self.config.model,
                             "seconds": round(time.monotonic() - self.started, 1),
                             "input_audio_seconds": round(input_bytes / 32000, 1),
+                            **({"input_transport": live_input.report()} if live_input is not None else {}),
                             "provider_connected": provider_connected,
                             "budget_ref": session_id if voice_reserved else None,
                             "prebuffer_allowance_ms": prebuffer_ms,
