@@ -313,7 +313,7 @@ export function AssistantPanel({
     priorHomeGeneration.current = generation;
   }, [data?.home_history?.generation, taskId]);
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
-    !!data?.personal_context_visible, !suspended && !offline && !stale);
+    !!data?.personal_context_visible, !suspended && !reconnecting);
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
   async function selectOriginal(source: {proposal_id?: string; job_id?: string}) {
     if (await liveFlight.select(source)) {
@@ -473,7 +473,7 @@ export function AssistantPanel({
     !!data?.voice.configured &&
     (data.voice.supports_text ?? data.voice.provider === "qwen_omni") &&
     owner.current;
-  const unavailable = !data || offline || stale;
+  const unavailable = !data || reconnecting;
   const wake = useAliceWake({
     available:
       owner.current &&
@@ -1474,7 +1474,7 @@ export function AssistantPanel({
       : orderStatus(homeOrder, t)
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
-  const liveCard = !suspended && !stale && !offline && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
+  const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
     ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {

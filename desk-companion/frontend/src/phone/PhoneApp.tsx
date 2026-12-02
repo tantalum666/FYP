@@ -37,7 +37,7 @@ import "./phone.css";
 
 export function PhoneApp() {
   const pendingOperation = usePendingWrite();
-  const { data, offline, stale, refresh: refreshWorkspace } = useWorkspace();
+  const { data, offline, stale, reconnecting, refresh: refreshWorkspace } = useWorkspace();
   const assistantGuard = useDraftState();
   const [localWaiting,setLocalWaiting]=useState(false);
   const [language, setLang] = useState<Language>(() =>
@@ -199,9 +199,9 @@ export function PhoneApp() {
     const revoke=()=>{calendarRead.current++};
     window.addEventListener("desk:session",revoke);
     return ()=>{revoke();window.removeEventListener("desk:session",revoke);};
-  },[session,panel,conversation,assistantGuard.busy,assistantGuard.dirty,data?.personal_context_visible,offline,stale]);
+  },[session,panel,conversation,assistantGuard.busy,assistantGuard.dirty,data?.personal_context_visible,reconnecting]);
   function reviewPage(target: ReviewPage, id?: string) {
-    if (assistantGuard.dirty || assistantGuard.busy || offline || stale) return;
+    if (assistantGuard.dirty || assistantGuard.busy || reconnecting) return;
     setReminders(false);
     if (target === "assistant") { focusNotice(id); showConversation(); return; }
     if (target === "memory") { selectMemory(id); pushPanel("memory"); return; }
@@ -210,7 +210,7 @@ export function PhoneApp() {
     setRootPanel("plan");
   }
   async function openCalendarCitation(ref:string) {
-    if (!data?.personal_context_visible || offline || stale || assistantGuard.dirty || assistantGuard.busy) return;
+    if (!data?.personal_context_visible || reconnecting || assistantGuard.dirty || assistantGuard.busy) return;
     const read=++calendarRead.current;
     try {
       const found=await citedCalendarOccurrence(ref,zone);
@@ -254,6 +254,7 @@ export function PhoneApp() {
     >
       <PhoneHome
         t={t}
+        classroom={data?.classroom_commerce === true}
         active={
           environment.visible && !environment.blocked && !conversation && !panel
         }
@@ -262,7 +263,7 @@ export function PhoneApp() {
         listening={localWaiting}
         obscured={conversation || !!panel}
         connection={
-          offline || stale ? "offline" : data ? "online" : "connecting"
+          offline ? "offline" : data && !reconnecting ? "online" : "connecting"
         }
         onPlan={() => choosePanel("plan")}
         onMore={() => choosePanel("more")}
