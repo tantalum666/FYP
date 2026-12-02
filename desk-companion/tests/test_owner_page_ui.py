@@ -99,8 +99,8 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
                 executable_path=CHROME, headless=True, args=["--no-sandbox"]
             )
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
-            page.goto(f"http://127.0.0.1:{WEB_PORT}/", wait_until="domcontentloaded")
-            page.get_by_role("button", name="Tasks").wait_for(timeout=30000)
+            page.goto(f"http://127.0.0.1:{WEB_PORT}/?page=assistant&conversation=open", wait_until="domcontentloaded")
+            page.get_by_role("textbox", name="Message the assistant").filter(visible=True).wait_for(timeout=30000)
             assert page.locator("textarea").count() >= 1
             assert page.evaluate(
                 "() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"
@@ -126,17 +126,15 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
                 }"""
             )
             assert prepared["ok"], prepared
-            page.get_by_role("button", name="More assistant options").click()
-            page.get_by_role("button", name="Computer actions & activity").click()
             page.get_by_role("button", name="Take over").wait_for(timeout=30000)
             activity = page.locator(
-                "section.assistant-secondary:not([hidden]) article.assistant-action-card"
+                "section.assistant-chat:not([hidden]) article.assistant-action-card"
             )
             expect(activity).to_have_count(1, timeout=15000)
             expect(activity.locator("text=Waiting for you")).to_have_count(1, timeout=15000)
             assert page.evaluate(
                 """() => {
-                  const card = document.querySelector("section.assistant-secondary:not([hidden]) .assistant-action-card");
+                  const card = document.querySelector("section.assistant-chat:not([hidden]) .assistant-action-card");
                   return !!card && card.scrollWidth <= card.clientWidth + 1;
                 }"""
             )
@@ -144,7 +142,7 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
             # Paused and held cards share state-owner_takeover. The typing
             # control is rendered only after this panel reloads the held phase.
             held = page.locator(
-                "section.assistant-secondary:not([hidden]) article.assistant-action-card.state-owner_takeover"
+                "section.assistant-chat:not([hidden]) article.assistant-action-card.state-owner_takeover"
             )
             typing = held.get_by_label("Type on this page")
             hand_back = held.get_by_role("button", name="Hand back")
@@ -156,7 +154,7 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
             chat = page.locator(
                 "section.assistant-chat[hidden] article.assistant-action-card.state-owner_takeover"
             )
-            expect(chat).to_have_count(1, timeout=15000)
+            expect(chat).to_have_count(0, timeout=15000)
             shots = evidence_root("browser-artifacts")
             shots.mkdir(parents=True, exist_ok=True)
             qa = evidence_root("2026-11-24-owner-page-handoff")
@@ -167,7 +165,7 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
             page.wait_for_timeout(300)
             assert page.evaluate(
                 """() => {
-                  const card = document.querySelector("section.assistant-secondary:not([hidden]) .owner-page-controls");
+                  const card = document.querySelector("section.assistant-chat:not([hidden]) .owner-page-controls");
                   const width = document.documentElement.clientWidth;
                   const doc = document.documentElement.scrollWidth <= width + 1;
                   if (!card) return false;
@@ -182,10 +180,9 @@ def test_hold_card_on_desktop_and_narrow_screen(tmp_path):
             for child, command in _descendants(worker.channel.process.pid):
                 if "chrome" in command.lower():
                     os.kill(child, 9)
-            visible = page.locator("section.assistant-secondary:not([hidden])")
+            visible = page.locator("section.assistant-chat:not([hidden])")
             visible.locator(".error-message", has_text="The page closed").wait_for(timeout=20000)
             visible.get_by_role("button", name="Check result").wait_for()
-            page.get_by_role("button", name="Back to chat").click()
             conversation = page.get_by_label("Conversation", exact=True)
             conversation.locator(".error-message", has_text="The page closed").wait_for(
                 timeout=15000

@@ -454,13 +454,16 @@ class TextAssistant:
                 google_read=google_read,
                 activity=activity,
             )
-            if (
-                not activity.replayed
-                and allow_memory
-                and principal
-                and self.runtime.personal_context.visible(principal)
-            ):
-                reply = {**reply, "turn_work": reply.get("turn_work") or activity.snapshot()}
+            if allow_memory and principal and self.runtime.personal_context.visible(principal):
+                work = reply.get("turn_work")
+                if work is None and not activity.replayed:
+                    work = activity.snapshot()
+                chats = self.runtime.voice.conversations
+                current = chats.entries.get(reply.get("conversation_id"))
+                if current and current.owner == chats.owner(principal):
+                    work = current.turn_work(key, work)
+                if work is not None:
+                    reply = {**reply, "turn_work": work}
             return reply
 
     def _scoped_message(
@@ -507,7 +510,8 @@ class TextAssistant:
                     cached = self._lookup_reply(db, key, fingerprint, payload.language)
                     activity.replayed = cached is not None
                     return quiet_chat.turn(
-                        self.runtime, db, payload, principal, revision, catch_up, cached, key, fingerprint
+                        self.runtime, db, payload, principal, revision, catch_up, cached, key, fingerprint,
+                        elapsed=activity.elapsed,
                     )
             cached = self._cached_reply(payload, key, allow_memory)
             activity.replayed = cached is not None

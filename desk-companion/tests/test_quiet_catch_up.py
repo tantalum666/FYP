@@ -208,7 +208,10 @@ def test_streamed_order_flight_and_work_recap_acknowledges_only_the_displayed_ch
     en = message(d.client, ASK, chat.id, key="read", stream=True)
     assert all(s in zh["message"] for s in ("退款已核实", "机票报价有变", "工作已完成"))
     assert all(s in en["message"] for s in ("refund was verified", "fare changed", "work run finished"))
-    assert set(zh) == set(en) == {"kind", "mode", "message", "saved", "conversation_id", "catch_up_ref"}
+    assert set(zh) == set(en) == {"kind", "mode", "message", "saved", "conversation_id", "catch_up_ref", "turn_work"}
+    for result in (zh, en):
+        assert set(result["turn_work"]) == {"elapsed_ms", "steps"}
+        assert result["turn_work"]["elapsed_ms"] >= 0 and result["turn_work"]["steps"] == []
     assert en["kind"] == "quiet_catch_up" and not en["saved"]
     assert not any(s in json.dumps(en) for s in ("buyer@", "Example Street", "FR4315", "3543", "4242", task))
     assert message(d.client, ASK, chat.id, key="read", stream=True) == en
@@ -380,6 +383,6 @@ def test_legacy_inbox_and_existing_terminal_order_are_not_backfilled(desk):
     app = d.boot()
     app.state.runtime.shop_orders.enabled = False
     client = client_for(app, d.client.cookies[COOKIE])
-    assert client.get("/api/notices").json()["notices"] == [dict(notice.payload(), state="open")]
+    assert client.get("/api/notices").json()["notices"] == [dict(notice.payload(), state="open", read=False)]
     assert message(client, ASK, chat.id)["message"] == "There are no unread updates from quiet hours."
     assert inbox(d) == []

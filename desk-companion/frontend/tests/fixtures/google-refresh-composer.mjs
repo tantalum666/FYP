@@ -57,7 +57,10 @@ const commerce = {
   tracked: {}, hasShortlist: { current: false }, rows: [], refresh: async () => [], restore: async () => null, clear: noop,
 };
 const mocks = {
-  react: { ...hooks.react, useLayoutEffect: hooks.react.useEffect },
+  react: { ...hooks.react, useLayoutEffect: hooks.react.useEffect,
+    // The ordinary composer declares an on-demand camera surface. This case never opens it.
+    lazy: () => () => { throw new Error("Unexpected camera surface in the calendar status case"); },
+  },
   "../api": api,
   "./WorkspaceContext": { useWorkspace: () => view },
   "./conversationTranscript": transcript,

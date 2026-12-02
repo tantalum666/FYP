@@ -103,7 +103,7 @@ class Desk:
         terms = TERMS | changes
         self.session.next_calls = [("sandbox_flight_quote", terms)]
         return self.ask(
-            key, f"Find flight {terms['flight_number']} to {terms['destination']} on {DAY}", chat
+            key, f"Find sandbox flight {terms['flight_number']} to {terms['destination']} on {DAY}", chat
         )
 
     def reviews(self, chat):
@@ -247,7 +247,7 @@ def test_two_unrelated_lists_and_repeated_flight_numbers_require_an_explicit_cho
         ("sandbox_flight_quote", TERMS | {"destination": "SIN", "flight_number": "FA888"})
     ]
     second = desk.ask(
-        "another-trip", f"Find flight FA888 to SIN on the {int(DAY[-2:])}th ({DAY})", chat
+        "another-trip", f"Find sandbox flight FA888 to SIN on the {int(DAY[-2:])}th ({DAY})", chat
     )
     assert offered(second) == ["FA102", "FA201"]
     for key, message in [("ordinal", "take the second one"), ("number", "select FA102")]:
@@ -343,7 +343,7 @@ def test_scope_forgetting_and_closed_lists_block_old_choices_and_cached_replay(s
         foreign.ask("guess", "show my original flight options", chat, status=404)["error"]["code"]
         == "CONVERSATION_NOT_FOUND"
     )
-    foreign.ask("initial", f"Find flight FA999 to HND on {DAY}", status=404)
+    foreign.ask("initial", f"Find sandbox flight FA999 to HND on {DAY}", status=404)
     desk.ask("cancel", "cancel flight list 1", chat)
     assert "no open" in desk.ask("late", "take the second one", chat)["message"]
     assert "closed" in desk.initial()["message"]
@@ -356,7 +356,7 @@ def test_scope_forgetting_and_closed_lists_block_old_choices_and_cached_replay(s
     ).is_success
     assert desk.reviews(chat) == {"has_flight_shortlist": False, "rows": []}
     desk.ask("after-forget", "show flight list 2", chat, status=404)
-    desk.ask("another", f"Find flight FA999 to HND on {DAY}", chat, status=404)
+    desk.ask("another", f"Find sandbox flight FA999 to HND on {DAY}", chat, status=404)
     assert len(desk.inventory.searches) == 2
 
 

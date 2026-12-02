@@ -15,7 +15,7 @@ from .conversation import memory_context
 from .openai_transport import REFUSED_CREATION, rejection_reason
 from .openai_transport import numeric_usage
 from .openai_spend import TEXT_STAGE, token_estimate
-from .openai_sessions import SESSION_ID, SessionAPI, SessionEvents, digest
+from .openai_sessions import SESSION_ID, SessionAPI, SessionEvents, creation_limit_rejected, digest
 from .store import DomainError, encode
 from .text_session_store import TextSessionStore
 from .tool_policy import (
@@ -314,7 +314,7 @@ class TextSessions:
                                     else "OpenAI does not offer this service from the current connection’s region."
                                 ),
                             }
-                    if error.response.extensions.get("desk_session_limit_rejected"):
+                    if creation_limit_rejected(error.response):
                         return {
                             "mode": "ai",
                             "kind": "clarify",

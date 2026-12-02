@@ -99,7 +99,9 @@ def test_a_fake_sender_obeys_quiet_hours_dedupe_and_revocation(tmp_path):
     assert notifier.publish(_notice(), quiet=False)[1]["status"] == "delivered"
     assert len(recording.calls) == 1
     plain = decrypt(recording.calls[0][1], private, b64url_decode(auth))
-    assert json.loads(plain)["title"] == "Morning briefing"
+    assert json.loads(plain)["title"] == "Alice"
+    assert json.loads(plain)["body"] == "You have a new message."
+    assert b"Morning briefing" not in plain
     assert notifier.publish(_notice(), quiet=False)[1]["status"] == "duplicate"
     assert len(recording.calls) == 1
     service.revoke(saved["id"], "revoke")

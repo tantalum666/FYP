@@ -145,7 +145,7 @@ def validate_bundle(bundle, *, task_ids: set[str]) -> dict:
     by_id = {row["id"]: row for row in connections}
     if len(by_id) != len(connections):
         raise ValueError("Invalid shopping backup")
-    holds = validate_holds(bundle.get("notice_holds", []), by_id)
+    holds = validate_holds(bundle.get("notice_holds", []), by_id, task_ids)
     subjects = []
     subject_keys = set()
     for row in bundle["subjects"]:

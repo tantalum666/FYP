@@ -94,8 +94,10 @@ def run_journey(page, origin, shot):
         assert "contract dates differ" not in cue.inner_text().lower()
     page.get_by_role("button", name="Conversation", exact=True).click()
     page.wait_for_timeout(500)
-    expect(page.locator(".initiative-message")).to_have_count(0, timeout=15000)
-    assert "contract dates differ" not in page.locator("body").inner_text().lower()
+    expect(page.get_by_role("article", name="Proactive suggestion")).to_have_count(0, timeout=15000)
+    # The owner can still revisit an acknowledged suggestion in conversation history.
+    expect(page.get_by_role("article", name="Acknowledged suggestion")).to_have_count(1)
+    expect(page.get_by_role("button", name="Follow up on this")).to_have_count(0)
     return overflow
 
 
