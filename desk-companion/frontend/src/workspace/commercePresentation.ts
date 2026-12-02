@@ -43,11 +43,13 @@ export type SandboxShop = {
   approved_minor: number | null;
   unavailable_product?: string;
   unavailable_reason?: string;
-  catalogue?: { search?: string; quantity: number; currency?: string; budget_minor?: number };
+  catalogue?: Partial<import("./CatalogueFilter").CatalogueQuery>;
   cart_adjusted?: boolean;
+  previous_purchase_minor?: number;
   needs_edit_details?: boolean;
   budget_minor?: number;
   edit_lines?: { product: string; name: string; quantity: number }[];
+  comparison?: {checked: number; eligible: number; limited: boolean};
   catalogue_items?: { sku: string; name: string }[];
   can_search_again?: boolean;
   alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; subtotal_minor?: number; requires_delivery?: boolean; basket_items?: { name: string; sku: string; quantity: number }[] }[];
@@ -240,6 +242,12 @@ export function shopTitle(q: ShopQuote, t: Translate): string {
 }
 
 export function shopStatus(row: SandboxShop, t: Translate): string {
+  if (row.state === "choosing" && row.catalogue && !row.alternatives?.length) {
+    if (row.unavailable_reason === "SHOP_BROWSE_REFINE") return t("Refine the shop search", "请缩小商品搜索范围");
+    if (row.unavailable_reason === "SHOP_OVER_BUDGET") return t("No verified choice within this budget","当前预算内没有已核实的报价");
+    if (row.unavailable_reason === "SHOP_PROVIDER_UNAVAILABLE") return t("Waiting for the store","暂未取得商店报价");
+    return t("No matching products","没有符合条件的商品");
+  }
   if (row.state === "choosing" && row.catalogue) return t("Test shop · Compare delivered prices", "测试商店 · 比较含运费总价");
   if (row.state === "revising") return t("Repricing your basket", "正在核对新清单");
   if (row.state === "edit_unavailable") {

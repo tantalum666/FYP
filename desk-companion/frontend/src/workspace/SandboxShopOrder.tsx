@@ -1,3 +1,4 @@
+import { CatalogueFilters, type CatalogueQuery } from "./CatalogueFilter";
 import type { Translate } from "../types";
 import {
   hkd,
@@ -15,12 +16,14 @@ export function SandboxShopCard({
   busy,
   onDecision,
   onEditBasket,
+  onFilterCatalogue,
 }: {
   order: SandboxShop;
   t: Translate;
   busy: boolean;
   onDecision: (text: string, review: CommerceRef) => void;
   onEditBasket?: (review: CommerceRef) => void;
+  onFilterCatalogue?: (message:string,review:CommerceRef,query:CatalogueQuery) => void;
 }) {
   const { quote: q, receipt: r } = order;
   const choose = (message: string) =>
@@ -37,8 +40,15 @@ export function SandboxShopCard({
       <strong>{shopStatus(order, t)}</strong>
       {order.state === "choosing" && (
         <>
+          {order.catalogue && onFilterCatalogue &&
+            <CatalogueFilters key={order.version} t={t} disabled={busy} original={order.catalogue}
+              onSearch={(message,query)=>onFilterCatalogue(message,reviewRef(order,"shop"),query)}/>}
+          {order.comparison && (order.comparison.limited || order.comparison.eligible > 3) && <p>
+            {t(`Checked ${order.comparison.checked} products. Showing ${order.alternatives?.length ?? 0} verified choices by total price.`,
+               `已核对 ${order.comparison.checked} 款商品，按整单价格展示 ${order.alternatives?.length ?? 0} 个已核实的选项。`)}
+          </p>}
           {order.catalogue?.budget_minor != null && <p>{t("Budget including delivery","含运费预算")} {hkd(order.catalogue.budget_minor)}</p>}
-          {order.unavailable_reason && <p role="status">{t("That choice is no longer available.", "刚选的方案已不可用。")}</p>}
+          {order.unavailable_reason && !!order.alternatives?.length && <p role="status">{t("That choice is no longer available.", "刚选的方案已不可用。")}</p>}
           {order.alternatives?.map((option) => (
             <button type="button" className="commerce-choice" disabled={busy} key={option.number}
               onClick={() => choose(option.basket_items || order.catalogue ? t(`Select option ${option.number}`, `选择第${option.number}项`) : t(`Recheck ${option.sku} × ${option.quantity}`, `选 ${option.sku} × ${option.quantity}`))}>
@@ -144,6 +154,7 @@ export function SandboxShopCard({
       {atCheckout ? (
         <>
           <strong>{shopTitle(q, t)}</strong>
+          {order.previous_purchase_minor != null && <p>{t("Previous order total", "上次整单价")} {hkd(order.previous_purchase_minor)}</p>}
           {order.cart_adjusted && order.previous && <p>{t("Previous basket total","调整前整单")} {hkd(order.previous.terms.total_minor)}</p>}
           <p>
             {t("Items", "商品")} {hkd(terms.subtotal_minor)} ·{" "}

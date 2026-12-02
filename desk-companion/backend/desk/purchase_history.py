@@ -96,6 +96,16 @@ def lines_of(quote):
     ]
 
 
+def can_repeat_shop(row):
+    quote = row.get("quote") or {}
+    receipt = row.get("receipt") or {}
+    total = (quote.get("terms") or {}).get("total_minor")
+    return (row["state"] in {"completed", "refunded", "partially_refunded"}
+            and not row.get("receipt_stale") and not receipt.get("last_verified")
+            and receipt.get("test_mode") is True and type(total) is int and total > 0
+            and receipt.get("charged_minor") == total and bool(lines_of(quote)))
+
+
 def selected_offer(row):
     selected, offers = row.get("selected"), row.get("offers") or []
     return offers[selected - 1] if type(selected) is int and 1 <= selected <= len(offers) else {}
@@ -121,6 +131,7 @@ def describe(source, row, stamp, *, detail=False):
         lines = lines_of(quote)
         result.update(
             provider="woo_test",
+            can_repeat=can_repeat_shop(row),
             products=[line["name"] for line in lines[:2]],
             product_count=len(lines),
             net_minor=amount(receipt.get("net_minor")),
@@ -349,3 +360,7 @@ def requested_filter(message):
 
 def browses_test_shop(message):
     return normalize_message(message) in _WORDS["browse"]
+
+
+def repeats_shop(message):
+    return bool(re.fullmatch(_WORDS["repeat"], normalize_message(message), re.I))

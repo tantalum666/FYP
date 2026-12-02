@@ -12,6 +12,7 @@ import * as transcript from "../../src/workspace/conversationTranscript.ts";
 import * as presentation from "../../src/workspace/commercePresentation.ts";
 import { personalContextVisible } from "../../src/workspace/personal/types.ts";
 import { quietChatIntent } from "../../src/workspace/quietChat.ts";
+import * as purchaseLanguage from "../../src/workspace/purchaseLanguage.ts";
 
 const cookie = readFileSync(0, "utf8");
 const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
@@ -67,6 +68,7 @@ const mocks = {
   "./commercePresentation": presentation,
   "./personal/types": { personalContextVisible },
   "./quietChat": { quietChatIntent },
+  "./purchaseLanguage": purchaseLanguage,
   "./personal/responseFence": { ResponseFence },
   "./useLiveFlightReview": { useLiveFlightReview: () => ({ current: null, receive: noop, update: noop }) },
   "./LiveFlightCheckout": { startsFlightCheckout: () => false },

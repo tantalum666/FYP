@@ -3,10 +3,11 @@ import { useLiveFlightReview } from "./useLiveFlightReview";
 import { FlightChoices, OrderCard, OtherOrders } from "./CommerceConversation";
 import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef, type CalendarFlightChoice, type CommerceReview } from "./commercePresentation";
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
+import type { CatalogueQuery } from "./CatalogueFilter";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
 import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
 import { PurchaseHistory, type PurchaseFilter } from "./PurchaseHistory";
-import { opensPurchaseHistory, browsesTestShop } from "./purchaseLanguage";
+import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
 import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
@@ -852,7 +853,8 @@ export function AssistantPanel({
   async function send(e: React.FormEvent | null, choice?: {
     message: string; review?: CommerceRef; display?: string;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
-    basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery;
+    basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery; repeatShop?: string;
+    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery};
   }) {
     e?.preventDefault();
     if (
@@ -868,7 +870,7 @@ export function AssistantPanel({
     const submitted = choice ? choice.message : text.trim()
       ? text
       : t("Please review these files.", "请帮我看看这些文件。");
-    const opensCommerce = opensPurchaseHistory(submitted) || browsesTestShop(submitted);
+    const opensCommerce = opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
     const catchUpRef = catchUp === "ack"
@@ -936,6 +938,9 @@ export function AssistantPanel({
         ...(editing ? {basket_edit_target:{id:editing.id,version:editing.version,amount_minor:editing.amount_minor}} : {}),
         ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
         ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
+        ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
+        ...(choice?.catalogueFilter ? {catalogue_filter:{review:{id:choice.catalogueFilter.ref.id,version:choice.catalogueFilter.ref.version,
+          amount_minor:choice.catalogueFilter.ref.amount_minor},query:choice.catalogueFilter.query}} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
         ...(review ? {[review.kind==="shop" ? "shopping_review" : "flight_review"]:{id:review.id,version:review.version,amount_minor:review.amount_minor}} : {}),
         language,
@@ -1479,6 +1484,8 @@ export function AssistantPanel({
     busy: busy || unavailable || !!pendingAction || !!chatFiles.files.length,
     onDecision: (message: string, review: CommerceRef) =>
       void send(null, { message, review }),
+    onFilterCatalogue: (message:string, ref:CommerceRef, query:CatalogueQuery) =>
+      void send(null, {message, catalogueFilter:{ref,query}}),
     onEditBasket: (ref: CommerceRef) => {
       if (!activeChat || ref.kind !== "shop") return;
       setBasketEdit({ref,chat:activeChat,task:taskId});
@@ -1717,7 +1724,8 @@ export function AssistantPanel({
         )}
       </div>
       {view === "purchases" && privateOrdersVisible && !suspended &&
-        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} />}
+        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter}
+          onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,

@@ -21,6 +21,7 @@ type Props = {
   busy: boolean;
   onDecision: (message: string, ref: CommerceRef) => void;
   onEditBasket?: (ref: CommerceRef) => void;
+  onFilterCatalogue?: (message:string,ref:CommerceRef,query:import("./CatalogueFilter").CatalogueQuery)=>void;
 };
 
 export function OrderCard({ row, ...props }: Props & { row: CommerceReview }) {

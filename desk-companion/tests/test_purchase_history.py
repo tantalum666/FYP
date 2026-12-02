@@ -147,3 +147,122 @@ def test_history_does_not_book_capture_or_complete_an_unissued_ticket(air_desk):
     named = send(client, "history-shortcut", "我之前买过哪些机票？").json()
     assert (named["kind"], named["purchase_filter"]) == ("purchase_history", "flights")
     assert "9990000000001" not in json.dumps(named)
+
+
+def test_repeat_uses_current_prices_new_order_and_new_authority(shop_desk):
+    client, runtime, woo, model, chat, original = completed_shop(shop_desk)
+    endpoint = "/api/assistant/messages"
+
+    def ask(key, body):
+        return client.post(
+            endpoint, headers={"X-Desk-Request": "1", "X-Operation-Id": key}, json=body
+        )
+
+    number_of_calls = len(model.requests)
+    woo.units[21] = 500
+    chosen = {
+        "repeat_shop": original["id"],
+        "message": "重新核对这张购物单的现价",
+        "language": "zh",
+    }
+    new = ask("repeat-prices", chosen).json()["shopping_order"]
+    assert new["id"] != original["id"] and new["state"] == "quoted"
+    assert new["previous_purchase_minor"] == 3300 and new["review_minor"] == 3500
+    assert not new["receipt"] and not new["approved_minor"] and len(woo.orders) == 1
+    assert ask("repeat-prices", chosen).json()["shopping_order"]["id"] == new["id"]
+    assert client.get(PATH + "/shop/" + original["id"]).json()["charged_minor"] == 3300
+    recent = ask("repeat-by-name", {"message": "按上次的购物清单再买一份", "language": "zh"}).json()
+    assert (
+        recent["shopping_order"]["review_minor"] == 3500 and len(model.requests) == number_of_calls
+    )
+    assert len(woo.posts) == 1
+    assert (
+        ask("incompatible-repeat", {**chosen, "classroom_query": "browse_shop"}).status_code == 409
+    )
+    stranger = TestClient(client.app)
+    stranger.cookies.set(COOKIE, runtime.store.create_owner_session())
+    assert (
+        stranger.post(
+            endpoint,
+            headers={"X-Desk-Request": "1", "X-Operation-Id": "repeat-elsewhere"},
+            json=chosen,
+        ).status_code
+        == 404
+    )
+
+
+def test_repeat_keeps_original_budget_and_does_not_copy_prior_payment(shop_desk):
+    from woo_basket_fixture import REQUEST
+
+    client, runtime, woo, model = shop_desk
+    model.next_calls = [
+        ("sandbox_shop_quote", {**REQUEST, "currency": "HKD", "budget_minor": 3300})
+    ]
+    chat, quote = basket_suite.start(client)
+    paid = send(client, "paid-capped", "确认支付 HK$33.00", chat, quote).json()["shopping_order"]
+    assert paid["state"] == "completed"
+    woo.shipping = 1100
+
+    def post(key, data):
+        return client.post(
+            "/api/assistant/messages",
+            headers={"X-Desk-Request": "1", "X-Operation-Id": key},
+            json=data,
+        )
+
+    result = post(
+        "repeat-expensive", {"message": "按原清单核价", "repeat_shop": paid["id"], "language": "zh"}
+    ).json()
+    held = result["shopping_order"]
+    assert (
+        held["id"] != paid["id"]
+        and held["state"] == "edit_unavailable"
+        and not held["review_minor"]
+    )
+    assert held["budget_minor"] == 3300 and held["unavailable_reason"] == "SHOP_OVER_BUDGET"
+    updated = post(
+        "raise-repeat-cap",
+        {
+            "message": "预算调整到 HK$40.00",
+            "language": "zh",
+            "conversation_id": result["conversation_id"],
+            "basket_edit_target": {
+                "id": held["id"],
+                "version": held["version"],
+                "amount_minor": None,
+            },
+            "basket_change": {"currency": "HKD", "budget_minor": 4000},
+        },
+    ).json()["shopping_order"]
+    assert (
+        updated["state"] == "quoted"
+        and updated["review_minor"] == 3600
+        and updated["id"] == held["id"]
+    )
+    assert not updated["receipt"] and len(woo.posts) == 1
+
+
+def test_forget_while_repricing_never_materializes_a_draft_from_the_forgotten_order(
+    shop_desk, monkeypatch
+):
+    client, runtime, woo, _, chat, row = completed_shop(shop_desk)
+    quote = woo.quote
+
+    def forgot(query):
+        current = quote(query)
+        runtime.shop_orders.forget_chat({"kind": "owner", "session": client.cookies[COOKIE]}, chat)
+        return current
+
+    monkeypatch.setattr(woo, "quote", forgot)
+    response = client.post(
+        "/api/assistant/messages",
+        headers={"X-Desk-Request": "1", "X-Operation-Id": "forgotten-basket"},
+        json={"message": "重新核价", "repeat_shop": row["id"]},
+    )
+    assert (
+        response.status_code == 409
+        and response.json()["error"]["code"] == "PURCHASE_RECORD_CHANGED"
+    )
+    with runtime.store.connection() as db:
+        assert db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0] == 1
+    assert len(woo.posts) == 1

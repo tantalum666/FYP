@@ -61,7 +61,7 @@ class ChatReviews:
         self.runtime.personal_context.require_visible(principal)
         return owner
 
-    def insert(self, row, key, principal, chat, *, state="quoted"):
+    def insert(self, row, key, principal, chat, *, state="quoted", validate_source=None):
         owner = self.owner(principal)
         if not chat or chat.owner != owner:
             raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
@@ -69,6 +69,8 @@ class ChatReviews:
         row.update(id=ident, task_id=chat.task_id, version=1, state=state)
         with self.store.connection(write=True) as db:
             self.runtime.personal_context.require_owner_transaction(db, principal)
+            if validate_source:
+                validate_source(db)
             db.execute(
                 f"INSERT OR IGNORE INTO {self.table}(id,owner,chat,data) VALUES(?,?,?,?)",
                 (ident, owner, chat.id, encode(row)),

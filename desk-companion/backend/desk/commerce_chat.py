@@ -9,7 +9,7 @@ from .flight_booking import shortlist
 from .flight_booking import live_chat
 from .flight_booking import market_search
 from .shop_checkout import conversation as shopping
-from .shop_checkout import cart_changes
+from .shop_checkout import cart_changes, repeat as repeat_basket
 
 
 def follow_orders(runtime):
@@ -32,7 +32,8 @@ def follow_orders(runtime):
 
 
 def can_resume(runtime, principal, payload):
-    selected_shop = payload.shopping_review or getattr(payload, "basket_edit_target", None)
+    filtered = getattr(payload, "catalogue_filter", None)
+    selected_shop = payload.shopping_review or getattr(payload, "basket_edit_target", None) or (filtered.review if filtered else None)
     if selected_shop:
         return runtime.shop_orders.can_resume(
             principal, payload.conversation_id, selected_shop, payload.task_id
@@ -52,18 +53,20 @@ def can_resume(runtime, principal, payload):
 
 
 def form_input(payload):
-    return bool(getattr(payload, "basket_edit_target", None) or
-                getattr(payload, "basket_change", None) or getattr(payload, "classroom_query", None))
+    return any(getattr(payload, field, None) is not None for field in (
+        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter"
+    ))
 
 
 def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    if (payload.shopping_review or payload.flight_review or payload.attachment_ids
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter)
+    if (sum(value is not None for value in selections) != 1
+        or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
         or payload.voice_steer or payload.voice_origin_ref or payload.steer_run_id or payload.catch_up_ref
-        or (payload.classroom_query and (payload.basket_edit_target or payload.basket_change))
         or (payload.basket_change and not payload.basket_edit_target)):
         raise DomainError("AMBIGUOUS_COMMERCE_REVIEW", 409)
     if payload.classroom_query and not runtime.live_flight_checkouts.classroom:
@@ -73,6 +76,34 @@ def validate_form(runtime, payload, principal):
 def turn(runtime, payload, principal, chat, *, key=None):
     edit_target = getattr(payload, "basket_edit_target", None)
     classroom_query = getattr(payload, "classroom_query", None)
+    selected_catalogue = getattr(payload, "catalogue_filter", None)
+    if selected_catalogue:
+        row = runtime.shop_orders.refine(selected_catalogue, key, principal, chat)
+        return {"kind": "shopping_order", "mode": "local", "saved": False, "shopping_order": row,
+                "message": shopping.describe(row, language_for(payload.message, payload.language))}
+    original = getattr(payload, "repeat_shop", None)
+    asks_repeat = (not edit_target and not classroom_query and chat and not chat.attachment_ids
+                   and not payload.attachment_ids and not payload.shopping_review and not payload.flight_review
+                   and purchase_history.repeats_shop(payload.message))
+    if original or (asks_repeat and principal and principal.get("kind") == "owner"):
+        lang = language_for(payload.message, payload.language)
+        if not original:
+            latest = purchase_history.listing(runtime, principal, chat.task_id, "shop", limit=2)["purchases"]
+            if (not latest or not latest[0].get("can_repeat") or not latest[0].get("at")
+                or len(latest) > 1 and latest[0]["at"] == latest[1]["at"]):
+                return {"mode":"local", "kind":"purchase_history", "purchase_filter":"shop", "saved":False,
+                        "message": "请从购买记录中选择要重新核价的购物单。" if lang == "zh" else
+                                   "Choose the shopping order to price again in Purchase history."}
+            original = latest[0]["id"]
+        try:
+            row = repeat_basket.prepare(runtime, principal, chat, original, key)
+        except DomainError as error:
+            if error.code in {"PURCHASE_RECORD_CHANGED","PURCHASE_NOT_FOUND","CONVERSATION_SCOPE_CHANGED",
+                              "PRIVATE_CONTEXT_HIDDEN","OWNER_SIGN_IN_REQUIRED"}:
+                raise
+            return shopping.clarify(error.code, lang)
+        return {"kind":"shopping_order", "mode":"local", "saved":False, "shopping_order":row,
+                "message":shopping.describe(row,lang)}
     local_shop = (not classroom_query and not edit_target and not payload.shopping_review and not payload.flight_review
                   and not payload.attachment_ids and chat and not chat.attachment_ids
                   and principal and principal.get("kind") == "owner" and runtime.shop_orders.enabled

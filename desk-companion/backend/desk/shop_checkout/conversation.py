@@ -72,6 +72,8 @@ def describe(row, language):
     if row["state"] == "edit_unavailable":
         return failure(row["unavailable_reason"], language)
     if row["state"] == "choosing":
+        if row.get("catalogue") is not None and not row.get("alternatives"):
+            return failure(row.get("unavailable_reason", "SHOP_NO_MATCH"), language)
         product = row["unavailable_product"]
         lines = [f"{product} 无法按原要求购买。可重新核价：" if zh else
                  f"{product} is unavailable as requested. Choose an option to recheck:"]
@@ -383,6 +385,7 @@ def turn(runtime, payload, principal, chat):
 def failure(code, lang):
     msg = {
         "SHOP_EDIT_NOT_PAYMENT": ("请说明要调整的商品、数量或预算。核价后可以在购物单上确认付款。", "Tell me which items, quantities or budget to change. The repriced basket has its own purchase confirmation."),
+        "SHOP_REPEAT_PENDING": ("请先核对原订单的付款状态，再决定是否重新购买。", "Check the original payment status before repeating this order."),
         "SHOP_SELECT_EDITABLE_BASKET": ("请在要修改的待付款购物单上选「调整清单」。", "Choose Edit basket on the unpaid order to change."),
         "SHOP_BASKET_ALREADY_PAID": ("这张订单已经付款。你可以查看原订单，或另开一张购物清单。", "That order has been paid. You can view its receipt or start a separate basket."),
         "SHOP_CHECK_ORIGINAL_ORDER": ("原订单已提交，请先查看它的付款进度。", "That order has been submitted. Check the payment status on the original order."),
@@ -406,6 +409,7 @@ def failure(code, lang):
             "This test shop checks out in HKD and cannot quote the requested currency.",
         ),
         "SHOP_OVER_BUDGET": ("整单含运费已超出原预算。", "The basket including delivery exceeds the original budget."),
+        "SHOP_BROWSE_REFINE": ("这批已核价商品里没有符合条件的选项。请缩小商品类别或调整预算。", "None of the checked carts matched. Narrow the product category or change the budget."),
         "SHOP_NO_MATCH": (
             "测试店没有找到这个商品，请核对商品名称或 SKU。",
             "No matching product in the test shop. Check the product name or SKU.",

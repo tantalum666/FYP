@@ -63,6 +63,11 @@ class ShopReviewRef(ReviewRef):
     amount_minor: int | None = Field(gt=0, strict=True)
 
 
+class CatalogueFilter(StrictModel):
+    review: ShopReviewRef
+    query: ShopBrowse
+
+
 class ItemUnavailable(DomainError):
     def __init__(self, product_id):
         super().__init__("SHOP_ITEM_UNAVAILABLE", 409)

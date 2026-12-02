@@ -15,7 +15,7 @@ REFUND_STATES = {"refunded", "partially_refunded", "refund_pending", "refund_rev
 RECEIPT_STATES = REFUND_STATES | {"completed", "refund_retry", "unverified"}
 UNAVAILABLE_CHOICES = {
     "SHOP_ITEM_UNAVAILABLE", "SHOP_AMBIGUOUS", "SHOP_DELIVERY_UNAVAILABLE",
-    "SHOP_OVER_BUDGET", "SHOP_NO_MATCH",
+    "SHOP_OVER_BUDGET", "SHOP_NO_MATCH", "SHOP_BROWSE_REFINE",
 }
 
 
@@ -63,6 +63,8 @@ def public(row):
         catalogue = row.get("catalogue") is not None
         if catalogue:
             options["catalogue"] = row["catalogue"]
+            if "comparison" in row:
+                options["comparison"] = row["comparison"]
         options["alternatives"] = [
             public_option(option, number, catalogue=catalogue, edited=bool(row.get("active_edit")))
             for number, option in enumerate(row["alternatives"], 1)
@@ -87,6 +89,7 @@ def public(row):
         "version": row["version"],
         "state": row["state"],
         **({"cart_adjusted": True} if row.get("active_edit") else {}),
+        **({"previous_purchase_minor": row["previous_purchase_minor"]} if "previous_purchase_minor" in row else {}),
         **({"quiet_update": True} if row.get("quiet_update") else {}),
         "quote": public_quote(quote) if quote else None,
         "review_minor": quote["terms"]["total_minor"] if quote else None,
@@ -166,20 +169,59 @@ class ShopOrders(ChatReviews):
     def revise(self, change, key, principal, chat, words, reference=None):
         return public(cart_changes.revise(self, change, principal, chat, key, words, reference))
 
-    def attach(self, quote, key, principal, chat):
+    def attach(self, quote, key, principal, chat, *, previous_purchase_minor=None, validate_source=None):
         row = {
             "request": quote.get("request"),
             "expires": iso(self.store.clock() + timedelta(minutes=15)),
             "next_read": 0,
             **({ "merchant_enrolment": quote["merchant_enrolment"] } if "merchant_enrolment" in quote else {}),
         }
+        if previous_purchase_minor is not None:
+            row["previous_purchase_minor"] = previous_purchase_minor
         if "alternatives" in quote:
             row.update(unavailable_product=quote["unavailable_product"], alternatives=quote["alternatives"])
             if "catalogue" in quote:
                 row["catalogue"] = quote["catalogue"]
-            return public(self.insert(row, key, principal, chat, state="choosing"))
+                if "comparison" in quote:
+                    row["comparison"] = quote["comparison"]
+            return public(self.insert(row, key, principal, chat, state="choosing", validate_source=validate_source))
         row["quote"] = {k: v for k, v in quote.items() if k not in {"checkout_basis", "request", "merchant_enrolment"}}
-        return public(self.insert(row, key, principal, chat))
+        return public(self.insert(row, key, principal, chat, validate_source=validate_source))
+
+    def refine(self, selected, key, principal, chat):
+        owner = self.owner(principal)
+        if not chat or chat.owner != owner:
+            raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+        ref = selected.review
+        with self.lock:
+            row = self._get(ref.id, owner, chat.id)
+            if row.get("task_id") != chat.task_id:
+                raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+            marker = {"key": key, "filter": selected.model_dump()}
+            if row.get("last_filter") == marker:
+                return public(row)
+            if (ref.amount_minor is not None or row["version"] != ref.version or
+                row["state"] not in {"choosing", "expired"} or row.get("catalogue") is None or row.get("quote")):
+                raise DomainError("SHOP_REVIEW_CHANGED", 409)
+            try:
+                result = self.prepare(selected.query, original=row)["shop_quote"]
+                alternatives = result["alternatives"]
+                row["comparison"] = result.get("comparison")
+                row.pop("unavailable_reason", None)
+            except DomainError as error:
+                if error.code not in UNAVAILABLE_CHOICES | {"SHOP_PROVIDER_UNAVAILABLE"}:
+                    raise
+                row["unavailable_reason"] = error.code
+                row.pop("comparison", None)
+                alternatives = []
+            row.update(catalogue=selected.query.model_dump(exclude_none=True), alternatives=alternatives,
+                       unavailable_product=selected.query.search, state="choosing", last_filter=marker,
+                       expires=iso(self.store.clock()+timedelta(minutes=15)), version=row["version"]+1)
+            row.pop("last_choice", None)
+            with self.store.connection(write=True) as db:
+                self.runtime.personal_context.require_owner_transaction(db, principal)
+                self._write_row(db, row)
+            return public(row)
 
     def search_again(self, ref, principal, chat):
         with self.lock:

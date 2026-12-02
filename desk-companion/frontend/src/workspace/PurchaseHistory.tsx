@@ -17,6 +17,7 @@ interface Purchase {
   refund_minor?: number | null;
   at: string | null;
   can_verify: boolean;
+  can_repeat?: boolean;
   products?: string[];
   product_count?: number;
   origin?: string;
@@ -223,10 +224,12 @@ export function PurchaseHistory({
   t,
   task,
   initial,
+  onRepeat,
 }: {
   t: Translate;
   task?: string;
   initial: PurchaseFilter;
+  onRepeat: (id:string) => void;
 }) {
   const [filter, setFilter] = useState(initial);
   const [page, setPage] = useState<Page>({ purchases: [], next: null });
@@ -371,6 +374,10 @@ export function PurchaseHistory({
             verify={() => void open(selected, true)}
             busy={busy}
           />
+          {selected.can_repeat && <button className="secondary" type="button" disabled={busy}
+            onClick={()=>onRepeat(selected.id)}>
+            {t("Price this basket again", "按原清单重新核价")}
+          </button>}
         </>
       ) : (
         <>

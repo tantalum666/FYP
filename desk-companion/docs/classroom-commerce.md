@@ -42,3 +42,9 @@ The classroom accepts one or two test adults. The two-person fare comes from the
 ## Find a previous purchase
 
 Open **Purchase history** in the conversation menu or type “我的购买记录”. Shopping and flight filters show purchases submitted by the current desk login in that workspace. Open an entry to see its original merchant order, refunds, or the ticket numbers and booking reference. **Verify original purchase** reads the seller, airline and payment records again. Opening the history or verifying a receipt never submits, captures, cancels or refunds an order. Another login and a forgotten conversation have separate access boundaries. The classroom and everyday desk keep independent data.
+
+## A repeat order with a fresh price
+
+Open **Search products or change budget** on the store comparison to look for a product family or quantity. Prices include the selected delivery and tax returned by the shop. A partial catalogue comparison identifies the size of the checked group. On a paid shopping receipt, choose **Price this basket again** or ask “按上次的购物清单再买一份”. Alice uses the original merchant, selling units and known budget. A new quote and buyer confirmation are required for the next order.
+
+The optional [classroom stationery catalogue](../integrations/woocommerce/seed-classroom-catalogue.php) seeds three fictional products through WP-CLI in the dedicated local `fyp_basket` database. The Mac fixture forwards port 18993 to the store; its WordPress canonical home is `http://127.0.0.1:8993` for the installed checkout guard. Repeating the seed preserves existing prices and stock.

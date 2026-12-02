@@ -36,7 +36,7 @@ from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, Marke
 from .commerce_review import ReviewRef
 from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
 from .shop_checkout.provider import ShopQuery
-from .shop_checkout.terms import ShopBrowse
+from .shop_checkout.terms import CatalogueFilter, ShopBrowse
 from .shop_checkout.cart_changes import BasketChange, EDIT_TOOL
 from .shop_checkout.terms import ShopReviewRef
 from .tool_audit import ToolAudit, channel_for
@@ -69,6 +69,8 @@ class AssistantMessage(StrictModel):
     shopping_review: ShopReviewRef | None = None
     basket_edit_target: ShopReviewRef | None = Field(default=None, exclude_if=lambda value: value is None)
     basket_change: BasketChange | None = Field(default=None, exclude_if=lambda value: value is None)
+    repeat_shop: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
+    catalogue_filter: CatalogueFilter | None = Field(default=None, exclude_if=lambda value: value is None)
     classroom_query: MarketFlightRequest | Literal["browse_shop"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )

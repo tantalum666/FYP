@@ -13,5 +13,6 @@
     "browse the test shop",
     "open the test shop",
     "compare products in the test shop"
-  ]
+  ],
+  "repeat": "(?:(?:请|請|帮我|幫我)?(?:照|按|按照)?(?:我)?(?:上一[张張]?(?:购物单|購物單|购物订单|購物訂單)|上次(?:的)?(?:购物清单|購物清單|购物订单|購物訂單))(?:再[买買]一次|再[买買]一份|再[买買]一[单單]|重新核[价價])|(?:reorder|repeat|reprice) (?:my |the )?last (?:shopping order|shop order|basket))"
 }

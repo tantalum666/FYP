@@ -146,12 +146,15 @@ def quote_query(shop, query, cart):
 
 
 def browse(shop, query, cart):
-    """Compare addressed guest carts. A unit price by itself is not a delivered total."""
-    required = {normalized(k): normalized(v) for k,v in query.required_attributes.items()}
+    """Rank the addressed carts actually checked, including delivery and any applied discounts."""
+    required = {normalized(k): normalized(v) for k, v in query.required_attributes.items()}
     label = query.search.strip()
     candidates = {}
+    limited = False
     for kind in ({}, {"type": "variation"}):
-        for product in products(shop, search=label, **kind):
+        page = products(shop, search=label, **kind)
+        limited |= len(page) >= 20
+        for product in page:
             if available(product, required):
                 candidates[product["id"]] = product
 
@@ -160,9 +163,11 @@ def browse(shop, query, cart):
         value = str(listed.get("price", ""))
         return int(value) if listed.get("currency_code") == "HKD" and value.isdecimal() else 10**12
 
+    bounded = sorted(candidates.values(), key=lambda p: (advertised_price(p), p["id"]))[:8]
+    limited |= len(candidates) > len(bounded)
     options = []
     over_budget = False
-    for item in sorted(candidates.values(), key=lambda p: (advertised_price(p), p["id"]))[:8]:
+    for item in bounded:
         bindings = {**attributes(item), **required} if item.get("type") == "variation" else required
         try:
             quote = price_basket(shop, cart, [item], [query.quantity], [bindings], query.budget_minor)
@@ -174,9 +179,12 @@ def browse(shop, query, cart):
         options.append({"name": quote["item_names"][str(item["id"])], "sku": item["sku"],
                         "quantity": query.quantity, "quote": quote})
     if not options:
+        if limited:
+            raise DomainError("SHOP_BROWSE_REFINE", 409)
         raise DomainError("SHOP_OVER_BUDGET" if over_budget else "SHOP_NO_MATCH", 409 if over_budget else 404)
     options.sort(key=lambda option: (option["quote"]["terms"]["total_minor"], option["sku"]))
     return {"catalogue": query.model_dump(exclude_none=True), "alternatives": options[:3],
+            "comparison": {"checked": len(bounded), "eligible": len(options), "limited": limited},
             "unavailable_product": label}
 
 

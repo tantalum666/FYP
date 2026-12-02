@@ -371,3 +371,45 @@ def test_classroom_buttons_reuse_auth_and_scope_but_do_not_call_a_language_model
     client.cookies.set(COOKIE, runtime.store.create_owner_session())
     assert submit("guided-browse", browse).status_code == 404
     assert not model.requests and not woo.orders
+
+
+def test_filtering_catalogue_uses_original_scope_and_invalidates_old_choices(desk):
+    client, runtime, woo, model = desk
+    chat, menu = compare(client, model)
+
+    def submit(key, query, ref):
+        return client.post(
+            "/api/assistant/messages",
+            headers={"X-Desk-Request": "1", "X-Operation-Id": key},
+            json={
+                "message": "比较商店报价",
+                "language": "zh",
+                "conversation_id": chat,
+                "catalogue_filter": {
+                    "review": {"id": ref["id"], "version": ref["version"], "amount_minor": None},
+                    "query": query,
+                },
+            },
+        )
+
+    reads = len(model.requests)
+    query = {"search": "Stationery", "quantity": 1, "currency": "HKD", "budget_minor": 2499}
+    no = submit("under-limit", query, menu).json()["shopping_order"]
+    assert (
+        not no["alternatives"]
+        and no["id"] == menu["id"]
+        and no["unavailable_reason"] == "SHOP_OVER_BUDGET"
+    )
+    assert send(client, "outdated-choice", "选择第1项", chat, menu).status_code == 409
+    priced = submit("include-pens", {**query, "budget_minor": 2500}, no).json()["shopping_order"]
+    assert {o["sku"] for o in priced["alternatives"]} == {PEN, "FYP-QA-PEN-RED"} and priced[
+        "id"
+    ] == menu["id"]
+    assert (
+        submit("include-pens", {**query, "budget_minor": 2500}, no).json()["shopping_order"]
+        == priced
+    )
+    chosen = send(client, "select-filtered", "选择第1项", chat, priced).json()["shopping_order"]
+    assert chosen["state"] == "quoted" and chosen["review_minor"] == 2500
+    assert submit("cannot-replace-checkout", query, priced).status_code == 409
+    assert len(model.requests) == reads and not woo.orders
