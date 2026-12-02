@@ -92,6 +92,7 @@ export function AliceHome({
         voiceState={data?.voice.state ?? "idle"}
         listening={localWaiting}
         obscured={obscured}
+        classroom={data?.classroom_commerce === true}
         connection={connection}
         onPlan={onPlan}
         onMore={onMore}

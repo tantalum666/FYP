@@ -44,7 +44,7 @@ export type SandboxShop = {
   unavailable_product?: string;
   unavailable_reason?: string;
   can_search_again?: boolean;
-  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number }[];
+  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; basket_items?: { name: string; sku: string; quantity: number }[] }[];
   checkout_change?: { removed: string[]; added: string[]; total_minor: number };
   cancel_unavailable?: boolean;
   receipt: {
@@ -233,6 +233,8 @@ export function shopTitle(q: ShopQuote, t: Translate): string {
 }
 
 export function shopStatus(row: SandboxShop, t: Translate): string {
+  if (row.state === "choosing" && row.alternatives?.some(option => option.basket_items))
+    return t("Review the matched products", "核对商店匹配的商品");
   const r = row.receipt,
     item = r ? `#${r.order}` : row.quote ? shopTitle(row.quote, t) : row.unavailable_product;
   if (row.state === "items_changed" && row.checkout_change) {

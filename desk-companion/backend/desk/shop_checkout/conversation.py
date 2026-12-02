@@ -17,7 +17,8 @@ TOOL = {
         "(including any requested color, size or other variant), its same-family alternative_search when known, "
         "and only other quantities the owner explicitly allowed in allowed_quantities. "
         "For one unconstrained product you may send product and quantity instead. "
-        "Ask if any item or quantity is missing or ambiguous. The shop computes one full HKD cart with Hong Kong delivery. "
+        "Ordinary product names can be matched by the shop. Ask about missing quantities or unresolved choices. "
+        "The shop computes one full HKD cart with Hong Kong delivery. "
         "For price research on a named real merchant use browser_research_draft instead. No real goods or money. "
         "This function cannot place an order, approve a price or charge a card. The owner confirms the displayed exact cart and each change."
     ),
@@ -57,11 +58,15 @@ def describe(row, language):
         product = row["unavailable_product"]
         lines = [f"{product} 无法按原要求购买。可重新核价：" if zh else
                  f"{product} is unavailable as requested. Choose an option to recheck:"]
+        if any(option.get("basket_items") for option in row["alternatives"]):
+            lines[0] = "商店找到了与清单相符的商品，请核对具体款式和数量。" if zh else "Check the products and quantities matched by the shop."
         if row.get("unavailable_reason"):
             lines[0] = "刚选的方案已不可用。其他可选方案：" if zh else "That choice is no longer available. Other options:"
         for option in row["alternatives"]:
             i = option["number"]
             name = f"{option['name']} ({option['sku']}) × {option['quantity']}"
+            if option.get("basket_items"):
+                name = " + ".join(f"{line['name']} × {line['quantity']}" for line in option["basket_items"])
             shipping, total = price(option["shipping_minor"]), price(option["total_minor"])
             lines.append(f"{i}. {name} · 运费 {shipping} · 整单 {total}" if zh else
                          f"{i}. {name} · delivery {shipping} · basket {total}")

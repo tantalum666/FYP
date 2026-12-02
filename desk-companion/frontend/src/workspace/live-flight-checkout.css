@@ -50,3 +50,38 @@
   max-width: 100%;
   min-width: 0;
 }
+
+.assistant-conversation .issued-test-ticket {
+  display: grid;
+  gap: .9rem;
+  padding: 1rem;
+  color: inherit;
+  background: var(--assistant-surface, var(--device-panel, Canvas));
+  border: 1px solid var(--device-line, #90a5ac55);
+  border-radius: .85rem;
+}
+.issued-test-ticket header, .issued-test-ticket header > *, .ticket-payment, .issued-test-ticket footer,
+.issued-test-ticket button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.issued-test-ticket header, .ticket-payment, .issued-test-ticket footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.issued-test-ticket header strong { color: var(--accent, currentColor); }
+.ticket-direction { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .85rem; }
+.ticket-segment + .ticket-segment { margin-top: .45rem; }
+.ticket-segment small, .ticket-payment small { display: block; color: var(--assistant-muted, var(--device-muted, currentColor)); }
+.issued-test-ticket dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .6rem 1rem;
+  margin: 0;
+  padding-block: .75rem;
+  border-block: 1px dashed var(--device-line, #90a5ac66);
+}
+.issued-test-ticket dt { font-size: .85em; color: var(--assistant-muted, var(--device-muted, currentColor)); }
+.issued-test-ticket dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ticket-payment strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }

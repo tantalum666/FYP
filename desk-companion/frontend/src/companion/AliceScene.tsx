@@ -11,6 +11,7 @@ export function AliceScene({
   motion,
   voiceState,
   listening = false,
+  classroom = false,
   obscured,
   connection,
   onPlan,
@@ -22,6 +23,7 @@ export function AliceScene({
   motion: boolean;
   voiceState: string;
   listening?: boolean;
+  classroom?: boolean;
   obscured: boolean;
   connection: "online" | "offline" | "connecting";
   onPlan: () => void;
@@ -59,6 +61,7 @@ export function AliceScene({
       <header className="alice-home-header" inert={obscured}>
         <div className="alice-home-identity">
           <strong>Alice</strong>
+          {classroom && <span>{t("Classroom sandbox · Test payments", "课堂沙盒 · 测试付款")}</span>}
           <span role="status">
             <i className={connection} />
             {connection === "online"

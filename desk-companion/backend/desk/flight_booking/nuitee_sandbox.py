@@ -21,6 +21,7 @@ from .live_provider import terms
 from .nuitee_fares import normalize
 
 NAME = "nuitee_sandbox"
+AGENCY_SETTLEMENT = "agency_sandbox"
 CHANGED_CARD_AMOUNT = "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED"
 API = "https://api.liteapi.travel/v3.0"
 STRIPE = "https://api.stripe.com/v1"
@@ -228,7 +229,7 @@ class NuiteeSandbox:
         offer = normalize(journey, journey, query, search_id, offer_id, version, self.store.clock())
         return {"state": "offers" if offer else "unavailable", "offers": [offer] if offer else []}
 
-    def prebook(self, query, offer):
+    def prebook(self, query, offer, *, agency=False):
         self.require_account(offer["account_version"])
         data = _first(
             self._request(
@@ -238,30 +239,33 @@ class NuiteeSandbox:
                     "offerId": offer["offer_id"],
                     "contact": CONTACT,
                     "passengers": [PASSENGER],
-                    "usePaymentSdk": True,
+                    "usePaymentSdk": not agency,
                 },
             )
         )
-        expiration = self._check_prebook(data, query, offer)
+        expiration = self._check_prebook(data, query, offer, agency=agency)
+        session = {
+            "prebook": _id(data.get("prebookId")),
+            "expires": expiration,
+            "account": offer["account_version"],
+            "order_reference": order_reference(data["booking"]),
+        }
+        if agency:
+            if data.get("transactionId") or data.get("secretKey"):
+                raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+            return {**session, "settlement": AGENCY_SETTLEMENT}
         client_secret = data.get("secretKey", "")
         if not isinstance(client_secret, str) or not re.fullmatch(
             r"pi_[A-Za-z0-9]+_secret_[A-Za-z0-9]+", client_secret
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        session = {
-            "prebook": _id(data.get("prebookId")),
-            "transaction": _id(data.get("transactionId")),
-            "secret": client_secret,
-            "expires": expiration,
-            "account": offer["account_version"],
-            "order_reference": order_reference(data["booking"]),
-        }
+        session.update(transaction=_id(data.get("transactionId")), secret=client_secret)
         intent = self.intent(session, offer)
         if intent.get("status") != "requires_payment_method":
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
         return session
 
-    def _check_prebook(self, data, query, offer):
+    def _check_prebook(self, data, query, offer, *, agency=False):
         journey = dict((data.get("booking") or {}).get("journey") or {})
         expiration = (data.get("servicesAttachable") or {}).get("expiresAt") or offer["expires_at"]
         journey.setdefault("expiration", expiration)
@@ -283,7 +287,8 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
         if terms(snapshot) != terms(offer):
             raise RevisedSandboxFare(snapshot)
-        if "TRANSACTION_ID" not in (data.get("paymentTypes") or []):
+        method = "ACC_CREDIT_CARD" if agency else "TRANSACTION_ID"
+        if method not in (data.get("paymentTypes") or []):
             raise DomainError("FLIGHT_NUITEE_TRAVELLER_CARD_UNAVAILABLE", 409)
         return expiration
 
@@ -292,12 +297,12 @@ class NuiteeSandbox:
         data = _first(self._request("GET", "/flights/prebooks/" + _id(session["prebook"])))
         if (
             data.get("prebookId") != session["prebook"]
-            or data.get("transactionId") != session["transaction"]
-            or data.get("secretKey") != session["secret"]
+            or (data.get("transactionId") or None) != session.get("transaction")
+            or (data.get("secretKey") or None) != session.get("secret")
             or order_reference(data.get("booking") or {}) != session["order_reference"]
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        self._check_prebook(data, query, offer)
+        self._check_prebook(data, query, offer, agency=session.get("settlement") == AGENCY_SETTLEMENT)
 
     def intent(self, session, offer):
         self.require_account(session["account"])
@@ -318,16 +323,17 @@ class NuiteeSandbox:
 
     def book(self, session):
         self.require_account(session["account"])
+        if session.get("settlement") == AGENCY_SETTLEMENT:
+            payment = {"method": "ACC_CREDIT_CARD"}
+        else:
+            payment = {"method": "TRANSACTION_ID", "transactionId": session["transaction"]}
         raw = _first(
             self._request(
                 "POST",
                 "/flights/bookings/",
                 {
                     "prebookId": session["prebook"],
-                    "payment": {
-                        "method": "TRANSACTION_ID",
-                        "transactionId": session["transaction"],
-                    },
+                    "payment": payment,
                 },
             )
         )

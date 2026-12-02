@@ -36,9 +36,10 @@ export function SandboxShopCard({
           {order.unavailable_reason && <p role="status">{t("That choice is no longer available.", "刚选的方案已不可用。")}</p>}
           {order.alternatives?.map((option) => (
             <button type="button" className="commerce-choice" disabled={busy} key={option.number}
-              onClick={() => choose(t(`Recheck ${option.sku} × ${option.quantity}`, `选 ${option.sku} × ${option.quantity}`))}>
-              <strong>{option.number}. {option.name} × {option.quantity}</strong>
-              <span>{option.sku} · {t("Delivery", "运费")} {hkd(option.shipping_minor)}</span>
+              onClick={() => choose(option.basket_items ? String(option.number) : t(`Recheck ${option.sku} × ${option.quantity}`, `选 ${option.sku} × ${option.quantity}`))}>
+              <strong>{option.number}. {option.basket_items ? t("Review matching items", "核对匹配的商品") : `${option.name} × ${option.quantity}`}</strong>
+              {option.basket_items?.map(line => <span key={line.sku}>{line.name} × {line.quantity}</span>)}
+              <span>{option.basket_items ? "" : option.sku + " · "}{t("Delivery", "运费")} {hkd(option.shipping_minor)}</span>
               <b>{t("Basket", "整单")} {hkd(option.total_minor)}</b>
             </button>
           ))}

@@ -588,10 +588,16 @@ class TextAssistant:
             if cached is None and principal is not None:
                 work.check_other_continue(key, payload)
             reply = approval_status.answer(self.runtime, payload, principal, conversation)
+            marker = cached or {}
+            visible_work = allow_memory and principal and self.runtime.personal_context.visible(principal)
             if cached is None:
                 # Reserve the operation ID, but never replay a private price or an expired decision.
                 fingerprint = self._fingerprint(payload, allow_memory)
                 marker = approval_status.receipt(conversation if reply.get("approval_summary") else None)
+                if visible_work:
+                    # Only the duration of the original local read belongs in this
+                    # marker. Prices and pending decisions are reread on every call.
+                    marker["elapsed_ms"] = activity.snapshot()["elapsed_ms"]
                 with self.store.connection(write=True) as conn:
                     inserted = conn.execute(
                         "INSERT OR IGNORE INTO assistant_replies VALUES(?,?,?)",
@@ -600,6 +606,9 @@ class TextAssistant:
                     if not inserted:
                         current = self._lookup_reply(conn, key, fingerprint, payload.language)
                         approval_status.cached_chat(current, principal, payload)
+                        marker = current
+            if visible_work and type(marker.get("elapsed_ms")) is int:
+                reply["turn_work"] = {"elapsed_ms": marker["elapsed_ms"], "steps": []}
             if summary := reply.get("approval_summary"):
                 remember_exchange(self.runtime, key, payload.message, summary, conversation=conversation)
             if conversation is not None:

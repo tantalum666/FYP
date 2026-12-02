@@ -23,11 +23,17 @@ def describe(view, zh):
     state = view["state"]
     if view.get("provider") == "nuitee_sandbox":
         receipt = view.get("receipt") or {}
+        if receipt.get("last_verified"):
+            return ("暂时无法刷新原订单，卡片保留上次查回的记录。" if zh
+                    else "The original order could not be refreshed. The card shows its last verified receipt.")
         if tickets := receipt.get("ticket_numbers"):
             number = ", ".join(tickets)
             pnr = receipt["pnr"]
             if type(receipt.get("charged_minor")) is int:
                 amount = price(receipt["charged_minor"])
+                if view.get("settlement") == "agency_sandbox":
+                    return (f"Nuitée 测试电子客票号 {number}，订座编号 {pnr}。FYP 演示商户已从测试 Visa 扣款 {amount}。" if zh
+                            else f"Nuitée test e-ticket {number}, booking reference {pnr}. The FYP test merchant captured {amount} on the test Visa.")
                 return (f"测试电子客票号 {number}，订座编号 {pnr}。已核实测试卡扣款 {amount}。" if zh
                         else f"Test e-ticket {number}, booking reference {pnr}. Verified test charge {amount}.")
             if type(receipt.get("held_minor")) is int:

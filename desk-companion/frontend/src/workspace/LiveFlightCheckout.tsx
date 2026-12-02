@@ -2,6 +2,7 @@ import freshQuote from "../../../backend/desk/data/fresh-flight-quote.json" with
 import { useEffect, useRef, useState } from "react";
 import "./live-flight-checkout.css";
 import { NuiteeSandboxCard } from "./NuiteeSandboxCard";
+import { fareRule, IssuedTestTicket } from "./IssuedTestTicket";
 import { LiveFlightPassengerForm } from "./LiveFlightPassengerForm";
 import { ApiError, request } from "../api";
 import type { Translate } from "../types";
@@ -65,6 +66,7 @@ export type LiveCheckout = {
   version?: number;
   state: string;
   provider?: "letsfg" | "nuitee_sandbox";
+  settlement?: "agency_sandbox";
   connected?: boolean;
   source?: Source;
   market?: Omit<Trip, "origin" | "destination"> & { origin: string[]; destination: string[] };
@@ -88,6 +90,7 @@ export type LiveCheckout = {
     pnr?: string;
     ticket_numbers?: string[];
     processor_status?: string;
+    last_verified?: boolean;
     held_minor?: number;
     charged_minor?: number;
     currency?: string;
@@ -256,6 +259,7 @@ export function LiveFlightCheckout({
     selected = view.choices?.find((o) => o.number === view.selected),
     receipt = view.receipt;
   const isNuitee = view.provider === "nuitee_sandbox";
+  const agency = isNuitee && view.settlement === "agency_sandbox";
   const displayFare = view.revised_terms ?? selected;
   const choices = view.choices ?? [];
   const visibleChoices = view.market ? Math.max(3, view.routes?.filter(r => r.state === "offers").length ?? 0) : choices.length;
@@ -303,6 +307,11 @@ export function LiveFlightCheckout({
       {view.market ? t("Open LetsFG offer", "打开 LetsFG 报价") : t("Open original Kiwi offer", "打开 Kiwi 原报价")}
     </a>
   );
+  if (agency && view.state === "completed" && selected && receipt?.ticket_numbers?.length &&
+      receipt.pnr && receipt.charged_minor != null && !receipt.last_verified) {
+    return <IssuedTestTicket fare={selected} receipt={receipt} t={t} busy={busy}
+      check={() => void act("status")} error={error} />;
+  }
   return (
     <section
       className="commerce-order live-flight-checkout"
@@ -489,20 +498,30 @@ export function LiveFlightCheckout({
       {displayFare?.fare_conditions?.refundable && (
         <p>
           {t("Refund terms", "退票条款")} ·{" "}
-          {displayFare.fare_conditions.refundable}
+          {fareRule(displayFare.fare_conditions.refundable, t)}
         </p>
       )}
       {displayFare?.fare_conditions?.changeable && (
         <p>
           {t("Change terms", "改签条款")} ·{" "}
-          {displayFare.fare_conditions.changeable}
+          {fareRule(displayFare.fare_conditions.changeable, t)}
         </p>
       )}
       {isNuitee && ["review", "card_pending", "reconfirm_original"].includes(view.state) && selected?.payable && selected.total_minor != null && (
         <>
           {view.reason === "terms_changed" && <p role="status">{t("Review the changed fare before confirming.", "票价或条款有变，请核对后重新确认。")}</p>}
           {view.state === "reconfirm_original" && <p role="status">{t("The original terms are available again. Reconfirm to book with the original test payment.", "原票价和行李条件已恢复。再次确认后将使用原测试付款出票。")}</p>}
-          <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} />
+          {agency ? <>
+            <p>{t("Test traveller John Doe · Visa ending 4242", "测试旅客 John Doe · Visa 尾号 4242")}</p>
+            <p>{t("FYP collects the test payment after Nuitée Air issues your test ticket.", "Nuitée Air 签发测试客票后，由 FYP 演示商户收取这笔测试票款。")}</p>
+            <button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
+              const next = await request<LiveCheckout>(`${root}/${view.id}/agency-test-purchase`, {
+                method: "POST", body: JSON.stringify({ conversation_id: chat, version: view.version,
+                  amount_minor: selected.total_minor, currency: selected.currency, confirm_purchase: true }),
+              });
+              if (alive.current) onUpdate(chat, next);
+            })}>{t("Confirm test purchase", "确认测试付款并出票")} · {currency(selected.total_minor, selected.currency)}</button>
+          </> : <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} />}
         </>
       )}
       {!isNuitee && view.state === "review" &&
@@ -691,6 +710,7 @@ export function LiveFlightCheckout({
       {view.state === "ticketed_payment_pending" && <p role="status">{t("Test ticket issued. Card capture pending.", "测试票已出票，实扣待核实。")}</p>}
       {view.state === "paid_pending_ticket" && <p role="status">{t("Test card charged. Ticket issuance pending.", "测试卡已扣款，等待票号。")}</p>}
       {receipt?.ticket_numbers?.map(number => <p key={number}>{t("Test e-ticket", "测试电子客票号")} <b>{number}</b></p>)}
+      {receipt?.last_verified && <p role="status">{t("Showing the last verified receipt while the original order is being checked.", "正在重查原订单，以下金额来自上次核实。")}</p>}
       {receipt?.pnr && (
         <p>
           <b>
@@ -700,7 +720,8 @@ export function LiveFlightCheckout({
       )}
       {receipt?.charged_minor != null && (
         <p>
-          {t("Verified charge", "已核实扣款")}{" "}
+          {agency && <><b>{t("FYP test merchant", "FYP 演示商户")}</b> · Visa 4242 · </>}
+          {receipt.last_verified ? t("Last verified charge", "上次核实扣款") : t("Verified charge", "已核实扣款")}{" "}
           {currency(receipt.charged_minor, receipt.currency ?? "HKD")}
         </p>
       )}

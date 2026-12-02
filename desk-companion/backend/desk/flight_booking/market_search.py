@@ -46,12 +46,18 @@ def explicit_test(message, chat):
     return False
 
 
-def nuitee_test_requested(message, chat):
+def real_fare_requested(message):
+    return bool(_REAL.search(message))
+
+
+def nuitee_test_requested(message, chat, *, classroom=False):
     """A test account must never substitute for a real travel request."""
     for text in [message, *(item.get("text", "") for item in reversed(getattr(chat, "items", ())) if item.get("role") == "user")]:
         if _REAL.search(text):
             return False
-        if re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I) and _TEST.search(text):
+        if classroom and re.search(r"课堂(?:演示|沙盒)|課堂(?:演示|沙盒)|\bclassroom (?:demo|sandbox)\b", text, re.I):
+            return not re.search(r"\bLetsFG\b", text, re.I)
+        if not classroom and re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I) and _TEST.search(text):
             return True
         if _FLIGHT.search(text) or _TEST.search(text):
             return False

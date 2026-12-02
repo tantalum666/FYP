@@ -1,6 +1,7 @@
 """Quote the existing WooCommerce sandbox cart and reopen a reviewed guest order."""
 
 from contextlib import contextmanager
+from copy import copy
 import hashlib
 import html
 import json
@@ -25,6 +26,7 @@ from .terms import (
 
 
 STORE = "http://127.0.0.1:8993/wp-json/"
+CLASSROOM_STORE = "http://127.0.0.1:18993/wp-json/"
 STRIPE = "https://api.stripe.com/v1/"
 ADDRESS = {
     "first_name": "FYP",
@@ -77,8 +79,22 @@ def rejected_items(shop, approved, actual):
 
 
 class WooSandbox:
-    def __init__(self, config_path):
+    def __init__(self, config_path, *, classroom=False):
         self.config_path = config_path
+        self.store_url = CLASSROOM_STORE if classroom else STORE
+        self.expected_enrolment = None
+
+    def _identity(self, config):
+        return hashlib.sha256((self.store_url + config["stripe_account"]).encode()).hexdigest()
+
+    def enrolment(self):
+        config, _ = self.config()
+        return self._identity(config)
+
+    def pinned(self, expected):
+        bound = copy(self)
+        bound.expected_enrolment = expected
+        return bound
 
     def config(self):
         if not self.config_path:
@@ -92,6 +108,7 @@ class WooSandbox:
                 or keys["test_secret_key"].startswith(("sk_live_", "rk_live_"))
                 or not config["stripe_account"].startswith("acct_")
                 or len(config["review_key"]) < 32
+                or (self.expected_enrolment is not None and self._identity(config) != self.expected_enrolment)
             ):
                 raise ValueError
             return config, keys
@@ -103,7 +120,7 @@ class WooSandbox:
         config, keys = self.config()
         try:
             with httpx.Client(
-                base_url=STORE, trust_env=False, follow_redirects=False, timeout=14
+                base_url=self.store_url, trust_env=False, follow_redirects=False, timeout=14
             ) as shop:
                 auth = {"X-FYP-Review-Key": config["review_key"]}
                 info = _json(shop.get("fyp-alice/v1/store", headers=auth))

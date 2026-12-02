@@ -30,7 +30,12 @@ def test_navigation_during_capture_is_not_persisted_or_mixed(tmp_path, monkeypat
                 if outside:
                     self.url = "https://unapproved.example/private"
 
-        async def screenshot(self, **_):
+        def locator(self, selector):
+            assert "textarea" in selector and "iframe" in selector
+            return selector
+
+        async def screenshot(self, **options):
+            assert options["mask"], "A navigation retry must still mask private form fields"
             self.captures += 1
             value = b"old-page-image" if not self.changed else b"new-page-image"
             if when == "screen":

@@ -128,6 +128,13 @@ def routes(runtime, authenticated):
                                        req.amount_minor, req.currency)
         return JSONResponse(result, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
+    @router.post("/{ident}/agency-test-purchase")
+    def confirm_agency_purchase(ident: str, req: CardApproval, request: Request, principal=Depends(who)):
+        require_secure_form(request)
+        result = nuitee_checkout.start(service, principal, req.conversation_id, ident, req.version,
+                                       req.amount_minor, req.currency, agency=True)
+        return JSONResponse(result["view"], headers={"Cache-Control": "no-store"})
+
     @router.post("/{ident}/confirm")
     def pay(ident: str, req: Confirm, request: Request, principal=Depends(who)):
         require_secure_form(request)

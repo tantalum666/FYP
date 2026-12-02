@@ -43,6 +43,7 @@ def public(row):
             {
                 "number": option.get("number", number),
                 **{k: option[k] for k in ("name", "sku", "quantity")},
+                **({"basket_items": option["basket_items"]} if option.get("basket_items") else {}),
                 **{k: option["quote"]["terms"][k] for k in ("shipping_minor", "total_minor")},
             }
             for number, option in enumerate(row["alternatives"], 1)
@@ -76,8 +77,20 @@ class ShopOrders(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "SHOP")
         config = os.getenv("DESK_WOO_SANDBOX_CONFIG")
-        self.enabled = bool(config)
-        self.provider = WooSandbox(config)
+        classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
+        self.provider = WooSandbox(config, classroom=classroom)
+        new_store = os.getenv("DESK_CLASSROOM_MERCHANT_CONFIG")
+        self.classroom_provider = (self.provider if classroom else
+                                   WooSandbox(new_store, classroom=True) if new_store else None)
+        self.enabled = bool(config or new_store)
+
+    def _provider_for(self, row):
+        if "merchant_enrolment" not in row:
+            return self.provider
+        provider = self.classroom_provider
+        if not provider or not row.get("merchant_enrolment"):
+            raise DomainError("SHOP_TEST_CONFIG", 409)
+        return provider.pinned(row["merchant_enrolment"])
 
     def has_open_choices(self, principal, chat):
         if not self.enabled:
@@ -92,15 +105,23 @@ class ShopOrders(ChatReviews):
                 (owner, chat.id, chat.task_id, iso(self.store.clock())),
             ).fetchone() is not None
 
-    def prepare(self, query):
+    def prepare(self, query, *, original=None):
         if not self.enabled:
             raise DomainError("SHOP_DISABLED", 403)
         with self.store.connection() as db:
             if self.store.settings(db)["hide_private"]:
                 raise DomainError("PRIVATE_CONTEXT_HIDDEN", 403)
-        quote = self.provider.quote(query)
+        if original is None:
+            provider = self.classroom_provider or self.provider
+            binding = {"merchant_enrolment": provider.enrolment()} if self.classroom_provider else {}
+            if binding:
+                provider = provider.pinned(binding["merchant_enrolment"])
+        else:
+            provider = self._provider_for(original)
+            binding = {k: original[k] for k in ("merchant_enrolment",) if k in original}
+        quote = provider.quote(query)
         return {
-            "shop_quote": {"request": query.model_dump(exclude_defaults=True), **quote},
+            "shop_quote": {"request": query.model_dump(exclude_defaults=True), **quote, **binding},
             "saved": False,
         }
 
@@ -109,11 +130,12 @@ class ShopOrders(ChatReviews):
             "request": quote.get("request"),
             "expires": iso(self.store.clock() + timedelta(minutes=15)),
             "next_read": 0,
+            **({ "merchant_enrolment": quote["merchant_enrolment"] } if "merchant_enrolment" in quote else {}),
         }
         if "alternatives" in quote:
             row.update(unavailable_product=quote["unavailable_product"], alternatives=quote["alternatives"])
             return public(self.insert(row, key, principal, chat, state="choosing"))
-        row["quote"] = {k: v for k, v in quote.items() if k not in {"checkout_basis", "request"}}
+        row["quote"] = {k: v for k, v in quote.items() if k not in {"checkout_basis", "request", "merchant_enrolment"}}
         return public(self.insert(row, key, principal, chat))
 
     def search_again(self, ref, principal, chat):
@@ -121,7 +143,7 @@ class ShopOrders(ChatReviews):
             row = self._get(ref.id, self.owner(principal), chat)
             if row["state"] != "unavailable" or ref.version != row["version"] or not row.get("request"):
                 raise DomainError("SHOP_REVIEW_CHANGED", 409)
-            return self.prepare(ShopQuery.model_validate(row["request"]))
+            return self.prepare(ShopQuery.model_validate(row["request"]), original=row)
 
     def choose(self, ref, index, principal, chat):
         """Select one offered cart for a fresh quote, or dismiss the offer set."""
@@ -141,12 +163,12 @@ class ShopOrders(ChatReviews):
                 if not 0 <= index < len(row["alternatives"]):
                     raise DomainError("SHOP_CHOICE_AMBIGUOUS", 409)
                 try:
-                    quote = self.provider.requote(row["alternatives"][index])
+                    quote = self._provider_for(row).requote(row["alternatives"][index])
                 except DomainError as error:
                     if error.code not in UNAVAILABLE_CHOICES:
                         raise
                     row["unavailable_reason"] = error.code
-                    row["alternatives"] = self._remaining_options(row["alternatives"], index)
+                    row["alternatives"] = self._remaining_options(row, index)
                     if row["alternatives"]:
                         row["version"] += 1
                     else:
@@ -160,13 +182,13 @@ class ShopOrders(ChatReviews):
             self._save(row)
             return public(row)
 
-    def _remaining_options(self, options, failed):
+    def _remaining_options(self, row, failed):
         remaining = []
-        for index, option in enumerate(options):
+        for index, option in enumerate(row["alternatives"]):
             if index == failed:
                 continue
             try:
-                quote = self.provider.requote(option)
+                quote = self._provider_for(row).requote(option)
             except DomainError as error:
                 if error.code in UNAVAILABLE_CHOICES:
                     continue
@@ -183,7 +205,7 @@ class ShopOrders(ChatReviews):
         row["next_read"] = self.store.clock().timestamp() + 8
         self._save(row)
         try:
-            receipt = self.provider.receipt(row["id"], row["quote"])
+            receipt = self._provider_for(row).receipt(row["id"], row["quote"])
             if receipt:
                 self._apply_receipt(row, receipt)
             elif self.store.clock().timestamp() - row["submitted_at"] > 60:
@@ -260,7 +282,7 @@ class ShopOrders(ChatReviews):
     def _read_payment(self, row, required=False):
         row["next_read"] = self.store.clock().timestamp() + 8
         try:
-            self._apply_receipt(row, self.provider.receipt(row["id"], row["quote"]))
+            self._apply_receipt(row, self._provider_for(row).receipt(row["id"], row["quote"]))
         except DomainError as error:
             if error.code in {"SHOP_UNVERIFIED", "SHOP_PAYMENT_FAILED", "SHOP_TEST_CONFIG"}:
                 self._state(row, "unverified")
@@ -294,7 +316,7 @@ class ShopOrders(ChatReviews):
             self._state(row, "refund_pending")
             self._save(row)
             try:
-                self.provider.cancel(ref.id, row["receipt"])
+                self._provider_for(row).cancel(ref.id, row["receipt"])
             except DomainError as error:
                 if error.code == "SHOP_CANCEL_UNAVAILABLE":
                     row["cancel_unavailable"] = True
@@ -346,7 +368,7 @@ class ShopOrders(ChatReviews):
             self._state(row, "submitting")
             self._save(row)
             try:
-                revised = self.provider.checkout(row["id"], row["quote"])
+                revised = self._provider_for(row).checkout(row["id"], row["quote"])
             except CheckoutItemsChanged as error:
                 if recovering:
                     self._state(row, "unverified")

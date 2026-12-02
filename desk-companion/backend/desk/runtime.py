@@ -178,6 +178,7 @@ class Runtime:
 
     def snapshot(self, principal, *, owner_session=None):
         result = {
+            **({"classroom_commerce": True} if self.live_flight_checkouts.classroom else {}),
             "personal_context_visible": self.personal_context.visible(principal),
             "computer": self.jobs.capabilities(),
             "workers": dict(self.worker_health),

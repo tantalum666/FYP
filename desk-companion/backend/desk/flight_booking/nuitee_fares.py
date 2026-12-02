@@ -42,7 +42,7 @@ def legs(journey, query):
     return outbound, inbound
 
 
-def _included_bag(offer, currency):
+def included_bag(offer, currency):
     # This sandbox books one documented adult. Only a whole-offer, free allowance
     # establishes the checked weight. Never combine a paid option with a base fare.
     bag = offer.get("baggage") or {}
@@ -101,7 +101,7 @@ def normalize(journey, offer, query, search_id, offer_id, account_version, now):
         ends = datetime.fromisoformat(expiration)
         if not ends.tzinfo or ends <= now:
             return None
-        pieces, kg = _included_bag(offer, query.currency)
+        pieces, kg = included_bag(offer, query.currency)
         ready = pieces >= query.checked_bags and kg >= (query.checked_bag_kg or 0)
         terms = offer.get("terms") or {}
         conditions = {}

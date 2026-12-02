@@ -4,6 +4,7 @@ from contextlib import nullcontext
 from datetime import timedelta
 import hashlib
 import json
+import os
 
 from .. import browser_research
 from ..calendar import iso
@@ -11,8 +12,9 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import market_search, nuitee_checkout
-from .nuitee_sandbox import NAME as NUITEE, NuiteeSandbox
+from . import agency_checkout, market_search, nuitee_checkout
+from .agency_card import AgencyTestCard
+from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
 
 
@@ -52,6 +54,7 @@ PUBLIC_RECEIPT = (
     "missing_fields",
     "ticket_numbers",
     "processor_status",
+    "last_verified",
 )
 
 
@@ -61,6 +64,9 @@ class LiveFlightCheckouts(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "LIVE_FLIGHT")
         self.nuitee = NuiteeSandbox(runtime)
+        self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
+        merchant = runtime.shop_orders.classroom_provider
+        self.agency_card = AgencyTestCard(merchant) if merchant else None
 
     def forget_chat(self, principal, chat, db=None):
         from ..conversation import Conversations
@@ -175,10 +181,15 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
-    def start_market(self, principal, chat, arguments, key, *, provider="letsfg"):
+    def start_market(self, principal, chat, arguments, key, *, provider="letsfg", agency=False):
         request = market_search.MarketFlightRequest.model_validate(arguments)
         with self.lock:
             data = market_search.initial(request, self.store.clock())
+            if self.classroom or agency:
+                if not self.agency_card:
+                    raise DomainError("FLIGHT_CLASSROOM_NOT_CONNECTED", 409)
+                provider = NUITEE
+                data["settlement"] = AGENCY_SETTLEMENT
             data["provider"] = provider
             account = self._account(data)
             data["account_version"] = account.get("version") if account.get("connected") else None
@@ -227,6 +238,7 @@ class LiveFlightCheckouts(ChatReviews):
                 for route in row.get("route_searches", [])
             ]} if row.get("market") else {}),
             "provider": row.get("provider", "letsfg"),
+            **({"settlement": AGENCY_SETTLEMENT} if row.get("settlement") == AGENCY_SETTLEMENT else {}),
             "connected": bool(self._account(row).get("connected")),
             "source": (
                 {k: v for k, v in source.items() if k not in {"job_id", "evidence"}}
@@ -711,6 +723,8 @@ class LiveFlightCheckouts(ChatReviews):
         return self._write(principal, row, **fields)
 
     def _read_payment(self, principal, row):
+        if row.get("settlement") == AGENCY_SETTLEMENT:
+            return agency_checkout.reconcile(self, principal, row)
         if row.get("provider") == NUITEE:
             return nuitee_checkout.reconcile(self, principal, row)
         if row["state"] in {"completed", "failed"}:

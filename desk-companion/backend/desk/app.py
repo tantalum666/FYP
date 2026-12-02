@@ -323,7 +323,8 @@ def create_app(
 
     @app.get("/api/health")
     def health():
-        return {"service": "desk-companion", "status": "ok"}
+        return {"service": "desk-companion", "status": "ok",
+                **({"classroom_commerce": True} if services.live_flight_checkouts.classroom else {})}
 
     from .owner_session import local_owner_available
 

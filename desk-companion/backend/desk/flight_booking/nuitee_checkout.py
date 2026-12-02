@@ -5,9 +5,9 @@ import re
 
 from ..calendar import iso
 from ..store import DomainError
-from . import nuitee_fares
+from . import agency_checkout, nuitee_fares
 from .live_fares import minor_amount
-from .nuitee_sandbox import CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
+from .nuitee_sandbox import AGENCY_SETTLEMENT, CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
 
 CARD_STATES = {
     "card_pending",
@@ -83,10 +83,12 @@ def _check_original_terms(
         return False
 
 
-def start(service, principal, chat, ident, version, amount, currency):
+def start(service, principal, chat, ident, version, amount, currency, *, agency=False):
     with service.lock:
         row = service._get(ident, service.owner(principal), chat)
         if row.get("provider") != NAME or not row.get("active"):
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        if agency != (row.get("settlement") == AGENCY_SETTLEMENT) or (agency and not service.agency_card):
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
         provider = service.provider_for(row)
         if row["version"] != version or row["state"] not in {
@@ -146,7 +148,8 @@ def start(service, principal, chat, ident, version, amount, currency):
             # A prebook cannot charge a card. The compare-and-swap below commits the
             # original session before the browser receives its test payment material.
             try:
-                session = provider.prebook(service._offer_query(row, offer), offer)
+                query = service._offer_query(row, offer)
+                session = provider.prebook(query, offer, agency=True) if agency else provider.prebook(query, offer)
             except RevisedSandboxFare as changed:
                 choices = list(row["offers"])
                 choices[row["selected"] - 1] = changed.offer
@@ -165,6 +168,8 @@ def start(service, principal, chat, ident, version, amount, currency):
             except DomainError as exc:
                 # No payment material has been issued to the browser and only a prebook was attempted.
                 return {"view": _restart(service, principal, row, exc.code)}
+            if agency:
+                return {"view": agency_checkout.approve(service, principal, row, session, offer)}
             service._write(
                 principal,
                 row,
