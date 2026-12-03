@@ -76,14 +76,86 @@ class PriceWatches:
             db.execute("""CREATE TABLE IF NOT EXISTS commerce_price_watch_reviews(
                 watch_id TEXT NOT NULL REFERENCES commerce_price_watches(id) ON DELETE CASCADE,
                 review_id TEXT NOT NULL, PRIMARY KEY(watch_id,review_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS commerce_watched_purchase_claims(
+                kind TEXT NOT NULL, source_id TEXT NOT NULL, review_id TEXT NOT NULL,
+                PRIMARY KEY(kind,source_id))""")
+            for kind, table in sources.TABLES.items():
+                db.execute(
+                    f"CREATE INDEX IF NOT EXISTS watched_{kind}_source ON {table}(json_extract(data,'$.price_watch_origin'))"
+                )
+                legacy = db.execute(
+                    f"""SELECT o.id,w.source_id FROM commerce_price_watch_reviews r
+                    JOIN commerce_price_watches w ON w.id=r.watch_id AND w.kind=?
+                    JOIN {table} o ON o.id=r.review_id AND o.owner=w.owner
+                    WHERE json_type(o.data,'$.price_watch_origin') IS NULL""",
+                    (kind,),
+                ).fetchall()
+                for old in legacy:
+                    db.execute(
+                        f"UPDATE {table} SET data=json_set(data,'$.price_watch_origin',?),serial=serial+1 WHERE id=?",
+                        (old["source_id"], old["id"]),
+                    )
+
+    @staticmethod
+    def claim_purchase(db, kind, order, *, read_only=False):
+        """All of the original's price checks share one admission before money dispatch."""
+        ident = order["id"]
+        legacy = db.execute(
+            """SELECT w.source_id FROM commerce_price_watches w
+            JOIN commerce_price_watch_reviews r ON r.watch_id=w.id
+            WHERE w.kind=? AND r.review_id=? LIMIT 1""",
+            (kind, ident),
+        ).fetchone()
+        origin = order.get("price_watch_origin") or (legacy[0] if legacy else ident)
+        winner = db.execute(
+            "SELECT review_id FROM commerce_watched_purchase_claims WHERE kind=? AND source_id=?",
+            (kind, origin),
+        ).fetchone()
+        if winner:
+            if winner[0] != ident:
+                raise DomainError("PRICE_WATCH_PURCHASE_STARTED", 409)
+            return
+        if (
+            origin == ident
+            and not db.execute(
+                "SELECT 1 FROM commerce_price_watches WHERE kind=? AND source_id=? LIMIT 1",
+                (kind, origin),
+            ).fetchone()
+        ):
+            # A stopped/expired watch can leave a still-open quote in another tab.
+            if not db.execute(
+                f"SELECT 1 FROM {sources.TABLES[kind]} WHERE json_extract(data,'$.price_watch_origin')=? LIMIT 1",
+                (origin,),
+            ).fetchone():
+                return
+        approval = "$.approved" if kind == "shop" else "$.approved_minor"
+        already = db.execute(
+            f"""SELECT 1 FROM {sources.TABLES[kind]} WHERE id<>? AND
+             (id=? OR json_extract(data,'$.price_watch_origin')=? OR id IN
+              (SELECT r.review_id FROM commerce_price_watch_reviews r JOIN commerce_price_watches w ON r.watch_id=w.id
+               WHERE w.kind=? AND w.source_id=?)) AND json_type(data,?)='integer' LIMIT 1""",
+            (ident, origin, origin, kind, origin, approval),
+        ).fetchone()
+        if already:
+            raise DomainError("PRICE_WATCH_PURCHASE_STARTED", 409)
+        if not read_only:
+            db.execute(
+                "INSERT INTO commerce_watched_purchase_claims VALUES(?,?,?)", (kind, origin, ident)
+            )
 
     @staticmethod
     def _purchase_state(db, watch):
         table = sources.TABLES[watch["kind"]]
+        source = db.execute(
+            f"SELECT COALESCE(json_extract(data,'$.price_watch_origin'),id) FROM {table} WHERE id=? AND owner=?",
+            (watch["source_id"], watch["owner"]),
+        ).fetchone()
+        origin = source[0] if source else watch["source_id"]
         rows = db.execute(
             f"""SELECT data FROM {table} WHERE owner=? AND chat<>'' AND json_extract(data,'$.task_id') IS ?
-            AND (id=? OR id IN (SELECT review_id FROM commerce_price_watch_reviews WHERE watch_id=?))""",
-            (watch["owner"], watch["task"], watch["source_id"], watch["id"]),
+            AND (id IN (?,?) OR json_extract(data,'$.price_watch_origin')=? OR
+                 id IN (SELECT review_id FROM commerce_price_watch_reviews WHERE watch_id=?))""",
+            (watch["owner"], watch["task"], watch["source_id"], origin, origin, watch["id"]),
         )
         status = None
         for item in rows:

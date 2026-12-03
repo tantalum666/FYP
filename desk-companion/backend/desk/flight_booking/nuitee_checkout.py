@@ -91,6 +91,9 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
         if agency != (row.get("settlement") == AGENCY_SETTLEMENT) or (agency and not service.agency_card):
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        if agency:
+            with service.store.connection() as db:
+                service.runtime.price_watches.claim_purchase(db,"air",row,read_only=True)
         provider = service.provider_for(row)
         if row["version"] != version or row["state"] not in {
             "review",

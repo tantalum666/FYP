@@ -215,6 +215,8 @@ export function LiveFlightCheckout({
                 "Check the passenger and contact fields.",
                 "请核对乘客和联系方式。",
               )
+            : code === "PRICE_WATCH_PURCHASE_STARTED"
+              ? t("A booking from this price alert was already submitted. Check the original receipt.","这次到价提醒已提交过一笔预订，请在购买记录查看原单。")
             : code === "FLIGHT_LIVE_REVIEW_CHANGED"
               ? t(
                   "The review changed. Check the current terms.",

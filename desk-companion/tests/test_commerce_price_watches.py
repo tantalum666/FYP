@@ -10,11 +10,13 @@ import pytest
 
 from desk.app import COOKIE
 from desk.price_watches import PriceWatches
-from test_classroom_flight import agency  # noqa: F401
+import test_classroom_flight as flight_cases
 from test_conversation_shop_checkout import send
-from test_shop_basket import desk  # noqa: F401
+import test_shop_basket as basket_cases
 
 
+agency = flight_cases.agency
+desk = basket_cases.desk
 ROOT = "/api/assistant/price-watches"
 
 
@@ -346,3 +348,123 @@ def test_one_unavailable_airport_still_allows_a_fresh_matching_fare(agency, monk
         visited == ["PKX", "PEK"] and value == 120000 and reason == "PRICE_WATCH_PARTIAL_AIRPORTS"
     )
     assert not merchant.writes and not air.orders
+
+
+@pytest.mark.parametrize("first", ["original", "first_quote", "second_quote"])
+def test_old_tabs_and_the_original_cannot_charge_two_purchases_from_one_price_alert(basket, first):
+    c, rt, woo, _, chat, source, _ = basket
+    w = setup_watch(c, "shop", source["id"], 3400)
+    one = approval(c, w["id"], chat, "one-watch-reprice").json()["shopping_order"]
+    two = approval(c, w["id"], chat, "two-watch-reprice").json()["shopping_order"]
+    picked = {"original": source, "first_quote": one, "second_quote": two}
+    if first == "first_quote":
+        # An unpaid quote from the preceding release still has its original
+        # watch link. Reopening the desk restores that lineage before payment.
+        with rt.store.connection(write=True) as db:
+            db.execute(
+                "UPDATE sandbox_shop_orders SET data=json_remove(data,'$.price_watch_origin') WHERE id=?",
+                (one["id"],),
+            )
+        PriceWatches(rt)
+    winner = picked.pop(first)
+
+    def selected(key, row):
+        return c.post(
+            "/api/assistant/messages",
+            headers={"X-Desk-Request": "1", "X-Operation-Id": key},
+            json={
+                "message": "确认支付 HK$33.00",
+                "language": "zh",
+                "conversation_id": chat,
+                "selected_commerce_card": True,
+                "shopping_review": {
+                    "id": row["id"],
+                    "version": row["version"],
+                    "amount_minor": row["review_minor"],
+                },
+            },
+        )
+
+    response = selected("first-payer", winner)
+    assert response.is_success and "shopping_order" in response.json(), response.text
+    paid = response.json()["shopping_order"]
+    assert paid["state"] == "completed" and paid["receipt"]["charged_minor"] == 3300
+    assert c.post(
+        ROOT + "/" + w["id"] + "/stop", headers={"X-Desk-Request": "1"}, json={}
+    ).is_success
+    # An alert may expire before another open tab clicks its old final approval.
+    with rt.store.connection(write=True) as db:
+        db.execute("DELETE FROM commerce_price_watches WHERE id=?", (w["id"],))
+    for n, row in enumerate(picked.values()):
+        retry = selected("later-tab-" + str(n), row)
+        assert retry.status_code == 409 or retry.json()["kind"] == "purchase_history"
+    assert len(woo.orders) == len(woo.posts) == 1
+
+
+def test_two_approval_workers_share_the_original_basket_claim_before_the_merchant_returns(
+    basket, monkeypatch
+):
+    from desk.commerce_review import ReviewDecision
+    from desk.shop_checkout.service import ShopOrders
+    from desk.store import DomainError
+
+    c, rt, woo, _, chat, src, _ = basket
+    w = setup_watch(c, "shop", src["id"], 3400)
+    alt = approval(c, w["id"], chat).json()["shopping_order"]
+    principal = {"kind": "owner", "session": c.cookies.get(COOKIE)}
+    peer = ShopOrders(rt)
+    peer.classroom_provider = woo
+
+    def decision(row):
+        return ReviewDecision(
+            id=row["id"], version=row["version"], amount_minor=row["review_minor"], action="confirm"
+        )
+
+    admitted, finish = Event(), Event()
+    normal = woo.checkout
+
+    def delayed(ref, terms):
+        admitted.set()
+        assert finish.wait(5)
+        return normal(ref, terms)
+
+    monkeypatch.setattr(woo, "checkout", delayed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        purchase = pool.submit(rt.shop_orders.decide, decision(alt), principal, chat)
+        try:
+            assert admitted.wait(3)
+            with pytest.raises(DomainError, match="PRICE_WATCH_PURCHASE_STARTED"):
+                peer.decide(decision(src), principal, chat)
+        finally:
+            finish.set()
+        assert purchase.result(timeout=6)["state"] == "completed"
+    assert len(woo.orders) == 1 and len(woo.posts) == 1
+
+
+def test_repriced_flight_and_original_share_one_booking_and_the_old_card_cannot_prebook_again(
+    agency,
+):  # noqa: F811
+    c, base, original, air, merchant, _ = agency
+    w = setup_watch(c, "air", base.rsplit("/", 1)[1], 130000)
+    found = approval(c, w["id"], original["conversation_id"]).json()["live_flight_checkout"]
+    fresh = "/api/assistant/flight-checkouts/" + found["id"]
+    selected = c.post(
+        fresh + "/actions",
+        json={
+            "conversation_id": original["conversation_id"],
+            "version": found["version"],
+            "action": "select",
+            "number": 1,
+        },
+    ).json()
+    approved = {
+        **original,
+        "version": selected["version"],
+        "amount_minor": selected["choices"][0]["total_minor"],
+    }
+    paid = c.post(fresh + "/agency-test-purchase", json=approved)
+    assert paid.is_success and paid.json()["state"] == "completed"
+    prebooks, charges = air.prebooks, list(merchant.writes)
+    again = c.post(base + "/agency-test-purchase", json=original)
+    assert again.status_code == 409 and "PRICE_WATCH_PURCHASE_STARTED" in again.text
+    assert air.prebooks == prebooks and len(air.orders) == 1 and merchant.writes == charges

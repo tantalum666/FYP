@@ -191,7 +191,13 @@ def turn(runtime, payload, principal, chat, *, key=None):
     if result := shortlist.turn(runtime.flight_bookings, payload, principal, chat):
         return result
     if payload.shopping_review:
-        return shopping.turn(runtime, payload, principal, chat)
+        try:
+            return shopping.turn(runtime, payload, principal, chat)
+        except DomainError as error:
+            if error.code!="PRICE_WATCH_PURCHASE_STARTED":raise
+            return {"kind":"purchase_history","mode":"local","purchase_filter":"shop","saved":False,
+                    "message":"同一份到价提醒已经有原单提交，请查看购买记录。" if payload.language=="zh" else
+                    "A purchase from this price alert was already submitted. Check the original receipt."}
     if payload.flight_review:
         return flights.turn(runtime, payload, principal, chat)
     if (

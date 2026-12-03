@@ -193,7 +193,12 @@ def purchase_review(runtime, kind, original, watch, principal, chat, key, guard)
         }
         guard()
         return runtime.shop_orders.attach(
-            quote, key, principal, chat, validate_source=lambda db: guard(db)
+            quote,
+            key,
+            principal,
+            chat,
+            validate_source=lambda db: guard(db),
+            price_watch_origin=original.get("price_watch_origin") or original["id"],
         )
     arguments = dict(original["market"])
     cap = ceiling / 100
@@ -202,5 +207,12 @@ def purchase_review(runtime, kind, original, watch, principal, chat, key, guard)
     )
     guard()
     return runtime.live_flight_checkouts.start_market(
-        principal, chat, arguments, key, provider="nuitee_sandbox", agency=True
+        principal,
+        chat,
+        arguments,
+        key,
+        provider="nuitee_sandbox",
+        agency=True,
+        price_watch_origin=original.get("price_watch_origin") or original["id"],
+        validate_source=lambda db: guard(db),
     )

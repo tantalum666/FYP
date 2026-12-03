@@ -125,6 +125,8 @@ class LiveFlightCheckouts(ChatReviews):
             elif "_follow" not in row:
                 raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
             # _write_row checks the current login, privacy scope and original serial.
+            if fields.get("approved_minor") is not None and row.get("settlement")==AGENCY_SETTLEMENT:
+                self.runtime.price_watches.claim_purchase(db,"air",row)
             row.update(fields, version=row["version"] + 1)
             self._write_row(db, row)
         return row
@@ -239,10 +241,12 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
-    def start_market(self, principal, chat, arguments, key, *, provider="letsfg", agency=False):
+    def start_market(self, principal, chat, arguments, key, *, provider="letsfg", agency=False, price_watch_origin=None, validate_source=None):
         request = market_search.MarketFlightRequest.model_validate(arguments)
         with self.lock:
             data = market_search.initial(request, self.store.clock())
+            if price_watch_origin:
+                data["price_watch_origin"]=price_watch_origin
             if self.classroom or agency:
                 if not self.agency_card:
                     raise DomainError("FLIGHT_CLASSROOM_NOT_CONNECTED", 409)
@@ -252,7 +256,7 @@ class LiveFlightCheckouts(ChatReviews):
             account = self._account(data)
             data["account_version"] = account.get("version") if account.get("connected") else None
             state = "searching" if data["account_version"] else "source"
-            row = self.insert(data, f"market/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state=state)
+            row = self.insert(data, f"market/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state=state,validate_source=validate_source)
             if row["state"] not in PAYMENT_STATES and not self._sync_source(principal, row):
                 return self._view(row)
             if row["state"] == "searching" and row["version"] == 1:

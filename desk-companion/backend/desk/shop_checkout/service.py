@@ -171,7 +171,7 @@ class ShopOrders(ChatReviews):
     def revise(self, change, key, principal, chat, words, reference=None):
         return public(cart_changes.revise(self, change, principal, chat, key, words, reference))
 
-    def attach(self, quote, key, principal, chat, *, previous_purchase_minor=None, validate_source=None):
+    def attach(self, quote, key, principal, chat, *, previous_purchase_minor=None, validate_source=None, price_watch_origin=None):
         row = {
             "request": quote.get("request"),
             "expires": iso(self.store.clock() + timedelta(minutes=15)),
@@ -180,6 +180,8 @@ class ShopOrders(ChatReviews):
         }
         if previous_purchase_minor is not None:
             row["previous_purchase_minor"] = previous_purchase_minor
+        if price_watch_origin:
+            row["price_watch_origin"]=price_watch_origin
         if "alternatives" in quote:
             row.update(unavailable_product=quote["unavailable_product"], alternatives=quote["alternatives"])
             if "catalogue" in quote:
@@ -461,7 +463,10 @@ class ShopOrders(ChatReviews):
                 next_read=now.timestamp() + 45,
             )
             self._state(row, "submitting")
-            self._save(row)
+            with self.store.connection(write=True) as db:
+                self.runtime.personal_context.require_owner_transaction(db,principal)
+                self.runtime.price_watches.claim_purchase(db,"shop",row)
+                self._write_row(db,row)
             try:
                 revised = self._provider_for(row).checkout(row["id"], row["quote"])
             except CheckoutItemsChanged as error:
