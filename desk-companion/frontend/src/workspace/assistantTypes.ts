@@ -114,6 +114,7 @@ export interface ProposalDecisionReply {
   job?: { id: string };
 }
 export interface Reply {
+  turn_work?: import("./TurnWork").TurnWork;
   desk_vision?: "choose_source";
   history_ids?: [string, string];
   history_at?: string;

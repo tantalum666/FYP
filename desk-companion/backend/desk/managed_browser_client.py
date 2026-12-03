@@ -17,6 +17,7 @@ import httpx
 from .flight_search import recorded_quote, uses_flight_connector
 from .managed_session_config import managed_session
 from .computer import ExecutionRejected
+from .openai_transport import REFUSED_CREATION, rejection_reason
 from .openai_transport import OPENAI_API as API, SESSION_ID, model_proxy, numeric_usage
 
 
@@ -268,7 +269,22 @@ class ManagedBrowserClient:
                 nonlocal sid, reader
                 checkpoint()
                 body, browser_input = managed_session(intent, self.config.model)
-                snapshot = await request("POST", "/agents/sessions", body, operation=intent["artifact_id"] + "/create")
+                try:
+                    snapshot = await request(
+                        "POST",
+                        "/agents/sessions",
+                        body,
+                        operation=intent["artifact_id"] + "/create",
+                    )
+                except httpx.HTTPStatusError as error:
+                    if error.response.status_code in REFUSED_CREATION:
+                        result["creation_rejected"] = True
+                        if (
+                            rejection_reason(error.response.content)
+                            == "unsupported_country_region_territory"
+                        ):
+                            raise ExecutionRejected("OPENAI_REGION_UNSUPPORTED", 403) from error
+                    raise
                 sid = snapshot.get("id")
                 if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
                     sid = None

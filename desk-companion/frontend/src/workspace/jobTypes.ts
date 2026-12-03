@@ -63,6 +63,8 @@ export interface ComputerJob {
       quote?: Quote;
       reason?: string;
       report?: string;
+      activity_count?: number;
+      elapsed_seconds?: number;
       resumable?: boolean;
       data_scope?: string;
     };

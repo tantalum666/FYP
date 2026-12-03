@@ -1,5 +1,9 @@
 # Group 2 · Interface copy and disclosure
 
+## 1 December 2026 · The ordinary conversation
+
+The home menu provides follow-up history, local media, appearance and help. In the expanded conversation a reply with recorded work has one elapsed-time disclosure. It shows the operations observed for that turn, their timing and outcomes, and the linked browser job when available. Historic messages without measurements remain readable. Operator setup lives in Diagnostics. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+
 ## 25 November · A followed reply
 
 On the task and in Chat, one card names the task and says a reply arrived. Say whether the source is the local mail sample or a connected mailbox. Offer Read the message, Check again, and Draft a reply. Show the draft editor only after Draft a reply. Say that saving the draft does not send it. After saving, say that nothing was sent. A failed check says it failed and is not a new confirmed reply.

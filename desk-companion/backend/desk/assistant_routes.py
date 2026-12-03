@@ -27,6 +27,19 @@ def assistant_routes(runtime, authenticated, operation_id):
             raise DomainError("CHAT_FILE_FORMAT", 422) from None
         return runtime.text_ai.attachments.upload(payload, scoped)
 
+    @router.delete("/attachments/{conversation_id}")
+    def detach_files(conversation_id: str, request: Request, principal=Depends(authenticated)):
+        who = {**principal, "session": request.cookies.get("desk_companion_session")}
+        runtime.text_ai.attachments.require_available(who)
+        chats = runtime.voice.conversations
+        with runtime.text_ai.lock, chats.lock:
+            chat = chats.entries.get(conversation_id)
+            if not chat or chat.owner != chats.owner(who):
+                raise DomainError("CONVERSATION_NOT_FOUND", 404)
+            chat.attachments.clear()
+            chat.attachment_ids.clear()
+        return {"detached": True}
+
     @router.post("/messages")
     def message(
         payload: AssistantMessage,

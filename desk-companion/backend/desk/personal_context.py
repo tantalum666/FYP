@@ -276,8 +276,10 @@ def personal_routes(runtime, owner, operation_id):
         return runtime.personal_context.settings()
 
     @router.get("/continuity", dependencies=[Depends(visible)])
-    def continuity(request: Request, principal=Depends(owner)):
-        return runtime.home_history.view({**principal, "session": request.cookies.get("desk_companion_session")})
+    def continuity(request: Request, before: str | None = None, principal=Depends(owner)):
+        return runtime.home_history.view(
+            {**principal, "session": request.cookies.get("desk_companion_session")}, before=before
+        )
 
     @router.post("/continuity/new", dependencies=[Depends(visible)])
     def new_continuity(payload: NewHomeConversation, request: Request, principal=Depends(owner), key=Depends(operation_id)):

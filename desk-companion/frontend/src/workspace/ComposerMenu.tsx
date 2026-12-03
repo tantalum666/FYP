@@ -1,20 +1,20 @@
 import { useEffect, useId, useRef } from "react";
 import type { RefObject } from "react";
-import { CalendarDays, Globe, Paperclip } from "lucide-react";
+import { CalendarDays, Paperclip } from "lucide-react";
 import type { Translate } from "../types";
 
 export function ComposerMenu({
   onFiles,
-  onBrowser,
   onBriefing,
+  onDetachFiles,
   onClose,
   trigger,
   filesEnabled,
   t,
 }: {
   onFiles: () => void;
-  onBrowser: () => void;
   onBriefing: () => void;
+  onDetachFiles?: () => void;
   onClose: () => void;
   trigger: RefObject<HTMLButtonElement | null>;
   filesEnabled: boolean;
@@ -94,10 +94,9 @@ export function ComposerMenu({
         <Paperclip size={18} />
         {t("Add files or photos", "添加文件或照片")}
       </button>
-      <button type="button" role="menuitem" onClick={onBrowser}>
-        <Globe size={18} />
-        {t("Browse the web", "浏览网页")}
-      </button>
+      {onDetachFiles && <button type="button" role="menuitem" onClick={onDetachFiles}>
+        {t("Detach previous files","移除先前引用的附件")}
+      </button>}
       <button type="button" role="menuitem" onClick={onBriefing}>
         <CalendarDays size={18} />
         {t("Today’s briefing", "今日简报")}

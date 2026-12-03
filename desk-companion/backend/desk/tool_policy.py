@@ -11,6 +11,7 @@ finishes after the caller has already been told the action timed out.
 """
 
 import contextlib
+from contextvars import copy_context
 import hashlib
 import json
 import threading
@@ -325,7 +326,8 @@ def _run_bounded(
         finally:
             done.set()
 
-    threading.Thread(target=work, name="tool-policy", daemon=True).start()
+    context = copy_context()
+    threading.Thread(target=context.run, args=(work,), name="tool-policy", daemon=True).start()
     if waiter(done, seconds):
         return (
             holder.get("stored")

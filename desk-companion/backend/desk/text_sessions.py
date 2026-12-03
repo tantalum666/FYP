@@ -12,6 +12,7 @@ from .capabilities import CAPABILITIES
 from .context_budget import fit_context
 from . import hkd
 from .conversation import memory_context
+from .openai_transport import REFUSED_CREATION, rejection_reason
 from .openai_transport import numeric_usage
 from .openai_spend import TEXT_STAGE, token_estimate
 from .openai_sessions import SESSION_ID, SessionAPI, SessionEvents, digest
@@ -295,8 +296,24 @@ class TextSessions:
                     if snapshot is None:
                         raise
                 except httpx.HTTPStatusError as error:
-                    if error.response.status_code in {400, 401, 403, 404, 422, 429}:
+                    if error.response.status_code in REFUSED_CREATION:
                         self.sessions.forget(record["marker"])
+                        self.runtime.openai_spend.usage([usage_id], 0, final=True)
+                        if (
+                            rejection_reason(error.response.content)
+                            == "unsupported_country_region_territory"
+                        ):
+                            return {
+                                "mode": "ai",
+                                "kind": "clarify",
+                                "saved": False,
+                                "error": "OPENAI_REGION_UNSUPPORTED",
+                                "message": (
+                                    "OpenAI 当前不向这条连接所在的地区提供此服务。"
+                                    if payload.language == "zh"
+                                    else "OpenAI does not offer this service from the current connection’s region."
+                                ),
+                            }
                     if error.response.extensions.get("desk_session_limit_rejected"):
                         return {
                             "mode": "ai",

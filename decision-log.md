@@ -1188,3 +1188,7 @@ The normal desk returned an upstream region refusal during acceptance. Direct re
 ## 30 November 2026 · Li Wenhua's posture monitor
 
 The owner approved repair and publication of Li's submitted monitor. Preserve its original thresholds and identify the author's work separately from integration repairs. Reuse the pinned landmark model and the desk observation adapter. Treat one-sided and bilateral references separately and reject interrupted or uncertain observations. Keep the three-second comparator available through the local monitor and opt-in replay evaluation. [Verification](output/qa/2026-11-30-li-posture-monitor/verification.md).
+
+## 1 December 2026 · Continuous ordinary conversation
+
+Owner decision: remove new-chat and standalone timing/tool menus from the ordinary assistant. Browser goals go through ordinary conversation. Engineering implementation: paginate the existing consented home, bind work to the actual turn and keep the original approval and provider boundaries. Confirmed provider refusals must not consume an unknown local reservation. [Verification](output/qa/2026-12-01-one-conversation/verification.md).

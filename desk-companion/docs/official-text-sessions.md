@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 1 December 2026 · Retained home and turn evidence
+
+The visible home is a single ongoing conversation when local history is enabled. Earlier turns can be paged by a cursor bound to that retained thread. The short-lived provider and login contexts still rotate on privacy, expiry or authority changes. Trace data is limited to observed steps, outcomes, safe source references and elapsed time. It follows the retained assistant message and is removed with it. Screen sharing and purchase authority are never recovered from a displayed message. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+
 21 November 2026. Ordinary Sessions use `agent.text.format` with a JSON Schema for `delivery` and `message`. The same generated answer carries the text and its presentation cue. Only decoded message text appears in partial or final previews. The final application reply also exposes the bounded cue to the resident avatar. Locally authoritative tool results keep their own receipts. The existing provider, model, cost checks, and session lifecycle apply. [Official create reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/create) · [FYP verification](../../output/qa/2026-11-21-alice-expressive-conversation/verification.md).
 
 The current Mac overlay adds `relieved`, `bashful` and `apologetic` to this same answer format. The existing Session binding includes the instructions, so a conversation with the previous instructions follows the adapter’s normal rotation and history handling. The native home displayed a provider-selected relief response and matched the stored operation. [Release evidence](../../output/qa/2026-11-21-alice-face-fit/verification.md).

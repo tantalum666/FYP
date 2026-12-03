@@ -1,5 +1,6 @@
 """Explicit OpenAI-only loopback transport; never inherit a general proxy."""
 
+import json
 import re
 
 OPENAI_API = "https://api.openai.com/v1"
@@ -44,3 +45,17 @@ def numeric_usage(value):
         if type(count) is int and count >= 0:
             result[parent] = {child: count}
     return result or None
+
+
+def rejection_reason(body):
+    """Only a bounded, public provider code; never surface a response body."""
+    try:
+        data = json.loads(body[:8192])
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    detail = data.get("error") if isinstance(data, dict) else None
+    code = detail.get("code") if isinstance(detail, dict) else None
+    return code if isinstance(code, str) and len(code) <= 80 else None
+
+
+REFUSED_CREATION = frozenset({400, 401, 403, 404, 422, 429})

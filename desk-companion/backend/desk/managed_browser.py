@@ -166,6 +166,11 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
                     usage_id,
                 ),
             )
+        if result.get("creation_rejected") and result["stop_code"]:
+            # A refused create has no environment to cancel, delete or bill for.
+            self.runtime.openai_spend.usage([usage_id], 0, final=True)
+            self.blocker.unlink()
+            raise ExecutionRejected(result["stop_code"], 409)
         if result["session_deleted"] and result["deletion_readback"]:
             self.runtime.openai_spend.usage([usage_id], managed_estimate(result, connector), final=True)
         if not result["session_deleted"] or not result["deletion_readback"]:
@@ -189,6 +194,7 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
             "cost_receipt": "usage_available" if result["usage"] else "unknown",
             "resumable": False,
             "activity_count": result["activity_count"],
+            "elapsed_seconds": result.get("elapsed_seconds"),
             "data_scope": "owner_authorized_account"
             if result["account_access_authorized"]
             else "public_pages",
@@ -215,6 +221,10 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
         valid = (
             result["job_id"] == request["artifact_id"]
             and result["scope"] == self.scope
+            and (
+                "elapsed_seconds" not in result
+                or result["elapsed_seconds"] == evidence.get("elapsed_seconds")
+            )
             and result["evidence_sha256"] == hashlib.sha256(evidence_raw).hexdigest()
             and result.get("quote") == quote
             and result["report"] == (quote["note"] if quote else evidence["report"])

@@ -4,6 +4,7 @@ import json
 
 from .calendar import iso
 from .store import encode
+from .turn_activity import note_tool
 
 
 def channel_for(call_key: object) -> str:
@@ -81,6 +82,13 @@ class ToolAudit:
                     _clip(message if isinstance(message, str) else "", 500),
                 ),
             )
+
+        note_tool(
+            _clip(name if isinstance(name, str) else "unknown", 80),
+            _clip(outcome if isinstance(outcome, str) else "TOOL_FAILED", 80),
+            saved,
+            risk,
+        )
 
     def listing(self, limit: int = 50):
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:

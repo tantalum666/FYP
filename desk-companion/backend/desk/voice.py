@@ -47,6 +47,7 @@ from .openai_voice import OpenAIRealtimeProtocol, OPENAI_REALTIME_ENDPOINT, OPEN
 from .voice_media import MAX_IMAGE_BASE64, jpeg_image
 from .voice_turns import VoiceTurns
 from .voice_settings import VoiceSettings, VoiceSelection, VoiceRegistration
+from .voice_failure import failure_code
 from .voice_shutdown import finalize_live
 
 from .context import voice_context_note
@@ -325,11 +326,13 @@ class VoiceService:
         budget_voice = bool(
             spend.path and self.config.provider in {"openai_live", "openai_realtime"}
         )
-        voice_reserved=False
+        voice_reserved = False
+        provider_connected = False
         failure = None
         tool_failures = {}
         grounding_retries = set()
         turns = self.turn_factory()
+        caption_turns = {}
         allow_memory = principal["kind"] in {"owner", "agent"}
         revision, facts = memory_context(self.runtime, allow_memory)
         instructions += facts
@@ -489,6 +492,7 @@ class VoiceService:
                 ping_interval=20,
                 proxy=model_proxy(self.config),
             ) as provider:
+                provider_connected = True
 
                 async def send_provider(value):
                     async with provider_send_lock:
@@ -791,7 +795,8 @@ class VoiceService:
                                 conversation.append("assistant", item["text"])
                             await send_client(item)
                             if spoken_history is not None and not image_count:
-                                spoken_history.delivered(item)
+                                for pair in spoken_history.delivered(item) or ():
+                                    await send_client({"type": "history_pair", **pair})
                         if event["type"] == "ready":
                             client_ready_sent = True
                         return True
@@ -939,6 +944,16 @@ class VoiceService:
                                         timing = turns.text(event.get("text", ""))
                                         if timing:
                                             await deliver_provider(timing)
+                                group = event.get("caption_group")
+                                if (
+                                    type(group) is int
+                                    and turns.current
+                                    and isinstance(protocol, OpenAILiveProtocol)
+                                ):
+                                    # A delayed fragment belongs to its original group, even after interruption.
+                                    caption_turns.setdefault(group, turns.current)
+                                    if len(caption_turns) > 40:
+                                        del caption_turns[min(caption_turns)]
                                 if isinstance(protocol, OpenAILiveProtocol) and conversation:
                                     conversation.append_voice_fragment(
                                         event["role"],
@@ -956,7 +971,10 @@ class VoiceService:
                                 if event["name"] == "weather_query" and turns.current.weather_query:
                                     # Bind a standalone spoken request to its actual place and local day.
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
-                                event = {**event, "_turn_id": turns.tool(event["id"])}
+                                event = {
+                                    **event,
+                                    "_turn_id": turns.tool(event["id"], event["name"]),
+                                }
                                 dispatcher.submit(event)
                                 continue
                             elif kind == "usage":
@@ -1017,6 +1035,14 @@ class VoiceService:
                                     "turn_id": turns.current.id if turns.current else None,
                                     "mode": mode,
                                 }
+                                if isinstance(protocol, OpenAILiveProtocol):
+                                    group = protocol.captions.groups[-1]["id"]
+                                    if bound := caption_turns.get(group):
+                                        event.update(
+                                            caption_group=group, turn_work=turns.activity(bound)
+                                        )
+                                elif turns.current:
+                                    event["turn_work"] = turns.activity(turns.current)
                                 if conversation and assistant_text:
                                     conversation.append("assistant", assistant_text)
                                     conversation.touched = time.monotonic()
@@ -1225,8 +1251,11 @@ class VoiceService:
             TimeoutError,
             websockets.WebSocketException,
         ) as error:
+            code = failure_code(
+                error, openai=self.config.provider in {"openai_live", "openai_realtime"}
+            )
             failure = {
-                "code": error.code if isinstance(error, DomainError) else "VOICE_CONNECTION_FAILED",
+                "code": code,
                 "phase": "active" if ready.is_set() else "startup",
                 "exception": type(error).__name__,
             }
@@ -1236,9 +1265,7 @@ class VoiceService:
                 await send_client(
                     {
                         "type": "error",
-                        "code": error.code
-                        if isinstance(error, DomainError)
-                        else "VOICE_CONNECTION_FAILED",
+                        "code": code,
                     }
                 )
         except CLIENT_CLOSED:
@@ -1271,9 +1298,12 @@ class VoiceService:
                     )
                     spend.usage(
                         [session_id],
-                        voice_estimate(safe_usage, time.monotonic() - self.started, live),
+                        voice_estimate(safe_usage, time.monotonic() - self.started, live)
+                        if provider_connected
+                        else 0,
                         final=True,
-                        retain=not complete,
+                        # The opening session event can only be sent after the upgrade.
+                        retain=provider_connected and not complete,
                     )
                 with self.store.connection(write=True) as conn:
                     self.store.record(
@@ -1284,6 +1314,8 @@ class VoiceService:
                             "model": self.config.model,
                             "seconds": round(time.monotonic() - self.started, 1),
                             "input_audio_seconds": round(input_bytes / 32000, 1),
+                            "provider_connected": provider_connected,
+                            "budget_ref": session_id if voice_reserved else None,
                             "prebuffer_allowance_ms": prebuffer_ms,
                             "image_frames": image_count,
                             "usage": safe_usage,

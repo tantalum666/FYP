@@ -46,6 +46,7 @@ from .conversation import memory_context, task_context
 from .turns import remember_exchange
 from .model_provider import HostedTextProvider
 from .memory_extract import EXTRACT_INSTRUCTIONS, accept_stated_fact
+from .turn_activity import measure_turn
 from .reply_stream import audit_events, sse_encode, text_chunks
 from .retention import retired_reply_key
 from .token_stream import extract_message
@@ -442,15 +443,37 @@ class TextAssistant:
         google_read = resume is None and google_refresh_chat.asks_last_refresh(payload.message)
         # Owner actions serialize their receipts. A local Google read must let a concurrent
         # forget finish before the readback rechecks its chat and current permission.
-        with nullcontext() if google_read else self.lock:
-            return self._scoped_message(
-                payload, key, allow_memory=allow_memory, on_event=on_event, principal=principal,
-                resume=resume, google_read=google_read,
+        with measure_turn() as activity, nullcontext() if google_read else self.lock:
+            reply = self._scoped_message(
+                payload,
+                key,
+                allow_memory=allow_memory,
+                on_event=on_event,
+                principal=principal,
+                resume=resume,
+                google_read=google_read,
+                activity=activity,
             )
+            if (
+                not activity.replayed
+                and allow_memory
+                and principal
+                and self.runtime.personal_context.visible(principal)
+            ):
+                reply = {**reply, "turn_work": reply.get("turn_work") or activity.snapshot()}
+            return reply
 
     def _scoped_message(
-        self, payload, key, *, allow_memory=True, on_event=None, principal=None, resume=None,
+        self,
+        payload,
+        key,
+        *,
+        allow_memory=True,
+        on_event=None,
+        principal=None,
+        resume=None,
         google_read=False,
+        activity=None,
     ):
         if not key or len(key) > 100:
             raise DomainError("OPERATION_ID_REQUIRED", 422)
@@ -482,10 +505,12 @@ class TextAssistant:
                     self.runtime.personal_context.require_owner_transaction(db, principal)
                     fingerprint = self._fingerprint(payload, allow_memory)
                     cached = self._lookup_reply(db, key, fingerprint, payload.language)
+                    activity.replayed = cached is not None
                     return quiet_chat.turn(
                         self.runtime, db, payload, principal, revision, catch_up, cached, key, fingerprint
                     )
             cached = self._cached_reply(payload, key, allow_memory)
+            activity.replayed = cached is not None
             live_scope = live_chat.replay_scope(self.runtime, cached, principal, payload)
             shortlist_chat = cached.get("flight_shortlist_chat") if cached else None
             if shortlist_chat and not self.runtime.flight_bookings.can_resume(
@@ -499,6 +524,14 @@ class TextAssistant:
                 chat_id = cached.get("conversation_id") or chat_id
             status_chat = approval_status.cached_chat(cached, principal, payload) if status_ask else None
             chat_id = live_scope or status_chat or chat_id
+            if (
+                payload.continue_home
+                and not chat_id
+                and history_stamp
+                and not resume
+                and not status_ask
+            ):
+                chat_id = self.runtime.home_history.live_id(principal, history_stamp[0])
             first_status = status_ask and chat_id is None and principal.get("kind") == "owner"
             if first_status:
                 owner = self.runtime.voice.conversations.owner(principal)
@@ -543,6 +576,13 @@ class TextAssistant:
                     conversation = self.runtime.voice.conversations.open(
                         principal, revision, task_id=payload.task_id
                     )
+        if (
+            payload.continue_home
+            and history_stamp
+            and conversation
+            and conversation.home_generation is None
+        ):
+            conversation.home_generation = history_stamp[0]
         admitted = None
         if status_ask:
             if cached is None and principal is not None:
@@ -624,9 +664,18 @@ class TextAssistant:
                 from .tabletop.conversation import direct_offer
 
                 stepped = direct_offer(payload)
+            if stepped is None and principal:
+                from .browser_chat import direct_request
+
+                stepped = direct_request(self.runtime, payload, key, principal, on_event=on_event)
             if stepped is None:
                 public_weather = answer_city_weather(self.runtime, payload, key, on_event=on_event)
         if cached is not None:
+            if (
+                cached.get("kind") == "public_page"
+                or (cached.get("proposal") or {}).get("kind") == "browser_research"
+            ):
+                self.runtime.personal_context.require_visible(principal)
             reply = cached
             if resume is not None:
                 if cached.get("kind") == "work_resume":
@@ -703,16 +752,30 @@ class TextAssistant:
         if isinstance(reply.get("message"), str):
             reply = {**reply, "message": hkd.display_message(reply["message"])}
         if cached is None and not hidden:
-            ids = self.runtime.home_history.record(history_stamp, principal, conversation, key, payload, reply)
-            if ids:
-                reply = {**reply, "history_ids": ids, "history_at": iso(self.store.clock())}
-            remember_exchange(
-                self.runtime,
-                key,
-                payload.message,
-                str(reply.get("message") or ""),
-                conversation=conversation,
+            turn_work = activity.snapshot()
+            ids = self.runtime.home_history.record(
+                history_stamp, principal, conversation, key, payload, reply, turn_work=turn_work
             )
+            if ids:
+                reply = {
+                    **reply,
+                    "history_ids": ids,
+                    "history_at": iso(self.store.clock()),
+                    "turn_work": turn_work,
+                }
+            # Third-party page text stays in the visible transcript; it is never replayed as instructions.
+            if reply.get("kind") != "public_page":
+                remember_exchange(
+                    self.runtime,
+                    key,
+                    payload.message,
+                    str(reply.get("message") or ""),
+                    conversation=conversation,
+                )
+        if cached is not None and history_stamp and not hidden:
+            prior = self.runtime.home_history.previous_turn(principal, key, history_stamp)
+            if prior:
+                reply = {**reply, **prior}
         if conversation is not None:
             reply = {**reply, "conversation_id": conversation.id}
         return reply

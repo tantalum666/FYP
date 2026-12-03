@@ -3,6 +3,8 @@
 Only prose is retained. Login-bound live chat IDs and action cards stay ephemeral.
 """
 
+import json
+from hashlib import sha256
 from uuid import uuid4
 
 from .calendar import iso
@@ -19,6 +21,10 @@ class HomeHistory:
                 CREATE TABLE IF NOT EXISTS home_conversation (
                     id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL,
                     thread TEXT REFERENCES conversations(id) ON DELETE SET NULL);
+                CREATE INDEX IF NOT EXISTS home_message_page ON conversation_messages(conversation_id);
+                CREATE TABLE IF NOT EXISTS home_turn_activity (
+                    message_id TEXT PRIMARY KEY REFERENCES conversation_messages(id) ON DELETE CASCADE,
+                    work TEXT NOT NULL);
                 INSERT OR IGNORE INTO home_conversation VALUES(1,1,NULL);
                 CREATE TRIGGER IF NOT EXISTS home_conversation_deleted BEFORE DELETE ON conversations
                 WHEN OLD.id=(SELECT thread FROM home_conversation WHERE id=1)
@@ -48,23 +54,63 @@ class HomeHistory:
                 return state["generation"], state["epoch"]
         return None
 
-    def record(self, stamp, principal, chat, key, payload, reply):
+    def record(self, stamp, principal, chat, key, payload, reply, *, turn_work=None):
+        proposal = reply.get("proposal") or {}
+        browser = proposal.get("kind") == "browser_research"
+        clarification = reply.get("kind") in {"clarify", "refused"} and not any(
+            reply.get(field)
+            for field in (
+                "shopping_order",
+                "flight_booking",
+                "live_flight_checkout",
+                "flight_alternatives",
+                "approval_summary",
+                "google_refresh_scope",
+            )
+        )
         if (
             not stamp
             or not chat
-            or reply.get("kind") != "reply"
+            or (
+                reply.get("kind") not in {"reply", "public_page"} and not (browser or clarification)
+            )
             or reply.get("saved")
-            or reply.get("proposal")
+            or (proposal and not browser)
         ):
             return None
         answer = reply.get("message")
         if not isinstance(answer, str) or not answer.strip():
             return None
         return self.write_pair(
-            stamp, principal, chat, key, payload.message, answer, payload.language
+            stamp,
+            principal,
+            chat,
+            key,
+            payload.message,
+            answer,
+            payload.language,
+            turn_work=turn_work,
+            browser_proposal=proposal.get("id") if browser else None,
+            external_text=reply.get("kind") == "public_page",
+            display_only=clarification and bool(reply.get("error")),
         )
 
-    def write_pair(self, stamp, principal, chat, key, question, answer, language, *, spoken=False):
+    def write_pair(
+        self,
+        stamp,
+        principal,
+        chat,
+        key,
+        question,
+        answer,
+        language,
+        *,
+        spoken=False,
+        turn_work=None,
+        browser_proposal=None,
+        external_text=False,
+        display_only=False,
+    ):
         if (
             not stamp
             or not chat
@@ -94,10 +140,7 @@ class HomeHistory:
                         )
                 return ids
             now = iso(self.store.clock())
-            count = db.execute(
-                "SELECT COUNT(*) FROM conversation_messages WHERE conversation_id=?", (thread,)
-            ).fetchone()[0]
-            if not thread or count >= 200:
+            if not thread:
                 if db.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] >= 30:
                     return None
                 thread = uuid4().hex
@@ -110,15 +153,26 @@ class HomeHistory:
             for ident, role, body in zip(ids, ("user", "assistant"), (question, answer)):
                 db.execute(
                     """INSERT INTO conversation_messages
-                    (id,conversation_id,role,content,created_at,mode,context_allowed) VALUES(?,?,?,?,?,?,1)""",
+                    (id,conversation_id,role,content,created_at,mode,context_allowed,proposal_id,proposal_kind) VALUES(?,?,?,?,?,?,?,?,?)""",
                     (
                         ident,
                         thread,
                         role,
                         body[:8000],
                         now,
-                        "voice_transcript" if spoken else "ordinary_text",
+                        "voice_transcript"
+                        if spoken
+                        else "public_page"
+                        if external_text
+                        else "ordinary_text",
+                        int(not (browser_proposal or external_text or display_only)),
+                        browser_proposal if role == "assistant" else None,
+                        "browser_research" if role == "assistant" and browser_proposal else None,
                     ),
+                )
+            if turn_work is not None:
+                db.execute(
+                    "INSERT INTO home_turn_activity VALUES(?,?)", (ids[1], json.dumps(turn_work))
                 )
             db.execute(
                 "UPDATE conversations SET updated_at=?,version=version+1 WHERE id=?", (now, thread)
@@ -127,37 +181,80 @@ class HomeHistory:
         chat.home_generation = stamp[0]
         return ids
 
-    def view(self, principal):
+    def previous_turn(self, principal, key, stamp):
+        ids = [fingerprint(["home", key, role]) for role in ("user", "assistant")]
         with self.store.connection() as db:
             self.runtime.personal_context.require_owner_transaction(db, principal)
             state = self._state(db)
+            if not state["save_text_history"] or (state["generation"], state["epoch"]) != stamp:
+                return None
+            row = db.execute(
+                """SELECT m.created_at,a.work FROM conversation_messages m
+                   JOIN home_turn_activity a ON a.message_id=m.id
+                   WHERE m.id=? AND m.conversation_id=?""",
+                (ids[1], state["thread"]),
+            ).fetchone()
+        if row:
+            return {
+                "history_ids": ids,
+                "history_at": row["created_at"],
+                "turn_work": json.loads(row["work"]),
+            }
+        return None
+
+    def view(self, principal, before=None):
+        with self.store.connection() as db:
+            self.runtime.personal_context.require_owner_transaction(db, principal)
+            state = self._state(db)
+            thread = state["thread"] if state["save_text_history"] else None
             rows = db.execute(
-                """SELECT id,role,content AS body,created_at AS at FROM conversation_messages
-                WHERE conversation_id=? ORDER BY rowid DESC LIMIT 40""",
-                (state["thread"] if state["save_text_history"] else None,),
+                """SELECT m.id,m.role,m.content AS body,m.created_at AS at,m.proposal_id,a.work,j.id AS job_id
+                   FROM conversation_messages m LEFT JOIN home_turn_activity a ON a.message_id=m.id
+                   LEFT JOIN operations op ON m.proposal_kind='browser_research'
+                        AND op.id='browser-research/prepare/' || m.proposal_id
+                   LEFT JOIN computer_jobs j ON j.id=json_extract(op.response,'$.job.id')
+                        AND json_extract(j.request,'$.session_hash')=?
+                   WHERE m.conversation_id=? AND (? IS NULL OR m.rowid <
+                     (SELECT rowid FROM conversation_messages WHERE conversation_id=? AND id=?))
+                   ORDER BY m.rowid DESC LIMIT 41""",
+                (sha256(principal["session"].encode()).hexdigest(), thread, before, thread, before),
             ).fetchall()
-        chats = self.runtime.voice.conversations
-        active = None
-        if state["save_text_history"]:
-            with chats.lock:
-                chats.prune()
-                active = max(
-                    (
-                        c
-                        for c in chats.entries.values()
-                        if c.owner == chats.owner(principal)
-                        and c.task_id is None
-                        and c.home_generation == state["generation"]
-                    ),
-                    key=lambda c: c.touched,
-                    default=None,
-                )
+        turns = []
+        for raw in reversed(rows[:40]):
+            row = dict(raw)
+            if work := row.pop("work"):
+                row["turn_work"] = json.loads(work)
+            if ref := row.pop("proposal_id"):
+                row["browserProposal"] = ref
+            if job := row.pop("job_id"):
+                row["jobId"] = job
+            turns.append(row)
         return {
             "enabled": bool(state["save_text_history"]),
             "generation": state["generation"],
-            "live_id": active.id if active else None,
-            "turns": [dict(r) for r in reversed(rows)],
+            "live_id": self.live_id(principal, state["generation"])
+            if state["save_text_history"]
+            else None,
+            "turns": turns,
+            "older_cursor": turns[0]["id"] if len(rows) > 40 else None,
         }
+
+    def live_id(self, principal, generation):
+        chats = self.runtime.voice.conversations
+        with chats.lock:
+            chats.prune()
+            current = max(
+                (
+                    c
+                    for c in chats.entries.values()
+                    if c.owner == chats.owner(principal)
+                    and c.task_id is None
+                    and c.home_generation == generation
+                ),
+                key=lambda c: c.touched,
+                default=None,
+            )
+            return current.id if current else None
 
     def start_new(self, principal, generation, key):
         def apply(db):
@@ -316,10 +413,11 @@ class SpokenHomeTurns:
                 del self.groups[retired]
                 self.changed.discard(retired)
         elif event["type"] == "turn_complete":
+            saved = []
             for group in sorted(self.changed):
                 pair = self.groups[group]
                 if pair["user"].strip() and pair["assistant"].strip():
-                    self.history.write_pair(
+                    ids = self.history.write_pair(
                         self.stamp,
                         self.principal,
                         self.chat,
@@ -328,5 +426,11 @@ class SpokenHomeTurns:
                         pair["assistant"],
                         self.language,
                         spoken=True,
+                        turn_work=event.get("turn_work")
+                        if group == event.get("caption_group")
+                        else None,
                     )
+                    if ids:
+                        saved.append({"caption_group": group, "history_ids": ids})
             self.changed.clear()
+            return saved

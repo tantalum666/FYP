@@ -446,3 +446,23 @@ def test_socket_timeout_during_headers_and_body_is_safe_failure():
             client_for(sock).fetch(URL)
         assert error.value.code == "CAPTURE_TRANSPORT_FAILED" and sock.closed
         assert "private" not in str(error.value)
+
+
+def test_live_excerpt_chunked_framing_keeps_archive_contract_and_size_bound():
+    head = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n"
+    chunks = b"5\r\nhello\r\n0\r\n\r\n"
+    assert (
+        client_for(ByteSocket(head + b"\r\n" + chunks)).fetch(URL, allow_chunked=True).raw
+        == b"hello"
+    )
+    with pytest.raises(DomainError, match="CAPTURE_FRAMING_INVALID"):
+        client_for(ByteSocket(head + b"\r\n" + chunks)).fetch(URL)
+    with pytest.raises(DomainError, match="CAPTURE_FRAMING_INVALID"):
+        client_for(ByteSocket(head + b"Content-Length: 5\r\n\r\n" + chunks)).fetch(
+            URL, allow_chunked=True
+        )
+    large = b"x" * (transport.RAW_BYTES + 1)
+    with pytest.raises(DomainError, match="CAPTURE_RESPONSE_LIMIT"):
+        client_for(
+            ByteSocket(head + b"\r\n" + f"{len(large):x}\r\n".encode() + large + b"\r\n0\r\n\r\n")
+        ).fetch(URL, allow_chunked=True)

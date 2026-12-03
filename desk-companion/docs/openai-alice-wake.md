@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 1 December · A3 on the normal Web home
+
+The existing GPT-Live 1.1 WebSocket returned a Mandarin answer using the registered A3 v9 voice. The normal browser played 1.50 seconds of returned audio. [Ordinary microphone and output evidence](../../output/qa/2026-12-01-a3-live-web/verification.md).
+
 ## Current daily voice · 21 November 2026
 
 The configured Live model goes into the actual `session.start` payload. The daily Mac uses `gpt-live-1.1`, A3 v9 and `gpt-6.2-sol` delegation. An explicit `gpt-live-1` pin remains available for rollback. A returned model mismatch stops the session. Final billed duration comes from `session.closed.usage.seconds`. The adapter also preserves a valid active/paused split when the provider supplies it.
