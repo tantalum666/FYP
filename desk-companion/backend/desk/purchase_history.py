@@ -76,7 +76,7 @@ def owner_scope(runtime, principal, task_id):
 def source_select(source):
     table, approval, clock, rank = SOURCES[source]
     return (
-        f"SELECT '{source}' AS kind, {rank} AS rank, id, serial, data, COALESCE({clock},0) AS stamp "
+        f"SELECT '{source}' AS kind, {rank} AS rank, id, chat, serial, data, COALESCE({clock},0) AS stamp "
         f"FROM {table} WHERE owner=? AND chat<>'' AND json_extract(data,'$.task_id') IS ? "
         f"AND json_type(data,'{approval}')='integer' AND json_extract(data,'{approval}')>0 "
         "AND json_extract(data,'$.state') IN (" + ",".join("?" for _ in SUBMITTED) + ")"
@@ -284,7 +284,12 @@ def read_row(runtime, principal, task_id, source, ident):
         ).fetchone()
         if not row:
             raise DomainError("PURCHASE_NOT_FOUND", 404)
-        return json.loads(row["data"]), row["serial"], row["stamp"]
+        data=json.loads(row["data"])
+        if source=="air" and data.get("active") and data.get("settlement")==AGENCY_SETTLEMENT and (
+            data["state"]=="completed" or data.get("cancellation")
+        ):
+            data["_review_conversation"]=row["chat"]
+        return data, row["serial"], row["stamp"]
 
 
 def verify_original(runtime, source, row):
@@ -349,6 +354,7 @@ def detail(runtime, principal, task_id, source, ident, refresh=False):
             raise DomainError("PURCHASE_RECORD_CHANGED", 409)
     return {
         **describe(source, row, stamp, detail=True),
+        **({"review_conversation":row["_review_conversation"]} if row.get("_review_conversation") else {}),
         "verified_at": iso(runtime.store.clock()) if refresh else None,
     }
 

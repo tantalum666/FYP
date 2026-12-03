@@ -172,6 +172,7 @@ def test_actual_final_cash_amount_and_original_card_then_read_back_archive_witho
     assert archived.status_code == 200, archived.text
     assert archived.json()["status"] == "air_cancelled" and archived.json()["net_minor"] == 109975
     assert archived.json()["verified_at"] and archived.json()["airline_cancel_stage"] == "refunded"
+    assert archived.json()["review_conversation"] == req["conversation_id"]
     for index, words in enumerate(("刚才那张机票的退款到账了吗？", "实际退到卡里多少，那张机票？")):
         message = c.post(
             "/api/assistant/messages",

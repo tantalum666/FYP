@@ -3,6 +3,7 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
+import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
 export type PurchaseFilter = "all" | "shop" | "flights";
 interface Purchase {
@@ -48,6 +49,7 @@ interface Detail extends Purchase {
   baggage_kg?: number;
   bags?: number;
   verified_at: string | null;
+  review_conversation?:string;
   airline_cancel_stage?: string;
   airline_cancel_final?: Cancellation["final"];
 }
@@ -119,6 +121,27 @@ function Receipt({
   verify: () => void;
   busy: boolean;
 }) {
+  const [manage,setManage]=useState(false);
+  const [order,setOrder]=useState<LiveCheckout|null>(null);
+  const [unavailable,setUnavailable]=useState(false);
+  useEffect(()=>{
+    if (!manage || !p.review_conversation) return;
+    let active=true;
+    setUnavailable(false);
+    void getFlightCheckout(p.review_conversation,p.id).then(result=>{
+      if(active && result.id===p.id && result.settlement==="agency_sandbox")setOrder(result);
+    }).catch(()=>{if(active)setUnavailable(true);});
+    return ()=>{active=false;};
+  },[manage,p.review_conversation,p.id]);
+  if(manage && p.review_conversation){
+    return <article className="purchase-detail">
+      <button className="text-button" type="button" onClick={()=>{setManage(false);setOrder(null);verify();}}>
+        {t("Back to receipt","返回购买收据")}</button>
+      {order?<LiveFlightCheckout view={order} chat={p.review_conversation} t={t}
+        onUpdate={(chat,latest)=>{if(chat===p.review_conversation && latest.id===p.id)setOrder(latest);}}/>:
+        <p role="status">{unavailable?t("The original booking could not be verified.","暂未核实原预订。"):t("Opening the original booking…","正在打开原预订…")}</p>}
+    </article>;
+  }
   const holders = new Map(
     p.ticket_holders?.map((h) => [h.ticket_number, h.name]),
   );
@@ -218,6 +241,8 @@ function Receipt({
           {t("Verify original purchase", "核验原单")}
         </button>
       )}
+      {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>setManage(true)}>
+        {t("Manage this test booking","管理这张测试机票")}</button>}
       <small>
         {p.verified_at
           ? t("Verified with the original providers", "已从原商户核验")
@@ -376,6 +401,7 @@ export function PurchaseHistory({
             {t("Back to purchases", "返回订单列表")}
           </button>
           <Receipt
+            key={selected.source + "/" + selected.id}
             purchase={selected}
             t={t}
             verify={() => void open(selected, true)}

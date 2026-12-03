@@ -177,7 +177,7 @@ export function LiveFlightCheckout({
   chat: string;
   t: Translate;
   onUpdate: (chat: string, view: LiveCheckout) => void;
-  onSource: (id: string) => Promise<void>;
+  onSource?: (id: string) => Promise<void>;
   onOpenCalendar?: (ref: string, dateHint?: string) => void;
 }) {
   const [busy, setBusy] = useState(false),
@@ -427,9 +427,9 @@ export function LiveFlightCheckout({
           <button
             type="button"
             className="secondary"
-            disabled={busy}
             key={s.proposal_id}
-            onClick={() => void run(() => onSource(s.proposal_id))}
+            disabled={!onSource || busy}
+            onClick={() => { if (onSource) void run(() => onSource(s.proposal_id)); }}
           >
             {s.label} · {dates(s.request)} ·{" "}
             {currency(s.listed_minor, s.currency)}
