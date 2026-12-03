@@ -123,6 +123,12 @@ _PICK = re.compile(
     r"^(?:请|請|麻烦|麻煩|帮我|幫我|替我|直接|就|先|给我|給我|\s)*[选選挑]|(?:帮我|幫我|那就|就|替我|我来|我來)[选選挑]|就要|\b(?:choose|pick|select|go with)\b",
     re.I,
 )
+_REPRICE = re.compile(r"(?:重新|再)[报報][价價]|\bre-?(?:price|quote)\b", re.I)
+_CHECK = re.compile(
+    r"(?:重新|再)?(?:核[对對实實]?|[复複覆]核|查)(?:一下|下|一次)?|\b(?:re-?check|verify|check)\b", re.I
+)
+_PRICE_LABEL = re.compile(r"[价價]|\b(?:fare|price|cost|total)\b", re.I)
+_WHICH = re.compile(r"哪|\bwhich\b", re.I)
 _DIRECT = re.compile(r"直飞|直飛|不要中转|不要中轉|不转机|不轉機|non.?stop|direct flight", re.I)
 _FLIGHT = re.compile(
     r"航班|[机機]票|哪(?:一)?(?:班|趟)|直飞|直飛|\b(?:flight|fare|itinerary)\b", re.I
@@ -131,23 +137,31 @@ _FLIGHT = re.compile(
 # This shortcut only compares the existing choices. An unfamiliar qualifier
 # (city, airline, cabin, day, spending limit) belongs to normal trip planning.
 _COMPARISON_WORDS = re.compile(
-    r"算上|包含|含|行李|托[运運]|整[单單]|全程|含税|[总總][价價]|[价價][钱錢格]?|在途|旅程|用[时時]|"
+    r"算上|包含|含|行李|托[运運]|整[单單]|全程|含税|[票总總][价價]|[价價][钱錢格]?|在途|旅程|用[时時]|"
     r"所需|[时時][间間]|之前|以前|上次|[刚剛]才|[刚剛][刚剛]|原[来來]|[这這]些|上面|其中|里面|"
     r"推荐|推薦|直接|[帮幫給给]我|[请請]|麻[烦煩]|替我|[选選擇择挑]|一[个個]|那(?:一)?[班趟]|"
     r"[哪那这這](?:一)?[个個种種]|航班|[机機]票|班次|[报報][价價]|方案|[比較较]|"
     r"[这這那哪一班趟的是和也想要就先我吧啊呢它吗嗎最更又且、，。！？,?.!\s]|"
     r"\b(?:the|a|which|one|of|is|was|for|me|please|those|these|that|them|and|or|"
     r"show|only|out|my|previous|options?|flights?|fares?|itinerar(?:y|ies)|"
-    r"in|total|including|checked|baggage|bags?|choose|pick|select|go|with|compare)\b",
+    r"in|its|final|all-in|total|price|cost|including|checked|baggage|bags?|choose|pick|select|go|with|compare)\b",
     re.I,
 )
 
 
 def existing_preference(words):
     remaining = words
-    for pattern in (_PRICE, _TIME, _DIRECT, _FLIGHT):
+    for pattern in (_REPRICE, _CHECK, _PRICE, _TIME, _DIRECT, _FLIGHT):
         remaining = pattern.sub(" ", remaining)
     return not _COMPARISON_WORDS.sub("", remaining).strip()
+
+
+def asks_to_reprice(words):
+    # The price and the request to check it can occur in either order.
+    # Asking which fare won the comparison leaves the options unselected.
+    return bool(_PICK.search(words) or _REPRICE.search(words) or (
+        _CHECK.search(words) and _PRICE_LABEL.search(words) and not _WHICH.search(words)
+    ))
 
 
 def chat_turn(runtime, payload, principal, chat):
@@ -208,7 +222,7 @@ def chat_turn(runtime, payload, principal, chat):
             ),
         }
     metric = "both" if price and duration else "price" if price else "duration"
-    prepared = bool(_PICK.search(words))
+    prepared = asks_to_reprice(words)
     row = rows[0]
     view = service.action(
         principal,
