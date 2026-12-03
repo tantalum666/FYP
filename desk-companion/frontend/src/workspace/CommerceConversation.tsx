@@ -20,6 +20,7 @@ type Props = {
   t: Translate;
   busy: boolean;
   onDecision: (message: string, ref: CommerceRef) => void;
+  onPriceWatch?: (id:string)=>void;
   onEditBasket?: (ref: CommerceRef) => void;
   onFilterCatalogue?: (message:string,ref:CommerceRef,query:import("./CatalogueFilter").CatalogueQuery)=>void;
 };

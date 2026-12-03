@@ -1511,3 +1511,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-03 · 全部候选及退票后的日历
 
 两个东京机场返回的 20 个候选逐个参与整单价及在途用时核对，屏幕保留八个可操作的选项。由原生 iPhone 模拟器另行购买并退还双人测试票。已取消的客票仅可移除由该客票生成且仍未经修改的本地日历条目。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 关页后的整单到价提醒
+
+实际购物车从含运费 HK$34 降至 HK$32，阈值 HK$33。浏览器关闭 311 秒后，桌面后台独立核价，并且只在通知中心生成一条提醒。由买家重新核价并单独确认后，才产生一笔 HK$32 的 WooCommerce 原单和 Stripe 测试扣款。机票原始整单价已在目标内的场景没有立刻弹出提醒。原生模拟器的退票日历也经过核验，只移除原去程并保留修改过的回程。[课堂证据](output/qa/2026-12-03-classroom-commerce/verification.md)

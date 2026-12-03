@@ -36,6 +36,7 @@ type ShopQuote = {
     }
 );
 export type SandboxShop = {
+  can_watch?: boolean;
   id: string;
   version: number;
   state: string;

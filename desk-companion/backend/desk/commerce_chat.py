@@ -1,6 +1,6 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
-from . import commerce_aftercare, purchase_history, shopify_catalogue
+from . import commerce_aftercare, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
 from .commerce_review import language_for
 from .flight_booking import calendar_handoff, issued_calendar, preferences
@@ -54,7 +54,7 @@ def can_resume(runtime, principal, payload):
 
 def form_input(payload):
     return any(getattr(payload, field, None) is not None for field in (
-        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query"
+        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query", "price_watch_review"
     ))
 
 
@@ -62,7 +62,7 @@ def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query)
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review)
     if (sum(value is not None for value in selections) != 1
         or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
@@ -74,6 +74,29 @@ def validate_form(runtime, payload, principal):
 
 
 def turn(runtime, payload, principal, chat, *, key=None):
+    if watch:=getattr(payload,"price_watch_review",None):
+        try:
+            kind,result=runtime.price_watches.review(principal,chat,watch,key)
+        except DomainError as problem:
+            if problem.code=="PRICE_WATCH_PURCHASE_STARTED":
+                return {"kind":"purchase_history","mode":"local","purchase_filter":"all","saved":False,
+                        "message":"已打开关联的购买记录。" if payload.language=="zh" else "The linked purchase is in your purchase history."}
+            if problem.code not in {"PRICE_WATCH_ABOVE_TARGET","PRICE_WATCH_SOURCE_CHANGED","PRICE_WATCH_EXPIRED","PRICE_WATCH_INACTIVE"}:raise
+            return {"kind":"clarify","mode":"local","saved":False,"message":(
+                "刚核对的条件已变化或超过目标价，请查看价格提醒。" if payload.language=="zh" else
+                "The original terms changed or the new total exceeds your target. Check Price alerts.")}
+        if kind=="shop":
+            return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":result,
+                    "message":shopping.describe(result,language_for(payload.message,payload.language))}
+        return live_chat.reply(result,chat,payload.message,payload.language)
+    if (principal and principal.get("kind")=="owner" and chat and not payload.attachment_ids
+        and not payload.selected_commerce_card and not payload.shopping_review and not payload.flight_review
+        and (price_watches.wants_panel(payload.message) or price_watches.requested_target(payload.message))):
+        runtime.personal_context.require_visible(principal)
+        target=price_watches.requested_target(payload.message)
+        return {"kind":"price_watches","mode":"local","saved":False,
+                **({"watch_draft":target} if target else {}),
+                "message":"已打开价格提醒。" if payload.language=="zh" else "Your price alerts are open."}
     edit_target = getattr(payload, "basket_edit_target", None)
     classroom_query = getattr(payload, "classroom_query", None)
     public_query = getattr(payload, "public_shop_query", None)

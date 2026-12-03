@@ -2,13 +2,13 @@
 
 ### 3 December · Guided checkout
 
-The classroom runs `491cf5ed` with repeat purchases at current merchant prices, two-person ticketing, separate outbound and return calendar entries, and purchase history. A buyer repriced one basket after a HK$30 cap held the HK$33 order, then approved the actual cart and bought a return ticket from the same conversation. The everyday Mac and original Simulator also run `491cf5ed`. The original native cart remained accessible after relaunch. [Receipts](output/qa/2026-12-03-classroom-commerce/verification.md).
+The classroom runs `f9dd41b9` with repeat purchases at current merchant prices, two-person ticketing, separate outbound and return calendar entries, and purchase history. A buyer repriced one basket after a HK$30 cap held the HK$33 order, then approved the actual cart and bought a return ticket from the same conversation. The everyday Mac and original Simulator also run `f9dd41b9`. The original native cart remained accessible after relaunch. [Receipts](output/qa/2026-12-03-classroom-commerce/verification.md).
 
 2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
 ## 3 December · Classroom purchases
 
-The normal Mac Web, original iPhone Simulator and separate classroom all run `491cf5ed`. A separate classroom conversation at [127.0.0.1:8841](http://127.0.0.1:8841/?page=assistant&conversation=open) completed real WooCommerce and Stripe test shopping, full refund, and Nuitée Air sandbox ticket issuance followed by capture of the same approved FYP test payment. iPhone Simulator Safari completed a second pair of purchases. The source is in [PR #201](https://github.com/tantalum666/FYP/pull/201), stacked on #200. [Classroom guide](desk-companion/docs/classroom-commerce.md) · [Receipts](output/qa/2026-12-03-classroom-commerce/verification.md).
+The normal Mac Web, original iPhone Simulator and separate classroom all run `f9dd41b9`. A separate classroom conversation at [127.0.0.1:8841](http://127.0.0.1:8841/?page=assistant&conversation=open) completed real WooCommerce and Stripe test shopping, full refund, and Nuitée Air sandbox ticket issuance followed by capture of the same approved FYP test payment. iPhone Simulator Safari completed a second pair of purchases. The source is in [PR #201](https://github.com/tantalum666/FYP/pull/201), stacked on #200. [Classroom guide](desk-companion/docs/classroom-commerce.md) · [Receipts](output/qa/2026-12-03-classroom-commerce/verification.md).
 
 ## 3 December · One-minute speech pauses
 

@@ -17,8 +17,10 @@ export function SandboxShopCard({
   onDecision,
   onEditBasket,
   onFilterCatalogue,
+  onPriceWatch,
 }: {
   order: SandboxShop;
+  onPriceWatch?: (id:string)=>void;
   t: Translate;
   busy: boolean;
   onDecision: (text: string, review: CommerceRef) => void;
@@ -219,6 +221,8 @@ export function SandboxShopCard({
               </button>
             )}
             {!retry && editButton}
+            {order.can_watch && onPriceWatch && <button type="button" className="text-button" disabled={busy}
+              onClick={()=>onPriceWatch(order.id)}>{t("Watch basket price","整篮到价提醒")}</button>}
           </div>
           <details>
             <summary>{t("Order details", "订单明细")}</summary>

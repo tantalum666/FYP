@@ -60,3 +60,7 @@ Open **Fare conditions** on an issued classroom booking and choose **Get refund 
 ## Previously saved calendar entries
 
 When the airline confirms a cancellation, its receipt lists the original, unmodified flight events the owner saved. The owner can remove those listed entries in one action. Changed, recurring, externally sourced or unrelated events do not qualify. If a calendar event changes during the review, Alice refreshes the decision before removing it.
+
+## Ask Alice to watch a delivered price
+
+On an unpaid basket or a classroom flight search, open **Price alerts** and choose the whole-order target. Alice checks the original test merchant after the page closes. Open the resulting notice and choose **Prepare a fresh quote** to continue in the ordinary checkout. The buyer reviews the exact current amount before paying. [Alert rules and examples](commerce-price-alerts.md).

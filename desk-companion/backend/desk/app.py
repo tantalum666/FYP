@@ -120,6 +120,7 @@ def create_app(
         ("rules", lambda: services.tick(), 1),
         ("public_data", lambda: services.data.poll_weather(), 10),
         ("commerce_receipts", lambda: follow_orders(services), 15),
+        ("commerce_price_watches", services.price_watches.advance, 15),
         ("text_session_cleanup", lambda: services.text_ai.sessions.reap(), 15),
         ("mail_sources", lambda: services.mail_followups.poll_source_once(), 15),
         ("initiative", lambda: services.initiative.advance(), 15),
@@ -149,7 +150,7 @@ def create_app(
         workers = [
             asyncio.create_task(worker(name, action, interval))
             for name, action, interval in schedule
-            if scheduler or (commerce_worker and name in {"commerce_receipts", "text_session_cleanup"})
+            if scheduler or (commerce_worker and name in {"commerce_receipts", "commerce_price_watches", "text_session_cleanup"})
         ]
         if scheduler and services.notify.locked:
             workers.append(asyncio.create_task(worker("locked_reminders", services.notify.locked.tick, 10)))
@@ -592,6 +593,8 @@ def create_app(
     app.include_router(assistant_routes(services, authenticated, operation_id))
     from .shopify_catalogue import routes as shop_catalogue_routes
     app.include_router(shop_catalogue_routes(services, authenticated))
+    from .price_watch_routes import routes as price_watch_routes
+    app.include_router(price_watch_routes(services,authenticated))
     app.include_router(personal_routes(services, owner, operation_id))
     app.include_router(routine_routes(services, owner, operation_id))
     app.include_router(responsibility_routes(services, owner, operation_id))

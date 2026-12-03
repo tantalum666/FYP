@@ -197,3 +197,8 @@
 .shop-guest-checkout dd { margin: 0; font-variant-numeric: tabular-nums; }
 .shop-guest-message { overflow-wrap: anywhere; white-space: pre-line; }
 .shop-guest-links a { min-height: 2rem; font-size: .88em; }
+.price-watches { display: grid; gap: .85rem; color: inherit; }
+.price-watches h3, .price-watches p { margin: 0; }
+.price-watch-row { display: grid; gap: .4rem; border-bottom: 1px solid var(--device-line,#90a5ac55); padding-bottom: .85rem; overflow-wrap: anywhere; }
+.price-watches fieldset { display: grid; gap: .65rem; min-width: 0; }
+.price-watches label, .price-watches select { min-width: 0; max-width: 100%; }

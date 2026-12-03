@@ -172,6 +172,7 @@ export function LiveFlightCheckout({
   onUpdate,
   onSource,
   onOpenCalendar,
+  onPriceWatch,
 }: {
   view: LiveCheckout;
   chat: string;
@@ -179,6 +180,7 @@ export function LiveFlightCheckout({
   onUpdate: (chat: string, view: LiveCheckout) => void;
   onSource?: (id: string) => Promise<void>;
   onOpenCalendar?: (ref: string, dateHint?: string) => void;
+  onPriceWatch?: (id:string)=>void;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -526,6 +528,8 @@ export function LiveFlightCheckout({
           {choices.slice(visibleChoices).map(optionButton)}
         </details>}
       </>}
+      {view.id && agency && view.market && onPriceWatch && ["offers","review","seller_only","market_empty"].includes(view.state) && <button
+        type="button" className="text-button" disabled={busy} onClick={()=>view.id&&onPriceWatch(view.id)}>{t("Watch the whole-trip fare","航班到价提醒")}</button>}
       {view.market && (view.fare_comparison || (view.state === "offers" && choices.length > 1)) &&
         <FareComparison value={view.fare_comparison} t={t} busy={busy} compare={compare}/>}
       {displayFare && (["review", "seller_only", "card_pending", "reconfirm_original"].includes(view.state) || view.revised_terms || (isNuitee && receipt?.pnr)) && (

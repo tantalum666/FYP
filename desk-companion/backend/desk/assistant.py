@@ -71,6 +71,7 @@ class AssistantMessage(StrictModel):
     basket_edit_target: ShopReviewRef | None = Field(default=None, exclude_if=lambda value: value is None)
     basket_change: BasketChange | None = Field(default=None, exclude_if=lambda value: value is None)
     repeat_shop: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
+    price_watch_review: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
     public_shop_query: CatalogQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     catalogue_filter: CatalogueFilter | None = Field(default=None, exclude_if=lambda value: value is None)
     classroom_query: MarketFlightRequest | Literal["browse_shop"] | None = Field(

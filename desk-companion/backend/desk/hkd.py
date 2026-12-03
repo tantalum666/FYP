@@ -157,8 +157,8 @@ def asks_fare_amount(text):
     )
 
 
-def last_spoken_amount(text):
-    """One unambiguous HKD amount in an earlier assistant turn, for repeating that turn only."""
+def single_hkd_amount(text):
+    """Read one explicitly denominated Hong Kong dollar amount outside quoted material."""
     if not isinstance(text, str):
         return None
     found = set()
@@ -169,6 +169,11 @@ def last_spoken_amount(text):
             if len(whole) <= 8:
                 found.add(int(whole) * 100 + int(match[2]))
     return amount(found.pop()) if len(found) == 1 else None
+
+
+def last_spoken_amount(text):
+    """One unambiguous HKD amount in an earlier assistant turn, for repeating that turn only."""
+    return single_hkd_amount(text)
 
 
 def asks_spoken_readback(text, *, previous_was_fare):

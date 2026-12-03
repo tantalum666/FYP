@@ -66,5 +66,29 @@
     "test_card_net_minor": 464301,
     "processor_refund_status": "succeeded",
     "test_only": true
+  },
+  "background_price_alert": {
+    "initial_delivered_minor": 3400,
+    "threshold_minor": 3300,
+    "later_delivered_minor": 3200,
+    "actual_background_seconds": 311,
+    "buyer_browser_closed": true,
+    "one_inbox_alert": true,
+    "no_purchase_by_worker": true,
+    "fresh_user_review_bound_to_target": true,
+    "single_customer_approval_charged_minor": 3200,
+    "woocommerce_order_paid": true,
+    "original_stripe_test_charge_captured": true,
+    "currency": "HKD"
+  },
+  "original_mobile_aftercare": {
+    "tickets": 2,
+    "charged_minor": 1061268,
+    "refund_minor": 132659,
+    "net_minor": 928609,
+    "original_source_status": "CANCELLED_WITH_CHARGES",
+    "two_saved_directions": true,
+    "original_outbound_removed": true,
+    "user_edited_return_preserved": true
   }
 }

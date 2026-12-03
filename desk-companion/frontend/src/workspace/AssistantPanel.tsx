@@ -15,6 +15,7 @@ import { AliceCheckIn } from "./AliceCheckIn";
 import { HomeCaption } from "./HomeCaption";
 import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
 import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
+import { PriceWatches } from "./PriceWatches";
 import { InitiativeMessage, type InitiativeFinding } from "./InitiativeMessages";
 import { InitiativeHistory } from "./InitiativeHistory";
 import { MailReplyReminders } from "./MailReplyReminder";
@@ -190,11 +191,22 @@ export function AssistantPanel({
     };
   }, [refreshFence]);
   const [view, setView] = useState<
-    "chat" | "help" | "followups" | "purchases"
+    "chat" | "help" | "followups" | "purchases" | "price-watches"
   >("chat");
   const [historyFilter, setHistoryFilter] = useState<PurchaseFilter>("all");
+  const [watchSource,setWatchSource]=useState<string>();
+  const [watchDraft,setWatchDraft]=useState<{ceiling_minor?:number;kind?:"shop"|"air"}>();
+  function openPriceWatches(id?:string,draft?:typeof watchDraft){
+    setWatchDraft(draft);
+    setWatchSource(id);setMenu(false);setView("price-watches");onExpandedChange?.(true);
+  }
   const [voiceSlow, setVoiceSlow] = useState(false);
   const [menu, setMenu] = useState(false);
+  useEffect(()=>{
+    if (!focusNoticeId?.startsWith("price-watch-") || !ownerView || !data?.personal_context_visible || suspended) return;
+    openPriceWatches(focusNoticeId.slice("price-watch-".length));
+    onFocusNoticeConsumed?.();
+  },[focusNoticeId,ownerView,data?.personal_context_visible,suspended,onFocusNoticeConsumed]);
   const [attachments, setAttachments] = useState(false);
   const closeAttachments = useCallback(() => setAttachments(false), []);
   const attachmentButton = useRef<HTMLButtonElement>(null);
@@ -771,6 +783,7 @@ export function AssistantPanel({
       if (result.desk_vision === "choose_source" && immersive && !suspended) {
         onExpandedChange?.(true);
       }
+      if(result.kind==="price_watches"){openPriceWatches(undefined,result.watch_draft);}
       if (result.kind === "purchase_history" && result.purchase_filter) {
         setHistoryFilter(result.purchase_filter);
         setView("purchases");
@@ -885,7 +898,7 @@ export function AssistantPanel({
     message: string; review?: CommerceRef; display?: string;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
     basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery; repeatShop?: string;
-    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery;
+    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery; watchReview?:string;
   }) {
     e?.preventDefault();
     if (
@@ -976,6 +989,7 @@ export function AssistantPanel({
         ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
         ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
         ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
+        ...(choice?.watchReview ? {price_watch_review:choice.watchReview}:{}),
         ...(choice?.catalogueFilter ? {catalogue_filter:{review:{id:choice.catalogueFilter.ref.id,version:choice.catalogueFilter.ref.version,
           amount_minor:choice.catalogueFilter.ref.amount_minor},query:choice.catalogueFilter.query}} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
@@ -1518,6 +1532,7 @@ export function AssistantPanel({
     : undefined;
   const orderActions = {
     t,
+    onPriceWatch:openPriceWatches,
     busy: busy || unavailable || !!pendingAction || !!chatFiles.files.length,
     onDecision: (message: string, review: CommerceRef) =>
       void send(null, { message, review }),
@@ -1553,7 +1568,7 @@ export function AssistantPanel({
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
   const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
-    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
+    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
     if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
@@ -1736,6 +1751,7 @@ export function AssistantPanel({
               setView("purchases");
               setMenu(false);
             }}>{t("Purchase history", "购买记录")}</button>}
+            {privateOrdersVisible&&<button type="button" onClick={()=>openPriceWatches()}>{t("Price alerts","价格提醒")}</button>}
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
               setView("followups");
@@ -1772,6 +1788,8 @@ export function AssistantPanel({
       {view === "purchases" && privateOrdersVisible && !suspended &&
         <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter}
           onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
+      {view==="price-watches"&&privateOrdersVisible&&!suspended&&<PriceWatches key={JSON.stringify([data?.principal.id,taskId,watchSource,watchDraft])} t={t} task={taskId}
+        preferred={watchSource} draft={watchDraft} onReview={id=>{setView("chat");void send(null,{message:t("Recheck my price alert","按价格提醒重新核价"),watchReview:id});}}/>}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,

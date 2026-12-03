@@ -86,6 +86,8 @@ def public(row):
         draft["catalogue_items"] = row["catalogue_items"]
     return {
         "id": row["id"],
+        **({"can_watch":True} if row.get("merchant_enrolment") and quote and row.get("approved") is None
+           and row["state"] in {"quoted","reprice","expired"} else {}),
         "version": row["version"],
         "state": row["state"],
         **({"cart_adjusted": True} if row.get("active_edit") else {}),
