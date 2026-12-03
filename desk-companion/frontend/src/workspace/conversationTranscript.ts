@@ -16,6 +16,7 @@ export type ConversationTurn = {
   jobId?: string;
   historyId?: string;
   browserProposal?: string;
+  catalogHandle?: import("./RealShopResults").CatalogHandle;
   turn_work?: import("./TurnWork").TurnWork;
   orderKey?: string;
   orderVersion?: number;

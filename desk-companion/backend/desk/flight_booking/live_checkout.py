@@ -12,7 +12,7 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import agency_aftercare, agency_checkout, issued_calendar, market_search, nuitee_checkout
+from . import agency_aftercare, agency_checkout, issued_calendar, market_search, nuitee_checkout, preferences
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
@@ -687,9 +687,13 @@ class LiveFlightCheckouts(ChatReviews):
                 reason="no_verified_alternative",
             )
 
-    def action(self, principal, chat, ident, action, version, number=None, share_seller_page=False):
+    def action(self, principal, chat, ident, action, version, number=None, share_seller_page=False, *, preference_pick=False, nonstop_only=False):
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
+            if action in {"fare_price","fare_duration","fare_both"}:
+                if row["version"] != version:
+                    raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED",409)
+                return preferences.compare(self,principal,row,action.removeprefix("fare_"),preference_pick,nonstop_only)
             if action in {"calendar_preview", "calendar_save"}:
                 return issued_calendar.act(self, principal, row, action, version)
             if action == "refund_quote":

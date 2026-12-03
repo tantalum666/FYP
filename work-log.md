@@ -1483,3 +1483,23 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-03 · Classroom commerce
 
 课堂版完成真实 WooCommerce 与 Stripe 测试购物及退款。Nuitée Air 双程沙盒出票后，FYP 测试商户捕获同一个旅客卡付款。完成中文 Web 连续演示、重启查回和独立 iPhone Safari 验收。[验收记录](output/qa/2026-12-03-classroom-commerce/verification.md) · [PR #201](https://github.com/tantalum666/FYP/pull/201)。
+
+**同日第二轮。** 真实 A3 连续语音分别打开购物和机票卡，沿原卡查回 HK$16 购物扣款与 HK$5,306.35 票款。另一次测试在出票回执丢失后关页，后台恢复出同一张票、同一笔扣款。修复了同一对话刷新时购物卡和机票卡互相遮蔽的问题。技术构建 `f747f1f7` 已在课堂入口运行。[第二轮验收](output/qa/2026-12-03-classroom-commerce/verification.md#voice-closed-tab-recovery-and-aftercare)
+
+日常 Mac、原 iPhone 模拟器及课堂服务均已部署 `232ca4d6`。原生机票卡在健康请求稍迟时保持可见；实测普通对话、一次确认、HTTP 202、23 公斤托运、票号与 HK$5,306.35 测试实扣。[验收](output/qa/2026-12-03-classroom-commerce/verification.md#native-mobile-checkout-and-release)
+
+## 2026-12-03 · Guided cart and single-approval airfare
+
+课堂版 课堂服务运行 `d3524c6a`。实测逛店比价、原清单调量与预算、一次审批出票。课堂操作无需调用语言模型。 同一对话的收据分别为 HK$33 和 HK$5,306.35。回执核实了原购物订单、两件纸巾、一份文具包、去返航段及同笔扣款。录屏可在日常目录演示指南打开。日常 Mac 与原 iPhone 模拟器此时运行 `232ca4d6`。[验收](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · Receipt history and native process restart
+
+日常 Mac、原 iPhone 模拟器和课堂服务分别读回 `20983da1`。新标签页找回购物与机票收据。实际结束并重启原生 App 后，从原商户核验了同一笔 HK$16 测试购物。测试用 13 位票号与供应商原单匹配，查询历史没有产生新交易。原 Pi 的中继及局域网名称本次未连通，Mac 未发现配对的 USB 网段。[验收记录](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · A5 notebook repricing and the bilingual offline demo
+
+在独立课堂商店添加三款文具，实际比较含运费总价、复购前重新核价。第一单 HK$32，调价后的第二单 HK$34，退回 HK$34 后原单未变。两人往返出票和一笔 HK$10,612.68 扣款经航空及支付回执核对。107.84 秒的连续中文字幕录像、单文件中英文章节播放器、实操指南在日常演示目录。已在完全断网的浏览器里验证单独拷贝的 HTML。[匿名回执](output/qa/2026-12-03-classroom-commerce/classroom-receipts.json) · [验证](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · 课堂购物复购、公开商家和经核实的机票比较
+
+日常 Mac、原 iPhone 模拟器与课堂服务已切换到 `997c2e06`。新登录下的原生购买记录可区分原已支付订单与新的未付款复购报价。实际课堂流程查回了首单 HK$32、复购 HK$34、只退第二单，以及两位测试旅客各自的 13 位票号和一笔 HK$10,612.68 的实扣。107.84 秒连续录像已有可离线使用的中英文章节播放器。本机还通过 Shopify 自有目录核对了五个真实商家选项及原变体的来源链接，并用原航段时刻独立复算两个机场的最短旅程和整单最低价。[验收](output/qa/2026-12-03-classroom-commerce/verification.md)

@@ -102,3 +102,8 @@
 .ticket-calendar-leg { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
 .ticket-calendar-leg > span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .ticket-calendar .primary, .ticket-calendar .secondary { justify-self: start; }
+
+.fare-comparison {display:grid;gap:.5rem;margin-block:.5rem;}
+.fare-comparison-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem .8rem;border-top:1px solid var(--device-line,#90a5ac55);padding-top:.5rem;}
+.fare-comparison-row p {margin:.2rem 0;}
+.fare-comparison small {overflow-wrap:anywhere;}

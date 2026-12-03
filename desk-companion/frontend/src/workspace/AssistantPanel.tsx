@@ -6,6 +6,7 @@ import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
 import type { CatalogueQuery } from "./CatalogueFilter";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
 import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
+import { RealShopResults, type RealShopQuery } from "./RealShopResults";
 import { PurchaseHistory, type PurchaseFilter } from "./PurchaseHistory";
 import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
 import { quietChatIntent } from "./quietChat";
@@ -761,7 +762,7 @@ export function AssistantPanel({
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
       const privateOverview = !!result.approval_summary;
-      const privateChat = card || shortlist || result.flight_alternatives || result.live_flight_checkout || catchUp || privateOverview
+      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
         commerce.receive(result.conversation_id, card, taskId, shortlist);
@@ -809,6 +810,7 @@ export function AssistantPanel({
             deskVision: result.desk_vision === "choose_source",
             catchUpRef: result.catch_up_ref,
             choices: result.flight_alternatives,
+            catalogHandle: result.catalog_handle,
             commerceChat: privateChat,
             approvalTask: privateOverview ? taskId ?? null : undefined,
             approvalSummary: result.approval_summary,
@@ -854,7 +856,7 @@ export function AssistantPanel({
     message: string; review?: CommerceRef; display?: string;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
     basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery; repeatShop?: string;
-    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery};
+    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery;
   }) {
     e?.preventDefault();
     if (
@@ -870,7 +872,12 @@ export function AssistantPanel({
     const submitted = choice ? choice.message : text.trim()
       ? text
       : t("Please review these files.", "请帮我看看这些文件。");
-    const opensCommerce = opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
+    const asksRetail = /(?:查(?:一下)?真[实實]商品|(?:搜索真实|搜尋真實)商品|(?:在|用)\s*shopify|search\s+(?:the\s+)?shopify)/i.test(submitted);
+    const comparingFlights = ownerFlight?.chat === conversationId.current &&
+      ["offers","searching","review","seller_only"].includes(ownerFlight?.view.state ?? "") &&
+      /最便宜|最[低平]|最快|最短|cheapest|lowest (?:total|fare|price)|fastest|shortest (?:flight|travel)/i.test(submitted) &&
+      !/商品|购物|購物|哪款|哪件|product|shopping/i.test(submitted);
+    const opensCommerce = asksRetail || comparingFlights || opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
     const catchUpRef = catchUp === "ack"
@@ -939,6 +946,7 @@ export function AssistantPanel({
         ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
         ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
         ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
+        ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
         ...(choice?.catalogueFilter ? {catalogue_filter:{review:{id:choice.catalogueFilter.ref.id,version:choice.catalogueFilter.ref.version,
           amount_minor:choice.catalogueFilter.ref.amount_minor},query:choice.catalogueFilter.query}} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
@@ -1519,6 +1527,10 @@ export function AssistantPanel({
     ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
+    if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
+      <RealShopResults key={turn.catalogHandle.token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
+        onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} /> : <p>{turn.body}</p>;
+
     if (turn.deskVision) return <>
       {turn.body && <p>{turn.body}</p>}
       <button type="button" className="secondary" onClick={() => setMediaOpen("vision")}>
@@ -1684,6 +1696,11 @@ export function AssistantPanel({
               }
             }}
           >
+            {privateOrdersVisible && <button type="button" onClick={()=>{
+              setView("chat");setMenu(false);onExpandedChange?.(true);
+              setText(t("Search Shopify for ", "查真实商品 "));
+              requestAnimationFrame(()=>composer.current?.focus());
+            }}>{t("Find real products", "查真实商品")}</button>}
             {privateOrdersVisible && <button onClick={() => {
               onExpandedChange?.(true);
               setHistoryFilter("all");

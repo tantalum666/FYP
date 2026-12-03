@@ -24,9 +24,11 @@ class Action(StrictModel):
     version: int = Field(strict=True, ge=1)
     action: Literal[
         "search", "select", "status", "verify_seller", "verify_original", "other_offers", "refund_quote",
-        "calendar_preview", "calendar_save"
+        "calendar_preview", "calendar_save", "fare_price", "fare_duration", "fare_both"
     ]
     share_seller_page: bool = Field(default=False, strict=True)
+    preference_pick: bool = Field(default=False, strict=True)
+    nonstop_only: bool = Field(default=False, strict=True)
     number: int | None = Field(default=None, strict=True, ge=1, le=8)
 
 
@@ -112,6 +114,8 @@ def routes(runtime, authenticated):
 
     @router.post("/{ident}/actions")
     def act(ident: str, req: Action, principal=Depends(who)):
+        if (req.preference_pick or req.nonstop_only) and req.action not in {"fare_price","fare_duration","fare_both"}:
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED",409)
         return service.action(
             principal,
             req.conversation_id,
@@ -120,6 +124,7 @@ def routes(runtime, authenticated):
             req.version,
             req.number,
             req.share_seller_page,
+            **({"preference_pick":req.preference_pick,"nonstop_only":req.nonstop_only} if req.action.startswith("fare_") else {}),
         )
 
     @router.post("/{ident}/test-card")

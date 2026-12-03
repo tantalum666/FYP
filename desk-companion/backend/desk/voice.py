@@ -1505,6 +1505,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.conversation_work.saved.forget(Conversations.owner(who), conversation_id, db)
             runtime.flight_bookings.forget_chat(who, conversation_id, db)
             runtime.shop_orders.forget_chat(who, conversation_id, db)
+            runtime.shop_catalogue.forget(who, conversation_id)
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)

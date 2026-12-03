@@ -1,8 +1,22 @@
 # Group 2 · Personal agent delivery status
 
+## 3 December 2026
+
+The everyday Mac, original iPhone Simulator and separate teacher desk all run the `997c2e06` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
+
+| Journey | Observed result | Open production dependency |
+| --- | --- | --- |
+| Buy goods | WooCommerce and the FYP Stripe test merchant returned matching original captures for HK$32 and HK$34. Rebuying repriced the product. Only the second order was refunded. Authenticated history recovered the original purchase after a Simulator app restart. | Production checkout requires a participating merchant and a buyer-authorized payment method. The real Shopify catalogue lookup exposes fresh seller and variant links. |
+| Buy air travel | The original Nuitée Air sandbox booking returned separate issued tickets for two fictional adults. One HK$10,612.68 FYP Stripe test charge covered both. Each had 23 kg checked baggage. The owner could save both flight directions separately. | Original supplier-hosted traveller card is still authorized pending capture. The FYP test merchant uses separate settlement. A live traveller purchase still needs provider and payment access. |
+| Talk or demonstrate locally | Enrolled GPT-Live 1.1 and A3 v9 reached a shopping quote and a flight quote by voice. Financial approval happens on the visible, priced review. The guided classroom controls can run without language-model spend. | The registered classroom Stripe test merchant is temporary. The original two-journey recording has a portable offline chapter player. |
+
+[Classroom instructions](classroom-commerce.md) · [Independent checkout and ticket evidence](../../output/qa/2026-12-03-classroom-commerce/verification.md) · [Public merchant catalogue](shopify-catalog.md).
+
+### Historical November source
+
 Checked 19 November 2026 (Hong Kong). [Research](../../research/personal-agent-research-index.md) · [integration QA](../../output/qa/2026-11-17-proactive-agent-merge/verification.md) · [three-endpoint deployment](../../output/qa/2026-11-18-three-end-rollout/verification.md).
 
-## Current source and runtime
+## Historical deployment evidence through 24 November
 
 The shared local backend runs `4a773f31`, the native Simulator UI is `c4207e4f`, and the Pi release is `85e6aa94`. The owner-reviewed WooCommerce checkout reached a verified Stripe test capture from ordinary chat. [Shopping](conversation-shopping.md). The owner completed an explicitly repriced LetsFG test booking through ordinary chat. [Flight booking](conversation-flight-booking.md). Ordinary text, managed browsing and Live delegation use GPT‑6.2 Sol. Speech uses GPT‑Live 1 with A3 v9. The Pi’s screen and Google grants were verified on the device. Actual shopping and flight searches have separate provider evidence. [Pi release](../../output/qa/2026-11-19-pi-release/verification.md) · [Web, Simulator and live flight lookup](../../output/qa/2026-11-19-flight-ledger/verification.md).
 
@@ -20,7 +34,7 @@ The 18 November rollout replaced `8c67ddbe` with `c607759e` on Mac Web, the iPho
 
 On 18 November the existing Mac and Pi grants independently returned HTTP 200 for the Gmail profile and primary Calendar. Each Gmail identity matched its own stored account. Microsoft 365, Teams and SharePoint remain unconfigured and disconnected on both servers. The previous Microsoft registration stopped at human verification.
 
-## Delivery map
+## Historical November delivery map
 
 | Capability | Established evidence | Remaining gap |
 |---|---|---|

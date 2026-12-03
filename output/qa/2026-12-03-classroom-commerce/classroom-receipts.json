@@ -1,0 +1,56 @@
+{
+  "shopping": [
+    {
+      "total_minor": 3200,
+      "refund_minor": 0,
+      "net_minor": 3200,
+      "delivery_minor": 800,
+      "sku": "FYP-CLASS-A5-DOT",
+      "quantity": 1,
+      "captured": true,
+      "live": false
+    },
+    {
+      "total_minor": 3400,
+      "refund_minor": 3400,
+      "net_minor": 0,
+      "delivery_minor": 800,
+      "sku": "FYP-CLASS-A5-DOT",
+      "quantity": 1,
+      "captured": true,
+      "live": false
+    }
+  ],
+  "flight": {
+    "supplier": "Nuitée Air test",
+    "issued_13_digits": true,
+    "ticket_count": 2,
+    "unique_ticket_for_each_traveller": true,
+    "traveller_merchant": "FYP Stripe sandbox",
+    "stripe_intent": "succeeded",
+    "charge_captured": true,
+    "one_bound_intent": true,
+    "live": false,
+    "amount_minor": 1061268,
+    "currency": "HKD",
+    "bag_kg": 23,
+    "return_verified": true,
+    "outbound_segments": 2,
+    "return_segments": 2
+  },
+  "calendar_days": [
+    "2026-12-17",
+    "2026-12-22"
+  ],
+  "refund_did_not_change_original": true,
+  "classroom_product_restored_minor": 2400,
+  "recorded_ui_steps": 15,
+  "film": {
+    "seconds": 107.84,
+    "resolution": "1280x904",
+    "chapters": 16,
+    "h264_full_decode": true,
+    "unchanged_original_screen_height": 824,
+    "bytes": 2599283
+  }
+}

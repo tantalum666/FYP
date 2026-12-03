@@ -18,6 +18,7 @@ export interface TurnWork {
 }
 
 const names: Record<string, [string, string]> = {
+  public_shop_search: ["Search Shopify Global Catalog", "查询 Shopify 商品目录"],
   read_public_page: ["Read the public page", "读取公开网页"],
   browser_research_draft: ["Prepare browser task", "准备网页操作"],
   browser_research_status: ["Check browser result", "核对网页结果"],

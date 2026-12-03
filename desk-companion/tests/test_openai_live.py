@@ -411,6 +411,7 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
             "sandbox_shop_quote",
             "sandbox_shop_search",
             "sandbox_shop_revise",
+            "public_shop_search",
             "booked_flight_calendar_draft",
             "revisit_flight_shortlist",
         }

@@ -1,9 +1,9 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
-from . import commerce_aftercare, purchase_history
+from . import commerce_aftercare, purchase_history, shopify_catalogue
 from .store import DomainError
 from .commerce_review import language_for
-from .flight_booking import calendar_handoff, issued_calendar
+from .flight_booking import calendar_handoff, issued_calendar, preferences
 from .flight_booking import conversation as flights
 from .flight_booking import shortlist
 from .flight_booking import live_chat
@@ -54,7 +54,7 @@ def can_resume(runtime, principal, payload):
 
 def form_input(payload):
     return any(getattr(payload, field, None) is not None for field in (
-        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter"
+        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query"
     ))
 
 
@@ -62,7 +62,7 @@ def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter)
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query)
     if (sum(value is not None for value in selections) != 1
         or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
@@ -76,6 +76,19 @@ def validate_form(runtime, payload, principal):
 def turn(runtime, payload, principal, chat, *, key=None):
     edit_target = getattr(payload, "basket_edit_target", None)
     classroom_query = getattr(payload, "classroom_query", None)
+    public_query = getattr(payload, "public_shop_query", None)
+    keywords = shopify_catalogue.direct_keywords(payload.message)
+    if public_query or (keywords and chat and principal and principal.get("kind") == "owner"
+                         and not payload.shopping_review and not payload.flight_review and not payload.attachment_ids):
+        if not public_query:
+            from pydantic import ValidationError
+            try:
+                public_query = shopify_catalogue.CatalogQuery(query=keywords)
+            except ValidationError:
+                return {"kind":"clarify","mode":"local","saved":False,
+                        "message":"请只输入商品关键词。" if payload.language=="zh" else "Enter just the product keywords."}
+        runtime.personal_context.require_visible(principal)
+        return {"shopify_query":public_query.model_dump(exclude_none=True),"saved":False}
     selected_catalogue = getattr(payload, "catalogue_filter", None)
     if selected_catalogue:
         row = runtime.shop_orders.refine(selected_catalogue, key, principal, chat)
@@ -146,6 +159,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
         return result
     if result := calendar_handoff.turn(runtime.flight_bookings, payload, principal, chat):
         return result
+    if result := preferences.chat_turn(runtime, payload, principal, chat):
+        return result
     if result := live_chat.turn(runtime, payload, principal, chat):
         return result
     if result := commerce_aftercare.turn(runtime, payload, principal, chat):
@@ -180,6 +195,10 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
+    if reply.get("kind") == "real_shop_catalog" and chat:
+        return {"kind": "real_shop_catalog", "mode": "local", "saved": False, "message": reply["message"],
+                "catalog_handle": reply["catalog_handle"],
+                "catalog_scope": {"login":chat.owner,"chat":chat.id,"task":chat.task_id}}
     if reply.get("kind") != "shopping_order" or not chat or not reply.get("shopping_order"):
         return live_chat.receipt(reply, chat)
     order = reply["shopping_order"]
@@ -194,6 +213,13 @@ def receipt(reply, chat):
 
 
 def replay_scope(runtime, cached, principal, payload):
+    if cached and "catalog_scope" in cached:
+        scope=cached["catalog_scope"]
+        if (not principal or runtime.voice.conversations.owner(principal)!=scope["login"] or scope["task"]!=payload.task_id
+            or payload.conversation_id not in (scope["chat"],None)):
+            raise DomainError("CONVERSATION_NOT_FOUND",404)
+        runtime.personal_context.require_visible(principal)
+        return scope["chat"] if scope["chat"] in runtime.voice.conversations.entries else None
     if not cached or "shop_scope" not in cached:
         return live_chat.replay_scope(runtime, cached, principal, payload)
     scope = cached["shop_scope"]
@@ -208,6 +234,14 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
+    if query := reply.get("shopify_query"):
+        from .turn_activity import note_tool
+        result=shopify_catalogue.present(runtime,principal,chat,key,query,payload.language)
+        note_tool("public_shop_search","ok" if result["kind"]=="real_shop_catalog" else "unavailable")
+        return result
+    if cached and reply.get("kind")=="real_shop_catalog":
+        runtime.personal_context.require_visible(principal)
+        return {k:v for k,v in reply.items() if k!="catalog_scope"}
     if cached and "shop_scope" in reply:
         row = runtime.shop_orders.read(reply["shop_id"], runtime.shop_orders.owner(principal), chat.id)
         note = reply.get("commerce_note") and reply["shop_version"] == row["version"]
@@ -370,6 +404,8 @@ def tool_available(runtime, name, *, scoped, principal=None, chat=None):
         return scoped and bool(principal and principal.get("kind") == "owner")
     if name == "flight_purchase_review":
         return scoped
+    if name == "public_shop_search":
+        return scoped and principal and principal.get("kind") == "owner"
     if name in {"sandbox_shop_quote", "sandbox_shop_search"}:
         return scoped and runtime.shop_orders.enabled
     if name == "sandbox_shop_revise":
@@ -391,6 +427,12 @@ def revisiting_shortlist(context):
 def context_instructions(runtime, principal, chat, context, *, test_selection=False, edit_target=None):
     message = context.get("user_message", "")
     tools = {tool["name"] for tool in context["tools"]}
+    public_market = shopify_catalogue.seller_intent(message)
+    if public_market:
+        tools -= {"sandbox_shop_quote","sandbox_shop_search","sandbox_shop_revise"}
+    if public_market != "catalogue":
+        tools.discard("public_shop_search")
+    context["tools"] = [tool for tool in context["tools"] if tool["name"] in tools]
     if edit_target:
         service = runtime.shop_orders
         owner = service.owner(principal)
@@ -426,6 +468,10 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if public_market == "catalogue" and "public_shop_search" in tools:
+        instructions.append("The owner asked for real retail products. Use public_shop_search at the official Shopify Global Catalog with only product keywords, the chosen country and currency, and an explicit unit-price ceiling. Delivery and taxes are determined later. The returned merchant handoff is separate from an order.")
+    elif public_market == "named":
+        instructions.append("Use the owner's named public retailer or URL in the existing reviewed browser research. Keep its original source; the classroom test store cannot verify that seller.")
     if "live_flight_search" in tools:
         instructions.append(
             "For a fresh real flight request call live_flight_search with HKD fares using the itinerary "
@@ -446,7 +492,7 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "Its original linked quote, checked baggage, dates and passenger count govern. "
             "Never switch a real ticket to the fictional sandbox. Only the owner can purchase in the private checkout review."
         )
-    if runtime.shop_orders.enabled:
+    if runtime.shop_orders.enabled and not public_market:
         if "sandbox_shop_search" in tools:
             instructions.append("For a request to browse the test store, compare options or recommend products, call sandbox_shop_search. A general shop request can leave the search term empty. Use its delivered totals and actual catalogue items. Ask for exact SKU only if a specific requested variant remains ambiguous.")
         if "sandbox_shop_revise" in tools:

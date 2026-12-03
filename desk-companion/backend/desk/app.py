@@ -161,6 +161,7 @@ def create_app(
             failure = None
             for stop in (
                 services.public_captures.stop,
+                services.shop_catalogue.close,
                 services.agent_runs.shutdown,
                 services.browser_jobs.shutdown,
                 services.connectors.shutdown,
@@ -589,6 +590,8 @@ def create_app(
     app.include_router(profile_routes(services, owner, operation_id))
     app.include_router(persona_routes(services, owner, operation_id))
     app.include_router(assistant_routes(services, authenticated, operation_id))
+    from .shopify_catalogue import routes as shop_catalogue_routes
+    app.include_router(shop_catalogue_routes(services, authenticated))
     app.include_router(personal_routes(services, owner, operation_id))
     app.include_router(routine_routes(services, owner, operation_id))
     app.include_router(responsibility_routes(services, owner, operation_id))

@@ -1215,4 +1215,8 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 
 ## 2026-12-03 · 可独立运行的购物与机票课堂演示
 
-用户要求优先把购物和买票推进到可直接给老师演示的完整流程，允许使用沙盒，并在本周额度剩余 5% 时停止。工程采用 WooCommerce 测试商店、FYP 自有 Stripe 测试商户和 Nuitée Air 测试票源。购物核对整篮和运费后确认，机票按同一预订及行报价确认一次，先验旅客测试卡预授权，查回客票后才完成原付款扣款。历史 Nuitée 托管支付与生产商户权限继续单独追踪。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+用户要求优先把购物和买票推进到可直接给老师演示的完整流程，允许使用沙盒，本次按周额度剩余 5% 作为停止线。工程采用 WooCommerce 测试商店、FYP 自有 Stripe 测试商户和 Nuitée Air 测试票源。购物核对整篮和运费后确认，机票按同一预订及行报价确认一次，先验旅客测试卡预授权，查回客票后才完成原付款扣款。历史 Nuitée 托管支付与生产商户权限继续单独追踪。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 公开商品报价、航班比较与复购
+
+购物复购重新读取原商家库存、数量与配送费，生成新清单供买家确认。公开商品从 Shopify 官方目录读回，报价仅在当前会话短时可见。赴同一目的地的多个机场按已核实整单价或含中转的在途时间比较，选择偏好只触发重新核价。实际购买仍绑定具体报价和旅客。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)

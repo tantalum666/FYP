@@ -255,6 +255,16 @@ def calendar_clear(store, offer):
         return all(state == "clear" for state in check_itineraries(store, db, sectors))
 
 
+def offer_price(offer):
+    # Unknown fees stay visible as unknown. A known total includes the party and bags.
+    total = offer.get("total_minor")
+    return total if type(total) is int and total > 0 else offer["fare_minor"]
+
+
+def offer_order(offer):
+    return not offer["ready"], offer_price(offer)
+
+
 def poll(service, principal, row):
     request = MarketFlightRequest.model_validate(row["market"])
     routes = [dict(part) for part in row["route_searches"]]
@@ -284,19 +294,19 @@ def poll(service, principal, row):
         )
         offers = result.get("offers", [])
         if request.max_hkd is not None:
-            offers = [o for o in offers if o["fare_minor"] <= minor(request.max_hkd)]
+            offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
         if request.avoid_calendar_conflicts:
             offers = [o for o in offers if calendar_clear(service.store, o)]
-        route["offers"] = offers
+        route["offers"] = sorted(offers, key=offer_order)
         if route["state"] == "offers" and not offers:
             route.update(state="no_verified_offer", reason="no_matching_itinerary")
     # Give every successful airport a place even when all its fares are more expensive.
     groups = [route.get("offers", []) for route in routes]
     offers = sorted(
-        (group[0] for group in groups if group), key=lambda o: (not o["ready"], o["fare_minor"])
+        (group[0] for group in groups if group), key=offer_order
     )
     remaining = sorted(
-        (o for group in groups for o in group[1:]), key=lambda o: (not o["ready"], o["fare_minor"])
+        (o for group in groups for o in group[1:]), key=offer_order
     )
     offers.extend(remaining[: 8 - len(offers)])
     pending = any(r["state"] == "searching" for r in routes)

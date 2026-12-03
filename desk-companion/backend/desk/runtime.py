@@ -149,6 +149,8 @@ class Runtime:
         self.live_flight_provider = LiveFlightProvider(self)
         from .shop_checkout.service import ShopOrders
         self.shop_orders = ShopOrders(self)
+        from .shopify_catalogue import ShopCatalogue
+        self.shop_catalogue = ShopCatalogue(self)
         self.store.operation_guard = self.agent_runs.guard_operation
         self.mailbox = MailboxService(self)
         self.mail_followups = MailFollowups(self)

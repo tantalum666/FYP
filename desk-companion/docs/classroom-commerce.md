@@ -48,3 +48,7 @@ Open **Purchase history** in the conversation menu or type “我的购买记录
 Open **Search products or change budget** on the store comparison to look for a product family or quantity. Prices include the selected delivery and tax returned by the shop. A partial catalogue comparison identifies the size of the checked group. On a paid shopping receipt, choose **Price this basket again** or ask “按上次的购物清单再买一份”. Alice uses the original merchant, selling units and known budget. A new quote and buyer confirmation are required for the next order.
 
 The optional [classroom stationery catalogue](../integrations/woocommerce/seed-classroom-catalogue.php) seeds three fictional products through WP-CLI in the dedicated local `fyp_basket` database. The Mac fixture forwards port 18993 to the store; its WordPress canonical home is `http://127.0.0.1:8993` for the installed checkout guard. Repeating the seed preserves existing prices and stock.
+
+## Compare flight totals and time in transit
+
+After an airport search, choose **Compare totals and travel time**. Each recommendation considers the active request’s passenger count, checked baggage, currency, budget and current supplier evidence. On a return journey the displayed time adds the two directions and their connections. The stay at the destination is excluded. **Recheck this fare** asks the original supplier for the current price. Paying uses the ordinary single purchase confirmation. [Receipt and comparison evidence](../../output/qa/2026-12-03-classroom-commerce/verification.md).

@@ -37,6 +37,7 @@ from .commerce_review import ReviewRef
 from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
 from .shop_checkout.provider import ShopQuery
 from .shop_checkout.terms import CatalogueFilter, ShopBrowse
+from .shopify_catalog_provider import CatalogQuery, TOOL as PUBLIC_SHOP_TOOL
 from .shop_checkout.cart_changes import BasketChange, EDIT_TOOL
 from .shop_checkout.terms import ShopReviewRef
 from .tool_audit import ToolAudit, channel_for
@@ -70,6 +71,7 @@ class AssistantMessage(StrictModel):
     basket_edit_target: ShopReviewRef | None = Field(default=None, exclude_if=lambda value: value is None)
     basket_change: BasketChange | None = Field(default=None, exclude_if=lambda value: value is None)
     repeat_shop: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
+    public_shop_query: CatalogQuery | None = Field(default=None, exclude_if=lambda value: value is None)
     catalogue_filter: CatalogueFilter | None = Field(default=None, exclude_if=lambda value: value is None)
     classroom_query: MarketFlightRequest | Literal["browse_shop"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -126,6 +128,7 @@ TOOLS = [
     },
     SHOP_QUOTE_TOOL,
     CATALOGUE_TOOL,
+    PUBLIC_SHOP_TOOL,
     EDIT_TOOL,
     ROUTINE_SKIP_TOOL,
     {
@@ -646,6 +649,8 @@ class AssistantService:
                 return self.runtime.mail_followups.stop(query.followup_id, call_key)
             if name == "sandbox_shop_quote":
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
+            if name == "public_shop_search":
+                return {"shopify_query": CatalogQuery.model_validate(arguments).model_dump(exclude_none=True), "saved": False}
             if name == "sandbox_shop_search":
                 return self.runtime.shop_orders.prepare(ShopBrowse.model_validate(arguments))
             if name == "sandbox_shop_revise":

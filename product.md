@@ -358,3 +358,9 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 ## 30 November 2026 · PostureMonitor K
 
 Li Wenhua's webcam monitor provides a local single-reference geometric comparison alongside the existing three-pose daily coaching engine. The maintained CLI and labelled replay evaluator share the desk observation format. The measured signals, public-clip inference and human-validation boundary are recorded in the [contribution verification](output/qa/2026-11-30-li-posture-monitor/verification.md).
+
+Classroom attendees can browse real test-store choices by delivered price and adjust an unpaid basket before confirmation. The same chat also offers a structured flight search when model access is limited. [Classroom checkout evidence](output/qa/2026-12-03-classroom-commerce/verification.md).
+
+### 12 月 3 日 · 查价与买下后的去向
+
+在已有购物回执上可按原清单和原商家重新核价。新价格、配送费和新付款各自核对。公开商家的单件价、课堂商店的整单应付金额以及航班的全体旅客含行李价在界面上明确标识。机票可比较整单总价和实际在途时间，重新核价后由用户确认。购后可查回商品、实扣或退款，核实名下客票，并从票据保存去程和回程到私人日历。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)

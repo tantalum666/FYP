@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import "./live-flight-checkout.css";
 import { NuiteeSandboxCard } from "./NuiteeSandboxCard";
 import { fareRule, IssuedTestTicket } from "./IssuedTestTicket";
+import { FareComparison, type ComparedFares, type FareMetric } from "./FareComparison";
 import { MarketFareOption } from "./MarketFareOption";
 import type { ItineraryCalendar } from "./TicketCalendar";
 import { LiveFlightPassengerForm } from "./LiveFlightPassengerForm";
@@ -72,6 +73,7 @@ export type LiveCheckout = {
   settlement?: "agency_sandbox";
   test_travellers?: string[];
   itinerary_calendar?: ItineraryCalendar;
+  fare_comparison?: ComparedFares;
   refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null;
     as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
@@ -143,6 +145,7 @@ function action(
   chat: string,
   name: string,
   number?: number,
+  preference?: { preference_pick: boolean; nonstop_only: boolean },
 ) {
   return request<LiveCheckout>(`${root}/${view.id}/actions`, {
     method: "POST",
@@ -150,6 +153,7 @@ function action(
       conversation_id: chat,
       version: view.version,
       action: name,
+      ...preference,
       ...(["verify_seller", "verify_original"].includes(name)
         ? { share_seller_page: true }
         : {}),
@@ -223,6 +227,10 @@ export function LiveFlightCheckout({
       if (alive.current) setBusy(false);
     }
   }
+  const compare = (metric: FareMetric, pick: boolean, nonstop: boolean) => run(async () => {
+    const next=await action(view,chat,"fare_"+metric,undefined,{preference_pick:pick,nonstop_only:nonstop});
+    if (alive.current) onUpdate(chat,next);
+  });
   const act = (name: string, n?: number) =>
     run(async () => {
       const next = await action(view, chat, name, n);
@@ -495,6 +503,8 @@ export function LiveFlightCheckout({
           {choices.slice(visibleChoices).map(optionButton)}
         </details>}
       </>}
+      {view.market && (view.fare_comparison || (view.state === "offers" && choices.length > 1)) &&
+        <FareComparison value={view.fare_comparison} t={t} busy={busy} compare={compare}/>}
       {displayFare && (["review", "seller_only", "card_pending", "reconfirm_original"].includes(view.state) || view.revised_terms || (isNuitee && receipt?.pnr)) && (
         <div>
           <p>
