@@ -17,7 +17,7 @@ from pydantic import Field, field_validator
 from .schemas import StrictModel
 from .weather_forecast import OPEN_METEO_URL, StaleWeather, fresh_timestamp, number, world_forecast
 from .weather_met import MET_URL, met_forecast
-from .weather_places import HONG_KONG, PlaceProblem, resolve_place, simplified
+from .weather_places import GEOCODING_URL, HONG_KONG, PlaceProblem, resolve_place, simplified
 from .weather_reply import weather_summary
 
 HKO_URL = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php"
@@ -25,6 +25,7 @@ HKO = "Hong Kong Observatory"
 HKO_READS = ThreadPoolExecutor(max_workers=6, thread_name_prefix="weather-hk")
 WEATHER_TOOL_DESCRIPTION = (
     "Look up current weather, today's local outlook or dates up to nine days at a time in cities or at named fixed sites worldwide. "
+    "Interpret the full utterance in its language regardless of word order, pauses or a place given last. A short change of city after a weather turn keeps its dates unless the speaker changes them. "
     "Pass the user's city or full site name (e.g. an airport) and any country/region qualifier. For a normal weather or rain question "
     "use period=today. Resolve tomorrow/day_after_tomorrow in the destination's timezone. For a requested "
     "week use forecast and days=7. Use the returned summary, observed/model time, daily temperatures, "
@@ -147,6 +148,9 @@ def read_failure(error, now):
 def read_weather_json(url, params, *, transport=None):
     # Fast first connection, one longer cold TLS retry for an idempotent public GET.
     connect_limits = (7.0, 7.0) if url == HKO_URL else (3.0, 6.0)
+    if url == GEOCODING_URL:
+        # Leave time for the forecast when the independent local city index is needed.
+        connect_limits = (2.0, 3.0)
     headers = {}
     limit = 65536
     if url == MET_URL:
@@ -356,13 +360,25 @@ class WeatherService:
             result["last_report_at"] = error.stamp
         except DATA_ERRORS:
             pass
-        if include_today and not any(row["date"] == today.isoformat() for row in result["days"]):
-            # A model can supply today's absent numerical forecast, but must never replace the station.
-            try:
-                model = world_forecast(self._read, HONG_KONG, query.language, now, 1)
-                result["days"][:0] = [{**row, "source": "Open-Meteo"} for row in model["days"]]
-            except DATA_ERRORS:
-                pass
+        # Keep published Observatory days and station readings. Fill only missing requested dates.
+        supplement = None
+        if include_today or query.start_date is not None or not result["days"]:
+            wanted = {(first + timedelta(days=i)).isoformat() for i in range(query.count)}
+            missing = wanted.difference(row["date"] for row in result["days"])
+            if missing:
+                try:
+                    horizon = (first - today).days + query.count
+                    supplement = self._global_model(
+                        HONG_KONG, query.language, now, min(horizon, 16)
+                    )
+                    result["days"].extend(
+                        {**row, "source": supplement["source"]}
+                        for row in supplement["days"]
+                        if row["date"] in missing
+                    )
+                    result["days"].sort(key=lambda row: row["date"])
+                except DATA_ERRORS:
+                    pass
         for key, future in reads.items():
             try:
                 result[key] = future.result()
@@ -381,10 +397,26 @@ class WeatherService:
         if (
             not (result.get("current") or result.get("local_forecast"))
             and result["days"]
-            and all(row.get("source") == "Open-Meteo" for row in result["days"])
+            and supplement
+            and all(row.get("source") == supplement["source"] for row in result["days"])
         ):
-            result.update(source="Open-Meteo", source_url="https://open-meteo.com/en/docs")
+            result.update(source=supplement["source"], source_url=supplement["source_url"])
         return result
+
+    def _global_model(self, place, language, now, horizon):
+        try:
+            return world_forecast(self._read, place, language, now, horizon)
+        except WeatherReadFailure as primary:
+            if not place.timezone or primary.detail["reason"] not in {
+                "timeout",
+                "connection",
+                "http_status",
+            }:
+                raise
+            try:
+                return met_forecast(self._read, place, language, now)
+            except DATA_ERRORS:
+                raise primary from None
 
     def _world(self, query, place, now):
         # A named city carries its IANA zone. For explicit coordinates Open-Meteo
@@ -400,19 +432,7 @@ class WeatherService:
                 + int(not place.timezone and isinstance(query.start_date, date)),
             ),
         )
-        try:
-            info = world_forecast(self._read, place, query.language, now, horizon)
-        except WeatherReadFailure as primary:
-            if not place.timezone or primary.detail["reason"] not in {
-                "timeout",
-                "connection",
-                "http_status",
-            }:
-                raise
-            try:
-                info = met_forecast(self._read, place, query.language, now)
-            except DATA_ERRORS:
-                raise primary from None
+        info = self._global_model(place, query.language, now, horizon)
         today = now.astimezone(ZoneInfo(info["timezone"])).date()
         name = simplified(place.name) if query.language == "zh" else place.name
         result = {

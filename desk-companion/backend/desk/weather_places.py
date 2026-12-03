@@ -2,13 +2,22 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from functools import lru_cache
 import math
 import re
 import unicodedata
 
 import httpx
-from opencc import OpenCC
+
+from .weather_city_index import (
+    city_matches,
+    qualified_city,
+    territory_codes,
+    territory_names,
+    name_key,
+    HAN,
+    simplified,
+    script_variants,
+)
 
 PLACE_READS = ThreadPoolExecutor(max_workers=6, thread_name_prefix="weather-place")
 GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -31,16 +40,6 @@ FIXED_SITE_CODES = {
     "PK",
     "VLC",  # mountains, peaks and volcanoes
 }
-HAN = re.compile(r"[\u3400-\u9fff]")
-
-
-@lru_cache(maxsize=2)
-def _converter(direction):
-    return OpenCC(direction)
-
-
-def simplified(text):
-    return _converter("t2s").convert(text) if HAN.search(text) else text
 
 
 @dataclass(frozen=True)
@@ -93,6 +92,78 @@ def _weight(row):
 
 def resolve_place(read, location, country_code, language):
     text = unicodedata.normalize("NFKC", location).strip()
+    if not COORDINATES.fullmatch(text) and text.casefold() not in HK_NAMES:
+        text, country_code = qualified_city(simplified(text), country_code)
+    try:
+        return _online_place(read, text, country_code, language)
+    except (ValueError, httpx.HTTPError) as failure:
+        if isinstance(failure, PlaceProblem) and failure.reason != "not_found":
+            raise
+        rows = _catalog_rows(text, country_code, language)
+        if not rows:
+            raise
+        return _select_place(rows, language)
+
+
+def _catalog_rows(text, country_code, language):
+    if "," in text:
+        # The city file has no localized state/province names to verify that qualifier.
+        return []
+    territory = territory_codes().get(name_key(text))
+    rows = []
+    for city in city_matches(text):
+        code = city["country_code"]
+        if not city["timezone"] or country_code not in (None, code):
+            continue
+        if territory and not (city["feature_code"] == "PPLC" and territory == code):
+            continue
+        if (
+            text.isascii()
+            and text.isupper()
+            and len(text) <= 4
+            and name_key(city["name"]) != name_key(text)
+        ):
+            continue
+        country = territory_names().get(code, {}).get(language, [code])[0]
+        rows.append(
+            {
+                **city,
+                "country": country,
+                "admin1": "",
+                "display_name": text if HAN.search(text) else city["name"],
+            }
+        )
+    return rows
+
+
+def _select_place(candidates, language, *, exact_sites=False):
+    candidates.sort(key=_weight, reverse=True)
+    top = candidates[0]
+    if len(candidates) > 1:
+        dominant_city = (
+            not exact_sites
+            and _weight(top) >= 100_000
+            and _weight(top) >= 8 * max(1, _weight(candidates[1]))
+        )
+        if not dominant_city:
+            raise PlaceProblem("ambiguous", _choices(candidates[:3], language))
+    lat, lon = float(top["latitude"]), float(top["longitude"])
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("Invalid public coordinates")
+    if top.get("country_code") == "HK" and top.get("feature_code") == "PPLC":
+        return HONG_KONG
+    return Place(
+        top.get("display_name", top["name"]),
+        round(lat, 2),
+        round(lon, 2),
+        top.get("country", ""),
+        top.get("admin1", ""),
+        top.get("country_code", ""),
+        top.get("timezone", ""),
+    )
+
+
+def _online_place(read, text, country_code, language):
     if text.casefold() in {
         "here",
         "near me",
@@ -116,9 +187,7 @@ def resolve_place(read, location, country_code, language):
 
     # GeoNames has distinct alternate-name entries for the two Chinese scripts.
     # Some simplified forms also name unrelated villages. Rank across both scripts.
-    variants = [text]
-    if HAN.search(text):
-        variants = list(dict.fromkeys([_converter("s2t").convert(text), simplified(text)]))
+    variants = script_variants(text)
 
     # The returned place name is localized. Use the input's script for an exact site
     # comparison, even when the requested weather reply is in the other language.
@@ -192,32 +261,21 @@ def resolve_place(read, location, country_code, language):
     ):
         raise PlaceProblem("not_found")
     else:
-        # Populated places retain their existing multilingual alias/population ranking.
-        candidates = exact_cities or cities
-    candidates.sort(key=_weight, reverse=True)
-    top = candidates[0]
-    if failed_variant and top.get("feature_code") != "PPLC" and _weight(top) < 100_000:
+        candidates = exact_cities
+        # A city alias can be an exact GeoNames match even when an online name search
+        # returns just a similarly named district. Compare exact identities before population.
+        if not candidates or max(map(_weight, candidates)) < 100_000:
+            indexed = _catalog_rows(text, country_code, language)
+            matches = {row["id"]: row for row in candidates}
+            for row in indexed:
+                matches.setdefault(row["id"], row)
+            candidates = list(matches.values())
+        if not candidates:
+            if failed_variant:
+                raise failed_variant
+            raise PlaceProblem(
+                "confirm_place", _choices(sorted(cities, key=_weight, reverse=True)[:3], language)
+            )
+    if failed_variant and not exact_sites and max(map(_weight, candidates)) < 100_000:
         raise failed_variant
-    if len(candidates) > 1:
-        second = candidates[1]
-        dominant_city = (
-            not exact_sites
-            and _weight(top) >= 100_000
-            and _weight(top) >= 8 * max(1, _weight(second))
-        )
-        if not dominant_city:
-            raise PlaceProblem("ambiguous", _choices(candidates[:3], language))
-    lat, lon = float(top["latitude"]), float(top["longitude"])
-    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
-        raise ValueError("Invalid public coordinates")
-    if top.get("country_code") == "HK" and top.get("feature_code") == "PPLC":
-        return HONG_KONG
-    return Place(
-        top["name"],
-        round(lat, 2),
-        round(lon, 2),
-        top.get("country", ""),
-        top.get("admin1", ""),
-        top.get("country_code", ""),
-        top.get("timezone", ""),
-    )
+    return _select_place(candidates, language, exact_sites=bool(exact_sites))

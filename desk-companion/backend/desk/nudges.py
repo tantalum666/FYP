@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 
 from .calendar import iso
 from .notify import Notice
+from .task_agenda import brief
 from .store import DomainError, encode
 from .workspace_data import is_quiet
 
@@ -67,30 +68,6 @@ def explain(kind: str, when: str) -> dict[str, str]:
     }
 
 
-def _summary(kind: str, open_count: int, waiting: int, events: int) -> dict[str, str]:
-    if kind == "morning_brief":
-        return {
-            "summary_en": (
-                f"{events} calendar item(s) today. {open_count} open task(s) still followed up, "
-                f"{waiting} waiting."
-            ),
-            "summary_zh": (
-                f"今天有 {events} 项日程。仍在跟进的未完成事务 {open_count} 件，"
-                f"其中等待中 {waiting} 件。"
-            ),
-        }
-    return {
-        "summary_en": (
-            f"{open_count} open task(s) still followed up, {waiting} waiting. "
-            "This is a check-in, not a new task reminder."
-        ),
-        "summary_zh": (
-            f"仍在跟进的未完成事务 {open_count} 件，其中等待中 {waiting} 件。"
-            "这是一次检查，不是一条新的事务提醒。"
-        ),
-    }
-
-
 def _view(row) -> dict:
     import json
 
@@ -125,18 +102,17 @@ class NudgeService:
         kinds = due_kinds(prefs, now_local)
         if not kinds:
             return
-        tasks = self.runtime.tasks.listing(include_samples=False)["tasks"]
-        open_tasks = [
-            task
-            for task in tasks
-            if task["status"] in OPEN and task.get("follow_up_enabled", True) and not task["paused"]
-        ]
-        waiting = sum(task["status"] == "waiting" for task in open_tasks)
-        events = 0
-        if "morning_brief" in kinds:
-            begin = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-            events = len(self.store.snapshot(begin, begin + timedelta(days=1))["occurrences"])
         day = now_local.date().isoformat()
+        with self.store.connection() as conn:
+            kinds = [
+                kind
+                for kind in kinds
+                if not conn.execute(
+                    "SELECT 1 FROM owner_nudges WHERE id=?", (f"{kind}-{day}",)
+                ).fetchone()
+            ]
+        if not kinds:
+            return
         pending = []
         with self.store.connection(write=True) as conn:
             wrote = False
@@ -149,7 +125,7 @@ class NudgeService:
                 ]
                 content = {
                     **explain(kind, when),
-                    **_summary(kind, len(open_tasks), waiting, events),
+                    **self._agenda(conn, now_local, kind)[0],
                 }
                 conn.execute(
                     "INSERT INTO owner_nudges VALUES(?,?,?,'open',?)",
@@ -180,6 +156,52 @@ class NudgeService:
         if notifier:
             for notice in pending:
                 notifier.publish(notice, quiet=is_quiet(prefs, now_local))
+
+    def _agenda(self, conn, now, kind):
+        morning = kind == "morning_brief"
+        events = 0
+        if morning:
+            start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+            events = len(
+                self.store.snapshot(start, start + timedelta(days=1), conn=conn)["occurrences"]
+            )
+        return brief(self.runtime.tasks.agenda_rows(conn), now, events, morning=morning)
+
+    def inbox_notice(self, item):
+        if (
+            item.get("kind") not in {"morning_brief", "evening_check"}
+            or item.get("state") != "open"
+        ):
+            return item
+        with self.store.connection() as conn:
+            now = self.store.clock().astimezone(ZoneInfo(self.store.settings(conn)["timezone"]))
+        if item["id"] != f"{item['kind']}-{now.date()}":
+            if "still followed up" in item.get("body_en", ""):
+                return {
+                    **item,
+                    "body_zh": item["body_zh"].replace(
+                        "仍在跟进的未完成事务", "当时已开启自动跟进的待办"
+                    ),
+                    "body_en": item["body_en"].replace(
+                        "open task(s) still followed up",
+                        "open task(s) with automatic follow-up enabled at the time",
+                    ),
+                }
+            return item
+        with self.store.connection() as conn:
+            summary, upcoming = self._agenda(conn, now, item["kind"])
+        # Preserve the delivered receipt. The owner's open brief can also show the live plan.
+        return {
+            **item,
+            "current_agenda": {
+                "body_en": summary["summary_en"],
+                "body_zh": summary["summary_zh"],
+                "as_of": iso(now),
+                "next_task": {"id": upcoming["id"], "title": upcoming["title"]}
+                if upcoming
+                else None,
+            },
+        }
 
     def listing(self) -> dict:
         with self.store.connection() as conn:

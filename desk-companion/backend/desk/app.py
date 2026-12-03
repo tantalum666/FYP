@@ -457,8 +457,8 @@ def create_app(
                 and services.notify.locked is not None and services.notify.locked.active()}
 
     @app.get("/api/calendar", dependencies=[Depends(authenticated)])
-    def calendar(start: datetime, end: datetime, display: bool = False):
-        snapshot = store.snapshot(start, end)
+    def calendar(start: datetime, end: datetime, display: bool = False, principal=Depends(authenticated)):
+        from .task_agenda import deadlines
         posture = services.posture.snapshot()
         hide_when_away = (
             display
@@ -466,12 +466,15 @@ def create_app(
             and posture["preferences"]["privacy_when_away"]
             and (not posture["connected"] or posture["status"] in {"absent", "unknown", "paused"})
         )
-        if hide_when_away:
-            from .calendar import redact
+        with store.connection() as conn:
+            snapshot = store.snapshot(start, end, conn=conn)
+            if hide_when_away:
+                from .calendar import redact
 
-            snapshot["occurrences"] = [redact(o, True) for o in snapshot["occurrences"]]
-            with store.connection() as conn:
+                snapshot["occurrences"] = [redact(o, True) for o in snapshot["occurrences"]]
                 snapshot["reminders"] = store.reminder_list(conn, {"hide_private": True})
+            tasks = services.tasks.agenda_rows(conn, conceal_private=hide_when_away or principal["kind"] != "owner")
+            snapshot["task_deadlines"] = deadlines(tasks, start, end)
         snapshot["automatic_privacy"] = bool(hide_when_away)
         snapshot["device"] = services.device_status()
         return snapshot

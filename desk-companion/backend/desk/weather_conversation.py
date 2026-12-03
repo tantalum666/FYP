@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from .tool_policy import execute_tool
-from .weather_places import simplified
+from .weather_chinese import parse_chinese
 
 EN_QUESTION = re.compile(
     r"(?:(?:please\s+)?(?:can you\s+)?(?:check|tell me|show me)\s+|"
@@ -12,11 +12,6 @@ EN_QUESTION = re.compile(
     r"(?:weather(?:\s+forecast)?|forecast)(?:\s+like)?\s+(?:in|for|at)\s+"
     r"|will it (?:rain|snow)\s+(?:in|at)\s+",
     re.I,
-)
-ZH_QUESTION = re.compile(
-    r"^(?:请问|请|麻烦)?(?:帮我|给我|替我)?(?:查一下|看一下|查一查|看看|查查|查询|查|看|告诉我)?"
-    r"(?P<place>.+?)(?:的)?(?:天气(?:预报)?(?:怎么样|如何|怎样)?|会(?:不会)?下雨|下不下雨|有雨)"
-    r"(?:吗|呢)?$"
 )
 RELATIVE = {
     "today": "today",
@@ -32,11 +27,6 @@ COMPOUND = re.compile(
     r"然后|再帮|顺便|以及|并且|还是|或者|相比|比较|根据|我的|图片|截图|画面|照片|邮件|邮箱|收件箱|目的地|日历|日程|\b(?:and|or|compare|my|if|with|where|please|because|inbox|email|calendar)\b",
     re.I,
 )
-CHINESE_NUMBERS = {n: i for i, n in enumerate("零一二三四五六七八九")}
-ZH_RANGE = re.compile(
-    r"(?<![0-9零一二两三四五六七八九十百])(?:未来|接下来)?"
-    r"(?:([1-9一二两三四五六七八九])天|一(?:个星期|周))"
-)
 EN_NUMBERS = "one two three four five six seven eight nine".split()
 EN_RANGE = re.compile(
     r"(?:,\s*|\s+)(?:(?:for|over)\s+)?(?:the\s+)?(?:next\s+|coming\s+)?"
@@ -51,51 +41,25 @@ PLACE = re.compile(r"[\w\s.,'’ʻ‘()\-]{1,90}", re.UNICODE)
 DATE = r"\d{4}-\d{2}-\d{2}"
 
 
-def direct_query(message):
+def direct_query(message, previous=None):
     text = unicodedata.normalize("NFKC", message).strip().rstrip("。?？!！.").strip()
     if not text or len(text) > 160:
         return None
     count = None
-    if "天气" in text or "天氣" in text or "雨" in text:
-        text = simplified(text)
-        # The same range can qualify the city or follow the question after a pause.
-        suffix = re.search(r"(?:天气(?:预报|怎么样)?|会下雨吗)[,，、\s]*(.+)$", text)
-        span = ZH_RANGE.fullmatch(suffix[1].strip()) if suffix else None
-        if span:
-            text = text[: suffix.start(1)].rstrip(",，、 ")
-        match = ZH_QUESTION.fullmatch(text)
-        if not match:
-            return None
-        language, place = "zh", match["place"].strip()
-        if not span:
-            for candidate in ZH_RANGE.finditer(place):
-                if candidate.end() == len(place) or candidate.start() == 0:
-                    span = candidate
-                    place = (place[: candidate.start()] + place[candidate.end() :]).strip()
-                    break
-        if span:
-            value = (span[1] or "七").replace("两", "二")
-            count = int(value) if value.isascii() else CHINESE_NUMBERS[value]
-        day = re.match(rf"^(今天|今日|明天|后天|{DATE})", place)
-        if day:
-            place = place[day.end() :].strip()
-        else:
-            day = re.search(rf"(今天|今日|明天|后天|{DATE})$", place)
-            if day:
-                place = place[: day.start()].strip()
-    else:
-        match = EN_QUESTION.match(text.replace("’", "'"))
-        if not match:
-            return None
-        language, place = "en", text[match.end() :].strip()
-        span = EN_RANGE.search(place)
-        if span:
-            value = span[1].lower()
-            count = int(value) if value.isdigit() else EN_NUMBERS.index(value) + 1
-            place = place[: span.start()].strip()
-        day = re.search(rf"\s+(the day after tomorrow|tomorrow|today|{DATE})$", place, flags=re.I)
-        if day:
-            place = place[: day.start()].strip()
+    if re.search(r"[\u3400-\u9fff]", text) and not EN_QUESTION.match(text):
+        return parse_chinese(text, previous)
+    match = EN_QUESTION.match(text.replace("’", "'"))
+    if not match:
+        return None
+    language, place = "en", text[match.end() :].strip()
+    span = EN_RANGE.search(place)
+    if span:
+        value = span[1].lower()
+        count = int(value) if value.isdigit() else EN_NUMBERS.index(value) + 1
+        place = place[: span.start()].strip()
+    day = re.search(rf"\s+(the day after tomorrow|tomorrow|today|{DATE})$", place, flags=re.I)
+    if day:
+        place = place[: day.start()].strip()
     if (
         not PLACE.fullmatch(place)
         or COMPOUND.search(place)
@@ -123,8 +87,8 @@ def direct_query(message):
     return args
 
 
-def answer_city_weather(runtime, payload, key, *, on_event=None):
-    args = direct_query(payload.message)
+def answer_city_weather(runtime, payload, key, *, previous=None, on_event=None):
+    args = direct_query(payload.message, previous)
     if args is None:
         return None
     if on_event:
@@ -148,6 +112,8 @@ def answer_city_weather(runtime, payload, key, *, on_event=None):
         else "I couldn't retrieve weather for that location."
     )
     reply = {"mode": "local_rules", "kind": "reply", "message": message}
+    if result.get("available"):
+        reply["_weather_query"] = args
     if failure := result.get("source_failure"):
         # Keep the location-free reason on this exact operation, including receipt replay.
         reply["weather_source_failure"] = failure

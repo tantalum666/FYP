@@ -1,5 +1,9 @@
 # Group 2 · Contextual proactive assistance
 
+## 2 December · Calendar deadlines and daily briefings
+
+A task deadline is visible even when automatic follow-up is disabled. The personalized calendar reads visible open tasks and calendar events in the same SQLite snapshot. A deadline opens the original task. Editing, closing or reopening it is reflected on the next read. The morning brief counts today’s events and deadlines separately. The expanded current-day notice reads the current plan and can open the next dated task. Older delivered receipts keep their recorded scope. Examples are labeled and counted for this owner-facing summary. They continue to be excluded from autonomous research. [Behavior and screenshots](../../output/qa/2026-12-02-language-and-agenda/verification.md).
+
 ## 2 December · Notification previews
 
 In Settings, the owner can save a generic new-message alert or a short reminder excerpt. Existing desks default to the generic alert. Browser push carries a wake-up reference for details. The service worker retrieves the permitted preview from the current desk session just before displaying it. Foreground browser notifications and the Simulator delivery worker use the same preview. Source withdrawal, dismissal, private mode and quiet hours are checked again. The iOS calendar receiver applies the saved preference when it synchronizes its scheduled reminders. Private calendar titles and saved-memory facts stay inside Alice. [Verification](../../output/qa/2026-12-02-forecast-and-previews/verification.md).

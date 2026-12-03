@@ -651,6 +651,7 @@ class TextAssistant:
                 admitted = routine_chat.turn(self.runtime, payload, key, principal)
         stepped = None
         public_weather = None
+        weather_query = None
         if (
             cached is None
             and admitted is None
@@ -669,7 +670,12 @@ class TextAssistant:
 
                 stepped = direct_request(self.runtime, payload, key, principal, on_event=on_event)
             if stepped is None:
-                public_weather = answer_city_weather(self.runtime, payload, key, on_event=on_event)
+                previous = conversation.preceding_weather() if conversation and allow_memory else None
+                if previous and not self.runtime.personal_context.visible(principal):
+                    previous = None
+                public_weather = answer_city_weather(self.runtime, payload, key, previous=previous, on_event=on_event)
+                if public_weather:
+                    weather_query = public_weather.pop("_weather_query", None)
         if cached is not None:
             if (
                 cached.get("kind") == "public_page"
@@ -765,6 +771,8 @@ class TextAssistant:
                 }
             # Third-party page text stays in the visible transcript; it is never replayed as instructions.
             if reply.get("kind") != "public_page":
+                if conversation and weather_query:
+                    conversation.weather_turn = (key, weather_query)
                 remember_exchange(
                     self.runtime,
                     key,

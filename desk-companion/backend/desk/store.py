@@ -348,7 +348,7 @@ class Store:
             exceptions.setdefault(r["event_id"], {})[r["occurrence_key"]] = json.loads(r["data"])
         return events, exceptions
 
-    def snapshot(self, begin, end):
+    def snapshot(self, begin, end, *, conn=None):
         if (
             begin.tzinfo is None
             or end.tzinfo is None
@@ -356,30 +356,32 @@ class Store:
             or end - begin > timedelta(days=62)
         ):
             raise DomainError("INVALID_DATE_RANGE", 422)
-        with self.connection() as conn:
-            settings = self.settings(conn)
-            events, exceptions = self.data(conn)
-            try:
-                occurrences = expand_all(events, exceptions, begin, end, settings["timezone"])
-            except ValueError:
-                raise DomainError("NARROW_DATE_RANGE", 422) from None
-            return {
-                "revision": self.revision(conn),
-                "server_time": iso(self.clock()),
-                "settings": settings,
-                "occurrences": [redact(o, settings["hide_private"]) for o in occurrences],
-                "event_count": len(events),
-                "has_samples": any(e["origin"] == "sample" for e in events),
-                "reminders": self.reminder_list(conn, settings),
-                "device": {
-                    "camera": "not_connected",
-                    "voice": "not_connected",
-                    "arm": "not_connected",
-                    "weather": "not_connected",
-                    "external_calendar": "not_connected",
-                    "runtime": "mac_local",
-                },
-            }
+        if conn is None:
+            with self.connection() as db:
+                return self.snapshot(begin, end, conn=db)
+        settings = self.settings(conn)
+        events, exceptions = self.data(conn)
+        try:
+            occurrences = expand_all(events, exceptions, begin, end, settings["timezone"])
+        except ValueError:
+            raise DomainError("NARROW_DATE_RANGE", 422) from None
+        return {
+            "revision": self.revision(conn),
+            "server_time": iso(self.clock()),
+            "settings": settings,
+            "occurrences": [redact(o, settings["hide_private"]) for o in occurrences],
+            "event_count": len(events),
+            "has_samples": any(e["origin"] == "sample" for e in events),
+            "reminders": self.reminder_list(conn, settings),
+            "device": {
+                "camera": "not_connected",
+                "voice": "not_connected",
+                "arm": "not_connected",
+                "weather": "not_connected",
+                "external_calendar": "not_connected",
+                "runtime": "mac_local",
+            },
+        }
 
     def create(self, payload, key, origin="manual"):
         return self.operation(

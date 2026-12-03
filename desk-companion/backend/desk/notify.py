@@ -253,6 +253,10 @@ class Notifier:
                 )
         return results
 
+    def _inbox_projection(self, item):
+        item = self.owner_projection(item)
+        return self.runtime.nudges.inbox_notice(item) if self.runtime else item
+
     def listing(self, *, open_only=False, before=None) -> dict:
         import json
 
@@ -277,7 +281,7 @@ class Notifier:
                     "total": total,
                     "next": rows[19]["id"] if len(rows) > 20 else None,
                     "notices": [
-                        {**self.owner_projection({**json.loads(row["content"]), "state": row["state"]}),
+                        {**self._inbox_projection({**json.loads(row["content"]), "state": row["state"]}),
                          "created_at": row["created_at"]}
                         for row in rows[:20]
                     ],
@@ -287,7 +291,7 @@ class Notifier:
             ).fetchall()
         return {
             "notices": [
-                self.owner_projection({**json.loads(row["content"]), "state": row["state"]})
+                self._inbox_projection({**json.loads(row["content"]), "state": row["state"]})
                 for row in rows
             ]
         }

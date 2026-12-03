@@ -312,6 +312,25 @@ class TaskService:
             (include_samples, limit),
         )
 
+    @staticmethod
+    def _due_at(task):
+        if task["due_local"]:
+            return iso(wall_to_utc(datetime.fromisoformat(task["due_local"]), task["timezone"]))
+        return None
+
+    def agenda_rows(self, conn, *, conceal_private=False):
+        hide = conceal_private or self.store.settings(conn)["hide_private"]
+        result = []
+        for row in self.rows(conn):
+            if row["status"] not in OPEN:
+                continue
+            task = self.view(row)
+            if hide and task["visibility"] == "private":
+                continue
+            result.append({"id":task["id"], "title":task["title"], "status":task["status"],
+                           "is_sample":bool(row["is_sample"]), "due_at":self._due_at(task), "visibility": task["visibility"]})
+        return result
+
     def listing(self, query="", include_closed=False, display=False, conceal_private=False, *, include_samples=True):
         with self.store.connection() as conn:
             hide = self.store.settings(conn)["hide_private"]
@@ -342,11 +361,7 @@ class TaskService:
                 )
                 if query and (redacted or query.casefold() not in task["title"].casefold()):
                     continue
-                task["due_at"] = (
-                    iso(wall_to_utc(datetime.fromisoformat(task["due_local"]), task["timezone"]))
-                    if task["due_local"]
-                    else None
-                )
+                task["due_at"] = self._due_at(task)
                 task["overdue"] = bool(
                     task["due_at"]
                     and task["due_at"] <= iso(self.store.clock())
