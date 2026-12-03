@@ -39,6 +39,7 @@ export function PhoneApp() {
   const pendingOperation = usePendingWrite();
   const { data, offline, stale, refresh: refreshWorkspace } = useWorkspace();
   const assistantGuard = useDraftState();
+  const [localWaiting,setLocalWaiting]=useState(false);
   const [language, setLang] = useState<Language>(() =>
     localStorage.getItem("desk.language") === "zh" ? "zh" : "en",
   );
@@ -258,7 +259,7 @@ export function PhoneApp() {
         }
         motion={environment.motion}
         voiceState={data?.voice.state ?? "idle"}
-        listening={!!data?.voice.wake_word?.active}
+        listening={localWaiting}
         obscured={conversation || !!panel}
         connection={
           offline || stale ? "offline" : data ? "online" : "connecting"
@@ -298,6 +299,7 @@ export function PhoneApp() {
         inert={!!panel || !!editor || !!detail || reminders}
       >
         <AssistantPanel
+          onWakeListeningChange={setLocalWaiting}
           t={t}
           immersive
           expanded={conversation}
@@ -346,8 +348,8 @@ export function PhoneApp() {
             setReminders(true);
           }}
           notificationCount={
-            (snapshot?.reminders.filter((item) => item.status === "due")
-              .length ?? 0) + inbox.total
+            inbox.bulk?.badge ?? ((snapshot?.reminders.filter((item) => item.status === "due")
+              .length ?? 0) + inbox.total)
           }
           footer={
             notice ? (

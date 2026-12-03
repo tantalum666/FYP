@@ -37,6 +37,11 @@ export class LocalCapture {
   owns(stream: MediaStream) {
     return this.stream === stream;
   }
+  takeStream() {
+    const stream = this.stream;
+    this.stream = null;
+    return stream;
+  }
   stop() {
     this.generation++;
     this.pending = false;

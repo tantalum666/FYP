@@ -33,7 +33,8 @@ def _deliverable(runtime, conn, ident):
     ):
         return None, False
     row = conn.execute(
-        "SELECT content FROM notice_inbox WHERE id=? AND state='open'", (ident,)
+        """SELECT n.content FROM notice_inbox n JOIN inbox_items i ON i.kind='notice' AND i.item_id=n.id
+           WHERE n.id=? AND n.state='open' AND i.state='unread'""", (ident,)
     ).fetchone()
     return (json.loads(row[0]) if row else None), prefs["notification_preview"] == "details"
 

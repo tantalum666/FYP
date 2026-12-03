@@ -40,6 +40,9 @@ const HeadStudy = React.lazy(() =>
     default: module.HeadStudy,
   })),
 );
+const DeveloperDiagnostics = import.meta.env.DEV ? React.lazy(() => import("./diagnostics").then(module => ({
+  default: module.DeveloperDiagnostics,
+}))) : null;
 const modelParams = new URLSearchParams(location.search);
 const isA1NativeReview = modelParams.get("surface") === "a1-history";
 const A1NativeReview = React.lazy(() =>
@@ -117,6 +120,8 @@ root.render(
                 >
                   <DeviceApp />
                 </React.Suspense>
+              ) : DeveloperDiagnostics && modelParams.get("surface") === "operator" ? (
+                <React.Suspense fallback={null}><DeveloperDiagnostics /></React.Suspense>
               ) : isPhone ? (
                 <React.Suspense
                   fallback={

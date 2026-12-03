@@ -60,6 +60,7 @@ export function AliceHome({
   onReviewSurface?: (page: "today" | "tasks") => void;
 }) {
   const scene = useSceneActivity();
+  const [localWaiting,setLocalWaiting]=useState(false);
   const { data } = useWorkspace();
   const [expanded, setExpanded] = useState(
     () => new URLSearchParams(location.search).get("conversation") === "open",
@@ -89,7 +90,7 @@ export function AliceHome({
         active={visible && scene.visible && !scene.blocked && !obscured}
         motion={scene.motion}
         voiceState={data?.voice.state ?? "idle"}
-        listening={!!data?.voice.wake_word?.active}
+        listening={localWaiting}
         obscured={obscured}
         connection={connection}
         onPlan={onPlan}
@@ -116,6 +117,7 @@ export function AliceHome({
       />
       <div className="alice-home-conversation" inert={obscured}>
         <ConversationWorkspace
+          onWakeListeningChange={setLocalWaiting}
           visible
           t={t}
           immersive

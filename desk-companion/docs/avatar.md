@@ -68,15 +68,11 @@ Mac's normal web and native Simulator show the correction. Pi received the same 
 
 Updated 22 October 2026 · Group 2. **The owner selected AliceChan for initial use.** The [original and runtime source](../../design/desk-companion/characters/2026-10-22-alice/README.md) retain the creator’s complete character. The original release v1.0.4 contains a VRM0 asset named/versioned1.0.2; repository marketing metadata is not used to call it VRM1. No face/hair/outfit reconstruction is active.
 
-## Current complete-model viewer
+## Current character editor
 
-Open `?surface=models&lang=zh` (English by default). `a1`, `head` and ordinary `avatar` route here. Alice is the default, with source/author/CC BY-SA4.0 links visible. Shino/Victoria remain in collapsed options. Same-origin resident/Device tabs pick up an explicitly applied choice. The old v1 preference is preserved, and the new v2 default is Alice/original/100%.
+Open Character & appearance from the ordinary conversation menu, or use `?surface=avatar`. The standalone editor follows the app language. One live VRM stage supports front, three-quarter, side and rear views plus face or full-body framing. Adjust hair and iris colour, head proportion, expression, lip-sync opening and gaze. The motion buttons preview the resident rig. Save applies the built-in selection and parameters to Alice on this device. Existing v2 preferences receive defaults for new parameters.
 
-Local self-contained VRM0/1 under64MiB can still be opened and remembered in this browser’s IndexedDB. The new preview preference distinguishes a local preview from the selected built-in character; an earlier cached model remains available through “Open saved local preview” without overriding Alice on first update. Choosing a built-in preserves cached bytes; removing the browser copy deletes only that record. Newly opened local previews restore after reload and are never uploaded or applied to resident pages. Parsing/header/resource checks are not a complete asset certificate; later renderer failures show retry.
-
-Front/30°/side/back, portrait/full, orbit/zoom, source-native expressions and simulated mouth remain. Loading a new generation now applies current controls directly after the model becomes ready; a framing choice made before load is retained. Button/actual framing no longer depend on React loading-state timing. Disposed renderers also release their WebGL context. Optional A1 original-art comparison remains a historical reference.
-
-The viewer mounts before WorkspaceProvider and does not poll calendar or acquire media. `@pixiv/three-vrm`3.5.5 retains MToon/morphs/spring bones. Current QA (local historical material: `output/qa/2026-10-22-alice-software/verification.md`; not included in this checkpoint) includes0 runtime glTF errors,17 legacy warnings, original/binary preservation and real browser checks. Earlier Reveria permission/6-source-error issues remain in its separate candidate record; no Reveria bytes are shipped.
+Self-contained local VRMs up to 64 MiB can still be previewed privately on this device. A saved local preview is available in the model selector. The ordinary editor omits A1 reference artwork. [Visual, persistence and native checks](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).
 
 ## HISTORICAL: rejected native A1 v1
 

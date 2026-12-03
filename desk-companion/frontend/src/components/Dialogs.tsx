@@ -929,7 +929,7 @@ export function EventDetail({
 }
 
 export function ReminderDialog({
-  reminders,
+  reminders: allReminders,
   inbox,
   inline = false,
   onReview,
@@ -949,6 +949,7 @@ export function ReminderDialog({
   onSaved: () => void;
   t: Translate;
 }) {
+  const reminders = allReminders.filter(item => item.inbox_state !== "cleared");
   const [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
   async function act(r: Reminder, action: "acknowledge" | "snooze") {
@@ -969,6 +970,17 @@ export function ReminderDialog({
   }
   const content = (
     <>
+      {inbox?.enabled && inbox.bulk && inbox.bulk.total > 0 && (
+        <div className="inbox-bulk-actions">
+          <button type="button" className="text-button" disabled={inbox.busy || !inbox.bulk.unread}
+            onClick={() => void inbox.markAll("read", onSaved)}>{t("Mark all as read", "全部标为已读")}</button>
+          <button type="button" className="text-button" disabled={inbox.busy}
+            onClick={() => void inbox.markAll("clear", onSaved)}>{t("Clear all notifications", "清空通知")}</button>
+        </div>
+      )}
+      {inbox?.bulkResult && <p className="inbox-bulk-result" role="status">{inbox.bulkResult.action === "read"
+        ? t(`Marked ${inbox.bulkResult.count} notifications as read.`, `已将 ${inbox.bulkResult.count} 条通知标为已读。`)
+        : t(`Cleared ${inbox.bulkResult.count} notifications.`, `已清空 ${inbox.bulkResult.count} 条通知。`)}</p>}
       {inbox?.enabled && !inbox.loaded && !inbox.error && (
         <p role="status">{t("Loading updates…", "正在读取动态…")}</p>
       )}

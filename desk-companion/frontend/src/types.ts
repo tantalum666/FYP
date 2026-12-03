@@ -8,8 +8,7 @@ export type Page =
   | "memory"
   | "persona"
   | "records"
-  | "device"
-  | "diagnostics";
+  | "device";
 export type View = "day" | "week" | "month";
 export type Frequency = "none" | "daily" | "weekly" | "monthly" | "yearly";
 export type EventColor = "lavender" | "blue" | "sage" | "peach";
@@ -47,6 +46,7 @@ export interface Settings {
   version: number;
 }
 export interface Reminder {
+  inbox_state?: "unread" | "read" | "cleared";
   visibility?: "private" | "displayable";
   id: string;
   title: string;

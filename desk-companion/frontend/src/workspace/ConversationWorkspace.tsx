@@ -25,6 +25,7 @@ export function ConversationWorkspace({
   onOpenCalendar?: (ref: string) => void;
   focusNoticeId?: string;
   onFocusNoticeConsumed?: () => void;
+  onWakeListeningChange?: (listening:boolean)=>void;
   onStateChange: (state: { dirty: boolean; busy: boolean }) => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
 }) {

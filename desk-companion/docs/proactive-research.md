@@ -1,5 +1,9 @@
 # Group 2 · Contextual proactive assistance
 
+## 2 December evening · Inbox reading and clearing
+
+The owner can mark all current inbox items as read and still open their contents. Clearing hides the current notifications without completing tasks or changing calendar events. A later notification or new due reminder is visible. Mutations cover unloaded pages and use an arrival boundary to keep concurrent arrivals. Quiet chat-scoped receipts retain their separate disclosure rules. [Acceptance](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).
+
 ## 2 December · Calendar deadlines and daily briefings
 
 A task deadline is visible even when automatic follow-up is disabled. The personalized calendar reads visible open tasks and calendar events in the same SQLite snapshot. A deadline opens the original task. Editing, closing or reopening it is reflected on the next read. The morning brief counts today’s events and deadlines separately. The expanded current-day notice reads the current plan and can open the next dated task. Older delivered receipts keep their recorded scope. Examples are labeled and counted for this owner-facing summary. They continue to be excluded from autonomous research. [Behavior and screenshots](../../output/qa/2026-12-02-language-and-agenda/verification.md).

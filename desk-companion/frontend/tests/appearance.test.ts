@@ -27,6 +27,10 @@ test("Alice original is the default; rejected-study preferences cannot recolor i
     model: "alice",
     palette: "original",
     headRatio: 1,
+    iris: "original",
+    expressionStrength: 1,
+    mouthStrength: 1,
+    gazeStrength: 1,
   });
   assert.equal(MODELS.alice.file, "/avatars/alice/alice-ready.vrm");
   values.set(
@@ -37,6 +41,31 @@ test("Alice original is the default; rejected-study preferences cannot recolor i
     model: "victoria",
     palette: "silver",
     headRatio: 1.08,
+    iris: "original",
+    expressionStrength: 1,
+    mouthStrength: 1,
+    gazeStrength: 1,
+  });
+  values.set(
+    APPEARANCE_KEY,
+    JSON.stringify({
+      model: "alice",
+      palette: "charcoal",
+      iris: "green",
+      headRatio: 1.03,
+      expressionStrength: 8,
+      mouthStrength: 0,
+      gazeStrength: 0.7,
+    }),
+  );
+  assert.deepEqual(readAppearance(), {
+    model: "alice",
+    palette: "charcoal",
+    iris: "green",
+    headRatio: 1.03,
+    expressionStrength: 1.25,
+    mouthStrength: 0.5,
+    gazeStrength: 0.7,
   });
   values.set(APPEARANCE_KEY, '{"model":"__proto__"}');
   assert.equal(readAppearance().model, "alice");

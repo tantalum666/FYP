@@ -1317,6 +1317,7 @@ class VoiceService:
                             "provider_connected": provider_connected,
                             "budget_ref": session_id if voice_reserved else None,
                             "prebuffer_allowance_ms": prebuffer_ms,
+                            "wake_triggered": wake_triggered,
                             "image_frames": image_count,
                             "usage": safe_usage,
                             "failure": failure,

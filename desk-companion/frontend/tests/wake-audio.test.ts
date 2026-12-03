@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { VoiceAudio } from "../src/workspace/audio.ts";
 import { WakeAudio } from "../src/workspace/wake/WakeAudio.ts";
 function fixtures(pending?: Promise<MediaStream>) {
   const prior = {
@@ -17,6 +18,7 @@ function fixtures(pending?: Promise<MediaStream>) {
   let worklet: any;
   const sockets: any[] = [];
   class Context {
+    currentTime = 10;
     destination = {};
     audioWorklet = {
       addModule: async (path: string) =>
@@ -112,7 +114,7 @@ function fixtures(pending?: Promise<MediaStream>) {
     },
   };
 }
-test("wake channel sends no PCM until ready, and stops capture before a single wake callback", async () => {
+test("wake channel sends no PCM until ready, and releases unclaimed capture after a single wake callback", async () => {
   const f = fixtures(),
     events: any[] = [];
   const wake = new WakeAudio((event) =>
@@ -129,10 +131,15 @@ test("wake channel sends no PCM until ready, and stops capture before a single w
     ws.onmessage({ data: JSON.stringify({ type: "ready" }) });
     f.worklet().port.onmessage({ data: { pcm: new ArrayBuffer(1280) } });
     assert.ok(ws.sent[1] instanceof ArrayBuffer);
+    assert.ok(!events.some((e) => e.event.type === "ready"));
+    f.worklet().port.onmessage({
+      data: { pcm: new Int16Array([47, -31]).buffer },
+    });
+    assert.equal(events.filter((e) => e.event.type === "ready").length, 1);
     callback({ data: JSON.stringify({ type: "wake" }) });
     callback({ data: JSON.stringify({ type: "wake" }) });
     assert.equal(events.filter((x) => x.event.type === "wake").length, 1);
-    assert.equal(events.at(-1).stopped, 1);
+    assert.equal(f.counts().stopped, 1);
     assert.equal(ws.readyState, 3);
     assert.equal(f.counts().closedContext, 1);
   } finally {
@@ -172,6 +179,84 @@ test("unexpected local disconnect releases capture and reports an error without 
     assert.equal(f.sockets.length, 1);
   } finally {
     wake.stop();
+    f.restore();
+  }
+});
+
+test("handover owns one graph and forwards only complete post-keyword packets", async () => {
+  const f = fixtures();
+  const voice = new VoiceAudio(() => {});
+  let start: Promise<void> | undefined;
+  const wake = new WakeAudio((event) => {
+    if (event.type === "wake")
+      start = voice.start(
+        async () => "voice-ticket",
+        "zh",
+        "ws://localhost/api/voice/ws",
+        {
+          wakeTriggered: true,
+          takeWakeInput: event.takeInput,
+        },
+      );
+  });
+  try {
+    await wake.start(f.ticket, "ws://localhost/api/wake/ws");
+    const local = f.sockets[0];
+    local.onopen();
+    local.onmessage({ data: JSON.stringify({ type: "ready" }) });
+    f.worklet().port.onmessage({
+      data: { pcm: new Int16Array(640).buffer, end_context_time: 9.96 },
+    });
+    local.onmessage({ data: JSON.stringify({ type: "wake" }) });
+    await start;
+    assert.equal(f.sockets.length, 2);
+    assert.equal(f.counts().stopped, 0);
+    const live = f.sockets[1];
+    live.onopen();
+    assert.equal(JSON.parse(live.sent[0]).wake_triggered, true);
+    const pcm = (v: number) => new Int16Array(640).fill(v).buffer;
+    const port = f.worklet().port;
+    port.onmessage({ data: { pcm: pcm(10), end_context_time: 9.9 } });
+    port.onmessage({ data: { pcm: pcm(20), end_context_time: 10.01 } });
+    port.onmessage({ data: { pcm: pcm(30), end_context_time: 10.08 } });
+    live.onmessage({ data: JSON.stringify({ type: "ready", mode: "voice" }) });
+    const sent = live.sent
+      .map((raw: string) => JSON.parse(raw))
+      .filter((x: any) => x.type === "audio");
+    assert.equal(sent.length, 1);
+    assert.equal(
+      new DataView(
+        Uint8Array.from(atob(sent[0].audio), (c) => c.charCodeAt(0)).buffer,
+      ).getInt16(0, true),
+      30,
+    );
+    voice.close();
+    assert.equal(f.counts().stopped, 1);
+    assert.equal(f.counts().closedContext, 1);
+  } finally {
+    wake.stop();
+    voice.close();
+    f.restore();
+  }
+});
+
+test("legacy untimed audio reopens capture after detection instead of transferring an unbounded preroll", async () => {
+  const f = fixtures();
+  let claimed = false;
+  const listener = new WakeAudio((e) => {
+    if (e.type === "wake") claimed = !!e.takeInput();
+  });
+  try {
+    await listener.start(f.ticket, "ws://localhost/api/wake/ws");
+    const socket = f.sockets[0];
+    socket.onopen();
+    socket.onmessage({ data: '{"type":"ready"}' });
+    f.worklet().port.onmessage({ data: new ArrayBuffer(1280) });
+    socket.onmessage({ data: '{"type":"wake"}' });
+    assert.equal(claimed, false);
+    assert.equal(f.counts().stopped, 1);
+  } finally {
+    listener.stop();
     f.restore();
   }
 });

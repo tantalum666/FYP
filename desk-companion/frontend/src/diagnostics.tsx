@@ -92,3 +92,8 @@ export function DiagnosticsPanel({
     </section>
   );
 }
+
+export function DeveloperDiagnostics() {
+  const language = localStorage.getItem("desk.language") === "zh" ? "zh" : "en";
+  return <DiagnosticsPanel language={language} t={(en,zh) => language === "zh" ? zh : en} />;
+}

@@ -1,5 +1,6 @@
 """Local keyword spotting. Audio stays local until a configured phrase is detected."""
 
+from collections import deque
 import hashlib
 import json
 from pathlib import Path
@@ -45,18 +46,23 @@ class WakeDetector:
                 joiner=str(directory / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
                 keywords_file=str(keywords),
                 num_threads=2,
+                # Wait for the word to finish so "Allison" is not heard as "Alice".
+                num_trailing_blanks=3 if phrase == "alice" else 1,
                 provider="cpu",
             )
         self.stream = self.spotter.create_stream()
-        if phrase == "alice":
-            # Seed feature context before announcing readiness; the first real
-            # keyword should not have to supply its own leading silence.
-            self.accept([0.0] * 6400)
+        self.alice = phrase == "alice"
+        self.quiet_samples = 0
+        self.quiet_tail = deque(maxlen=2240)
+        self.idle = self.alice
 
     def reset(self):
         self.spotter.reset_stream(self.stream)
+        self.quiet_samples = 0
+        self.quiet_tail.clear()
+        self.idle = self.alice
 
-    def accept(self, samples):
+    def _decode(self, samples):
         self.stream.accept_waveform(16000, samples)
         while self.spotter.is_ready(self.stream):
             self.spotter.decode_stream(self.stream)
@@ -64,4 +70,36 @@ class WakeDetector:
             if result:
                 self.reset()
                 return result
+        return None
+
+    def accept(self, samples):
+        if not self.alice:
+            return self._decode(samples)
+        # Long near-silence must not determine the encoder alignment of the first
+        # syllable. Preserve its soft onset, and finish decoding trailing blanks
+        # before retiring a stream. All context here stays on the desk.
+        for offset in range(0, len(samples), 640):
+            block = samples[offset : offset + 640]
+            quiet = max(map(abs, block), default=0) < 0.002
+            if self.idle:
+                if quiet:
+                    self.quiet_tail.extend(block)
+                    continue
+                onset = next(i for i, sample in enumerate(block) if abs(sample) >= 0.002)
+                self.quiet_tail.extend(block[:onset])
+                # A fixed 140 ms of preroll aligns features to speech, independent of
+                # the Web Audio worklet packet boundary. Keep the original soft onset.
+                pad = self.quiet_tail.maxlen - len(self.quiet_tail)
+                self.stream = self.spotter.create_stream()
+                self._decode([0.0] * (6400 + pad) + list(self.quiet_tail))
+                self.quiet_tail.clear()
+                self.quiet_samples = 0
+                self.idle = False
+                block = block[onset:]
+            if word := self._decode(block):
+                return word
+            self.quiet_samples = self.quiet_samples + len(block) if quiet else 0
+            if self.quiet_samples >= 19200:
+                self.quiet_tail.extend(block)
+                self.idle = True
         return None

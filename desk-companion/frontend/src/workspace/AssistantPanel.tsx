@@ -66,7 +66,7 @@ import { VoiceAudio } from "./audio";
 import { handoverTicket } from "./voice-ticket";
 import { TurnWorkDetails, type TurnWork } from "./TurnWork";
 import { useDraftGuard } from "../components/DraftGuard";
-import { apiOrigin } from "../native";
+import { apiOrigin, isNative } from "../native";
 import { ProposalActionCard } from "./ProposalActionCard";
 import type {
   Proposal,
@@ -99,6 +99,7 @@ import {
 } from "./conversationTranscript";
 import { MediaDevicePanel } from "./media/MediaDevicePanel";
 const DeskVisionPanel = lazy(() => import("./media/DeskVisionPanel"));
+import type { TakeWakeInput } from "./media/wakeInput";
 import { useAliceWake } from "./wake/useAliceWake";
 
 export function AssistantPanel({
@@ -108,6 +109,7 @@ export function AssistantPanel({
   immersive = false,
   workspace = false,
   onStateChange,
+  onWakeListeningChange,
   expanded = false,
   onExpandedChange,
   suspended = false,
@@ -130,6 +132,7 @@ export function AssistantPanel({
   onExpandedChange?: (expanded: boolean) => void;
   suspended?: boolean;
   homeHint?: ReactNode;
+  onWakeListeningChange?: (listening:boolean)=>void;
   onClearTask?: () => void;
   onOpenTask?: (taskId: string) => void;
   onOpenMemory?: (memoryId: string) => void;
@@ -478,10 +481,11 @@ export function AssistantPanel({
       !!data.voice.wake_word?.available,
     paused: suspended || reconnecting || mediaOpen !== null,
     engaged: voiceState !== "idle" || busy || microphone,
-    onWake: () => startVoice(true),
+    onWake: (input) => startVoice(true, input),
     ownerKey: owner.current ? data?.principal.id : undefined,
     occupied: !!(data?.voice.active || data?.voice.wake_word?.active),
   });
+  useEffect(()=>{ onWakeListeningChange?.(wake.state === "waiting" || wake.state === "quiet"); return ()=>onWakeListeningChange?.(false); },[wake.state,onWakeListeningChange]);
   const voiceElsewhere =
     !!(data?.voice.active || data?.voice.wake_word?.active) &&
     !wake.enabled &&
@@ -1118,8 +1122,11 @@ export function AssistantPanel({
     }
     requestAnimationFrame(() => composer.current?.focus());
   }
-  async function startVoice(wakeTriggered = false) {
-    if (unavailable || busy || !data?.voice.configured) return;
+  async function startVoice(wakeTriggered = false, takeWakeInput?: TakeWakeInput) {
+    if (reconnecting || busy || !data?.voice.configured) {
+      if (wakeTriggered) wake.rearm();
+      return;
+    }
     setNotice("");
     wake.pause();
     modeSwitching.current = true;
@@ -1128,7 +1135,7 @@ export function AssistantPanel({
     setVoiceState("connecting");
     try {
       if (audio.current) await audio.current.setMode("voice");
-      else await connectConversation("voice", wakeTriggered);
+      else await connectConversation("voice", wakeTriggered, takeWakeInput);
     } catch (e) {
       modeSwitching.current = false;
       setBusy(false);
@@ -1139,9 +1146,10 @@ export function AssistantPanel({
   async function connectConversation(
     mode: "text" | "voice",
     wakeTriggered = false,
+    takeWakeInput?: TakeWakeInput,
   ) {
     if (audio.current) return audio.current;
-    if (unavailable || !data?.voice.configured) return null;
+    if (reconnecting || !data?.voice.configured) return null;
     // A fresh wake after long local standby must not retry an expired cloud
     // context. Visible messages remain; no paid reconnection is made here.
     if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000)
@@ -1353,6 +1361,7 @@ export function AssistantPanel({
         {
           mode,
           wakeTriggered,
+          takeWakeInput,
           conversationId: conversationId.current,
           taskId,
         },
@@ -1640,7 +1649,7 @@ export function AssistantPanel({
               <Camera size={18} />
               {t("Camera & microphone", "摄像头与麦克风")}
             </button>
-            <a href="?surface=avatar" target="_blank" rel="noreferrer">
+            <a href={`?surface=avatar&lang=${language}`} target={isNative ? "_self" : "_blank"} rel="noreferrer">
               <Box size={18} />
               {t("Character & appearance", "角色与外观")}
             </a>
@@ -2049,7 +2058,7 @@ export function AssistantPanel({
                     className="assistant-mic"
                     disabled={
                       !data?.voice.configured ||
-                      unavailable ||
+                      reconnecting ||
                       busy ||
                       voiceElsewhere
                     }
@@ -2182,7 +2191,7 @@ export function AssistantPanel({
                   type="checkbox"
                   checked={wake.enabled}
                   disabled={
-                    unavailable ||
+                    reconnecting ||
                     !data.voice.wake_word?.available ||
                     voiceElsewhere
                   }
@@ -2218,9 +2227,13 @@ export function AssistantPanel({
             <p className="alice-wake-status" role="status">
               {wake.state === "waiting"
                 ? t(
-                    "Waiting for Alice · listening on this desk",
-                    "等待 Alice · 桌面主机本地监听",
+                    "Listening on this microphone for Alice",
+                    "正用此页面的麦克风等待你叫 Alice",
                   )
+                : wake.state === "quiet"
+                  ? t("Listening locally · microphone is quiet", "本地监听中 · 麦克风当前安静")
+                : wake.state === "no_input"
+                  ? t("No sound from this microphone. Check your input in Camera & microphone.", "未收到麦克风输入，可在「摄像头与麦克风」检查输入。")
                 : wake.state === "starting"
                   ? t("Preparing local listening…", "正在准备本地监听…")
                   : wake.state === "error"

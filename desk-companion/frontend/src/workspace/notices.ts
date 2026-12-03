@@ -3,6 +3,7 @@
 export interface DeskNotice {
   id: string;
   created_at?: string;
+  read?: boolean;
   kind?: string;
   state: string;
   title_en: string;

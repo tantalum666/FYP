@@ -10,7 +10,14 @@ import {
 } from "./notices";
 import { useWorkspace } from "./WorkspaceContext";
 
+type BulkInbox = {
+  through: number;
+  total: number;
+  unread: number;
+  badge: number;
+};
 type NoticePage = {
+  bulk?: BulkInbox;
   notices: DeskNotice[];
   total?: number;
   next?: string | null;
@@ -19,6 +26,7 @@ const empty = {
   loaded: false,
   notices: [] as DeskNotice[],
   total: 0,
+  bulk: null as BulkInbox | null,
   next: null as string | null,
 };
 export function useDeskInbox(
@@ -30,13 +38,23 @@ export function useDeskInbox(
   const { data } = useWorkspace();
   const owner = enabled && data?.principal.kind === "owner";
   const scope = owner
-    ? JSON.stringify([data.principal.id, data.personal_context_visible, data.calendar_extras.preferences.notification_preview])
+    ? JSON.stringify([
+        data.principal.id,
+        data.personal_context_visible,
+        data.calendar_extras.preferences.notification_preview,
+      ])
     : "";
   const [page, setPage] = useState({ ...empty, scope: "" });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    scope: string;
+    action: "read" | "clear";
+    count: number;
+  } | null>(null);
   const epoch = useRef(0);
   const previous = useRef<DeskNotice[] | null>(null);
+  const depth = useRef(20);
   const activeScope = useRef(scope);
   activeScope.current = scope;
   const pending = useRef(false);
@@ -47,19 +65,36 @@ export function useDeskInbox(
       if (!scope) return;
       const sequence = ++epoch.current;
       try {
-        const result = await request<NoticePage>(
-          "/notices?open_only=true" +
-            (before ? "&before=" + encodeURIComponent(before) : ""),
-        );
+        const readPage = (cursor?: string) =>
+          request<NoticePage>(
+            "/notices?open_only=true" +
+              (cursor ? "&before=" + encodeURIComponent(cursor) : ""),
+          );
+        const result = await readPage(before);
+        let next = result.next ?? null;
+        let items = openNotices(result.notices);
+        // Refresh as many rows as the reader already opened, including changes from
+        // a second device. Keep the current list mounted while loading the new view.
+        while (
+          !before &&
+          next &&
+          items.length < depth.current &&
+          sequence === epoch.current
+        ) {
+          const older = await readPage(next);
+          items = openNotices([...items, ...older.notices]);
+          next = older.next ?? null;
+        }
         if (sequence !== epoch.current) return;
-        const items = openNotices(result.notices);
+        if (before) depth.current += items.length;
         const fresh = before ? [] : newlyArrived(previous.current, items);
         if (!before) previous.current = items;
         setPage((old) => ({
           scope,
           loaded: true,
+          bulk: before ? old.bulk : (result.bulk ?? null),
           total: result.total ?? items.length,
-          next: result.next ?? null,
+          next,
           notices: before ? openNotices([...old.notices, ...items]) : items,
         }));
         setError(null);
@@ -73,10 +108,11 @@ export function useDeskInbox(
             const subscription = await worker?.pushManager?.getSubscription();
             if (subscription || sequence !== epoch.current) return;
             for (const item of fresh) {
-              const {preview} = await request<{preview: NotificationPreview | null}>(
-                "/notices/" + encodeURIComponent(item.id) + "/preview",
-              );
-              if (activeScope.current !== scope || sequence !== epoch.current) return;
+              const { preview } = await request<{
+                preview: NotificationPreview | null;
+              }>("/notices/" + encodeURIComponent(item.id) + "/preview");
+              if (activeScope.current !== scope || sequence !== epoch.current)
+                return;
               showBrowserNotice(preview, locale.current, {
                 permission: Notification.permission,
                 show: (title, options) => {
@@ -96,17 +132,17 @@ export function useDeskInbox(
   );
   useEffect(() => {
     previous.current = null;
+    depth.current = 20;
     setPage({ ...empty, scope });
     setError(null);
     return () => {
       epoch.current++;
     };
   }, [scope]);
-  // The existing workspace revision refreshes the badge. Keep the reader's place while the inbox is open.
-  const watch = expanded ? undefined : revision;
+  // The existing revision refreshes both the badge and the open inbox across devices.
   useEffect(() => {
     void refresh();
-  }, [refresh, watch, expanded]);
+  }, [refresh, revision, expanded]);
   const run = async (action: () => Promise<void>) => {
     if (pending.current || !scope) return;
     pending.current = true;
@@ -124,16 +160,31 @@ export function useDeskInbox(
   return {
     ...visible,
     enabled: !!scope,
+    bulkResult: result?.scope === scope ? result : null,
     error: scope ? error : null,
     busy,
     refresh: () => refresh(),
     more: () => visible.next && run(() => refresh(visible.next!)),
+    markAll: (action: "read" | "clear", onSaved: () => void) =>
+      run(async () => {
+        if (!visible.bulk) return;
+        const receipt = await write<{ changed: number }>("/notices/bulk", {
+          action,
+          through: visible.bulk.through,
+        });
+        if (activeScope.current !== scope) return;
+        setResult({ scope, action, count: receipt.changed });
+        if (action === "clear") depth.current = 20;
+        await refresh();
+        onSaved();
+      }),
     dismiss: (id: string) =>
       run(async () => {
         await write("/notices/" + encodeURIComponent(id) + "/dismissals", {});
         if (activeScope.current !== scope) return;
         epoch.current++;
         setError(null);
+        // Re-read authoritative totals once the local row has been removed.
         // Keep any older pages and their cursor when one item is handled.
         setPage((old) =>
           old.scope === scope && old.notices.some((item) => item.id === id)
@@ -144,6 +195,7 @@ export function useDeskInbox(
               }
             : old,
         );
+        await refresh();
       }),
   };
 }
