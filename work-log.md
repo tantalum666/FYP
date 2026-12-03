@@ -1507,3 +1507,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-03 · 原商户结账明细与机票售后
 
 在真实 Shopify 商家免费结账草稿上实测数量、两项金额、四条提示和六项商家条款，页面重开能够查回原单。日常 Mac、原 iPhone 模拟器与独立课堂服务已核为 `491cf5ed`。在单独的新测试客票上，实际向 Nuitée 申请退票并从原测试卡核实唯一 HK$663.34 退款。航空公司、收款方和新标签页购买记录分别核验。教师主示例的双人票保留。[验收及金额](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 全部候选及退票后的日历
+
+两个东京机场返回的 20 个候选逐个参与整单价及在途用时核对，屏幕保留八个可操作的选项。由原生 iPhone 模拟器另行购买并退还双人测试票。已取消的客票仅可移除由该客票生成且仍未经修改的本地日历条目。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)

@@ -204,7 +204,7 @@ class NuiteeSandbox:
         result.sort(key=lambda o: (not o["ready"], o["fare_minor"]))
         return {
             "state": "offers" if result else "no_verified_offer",
-            "offers": result[:8],
+            "offers": result,
             "search_id": sid,
         }
 

@@ -4,7 +4,7 @@ import "./live-flight-checkout.css";
 import { NuiteeSandboxCard } from "./NuiteeSandboxCard";
 import { fareRule, IssuedTestTicket } from "./IssuedTestTicket";
 import { FareComparison, type ComparedFares, type FareMetric } from "./FareComparison";
-import { FlightCancellation, type Cancellation } from "./FlightCancellation";
+import { FlightCancellation, type Cancellation, type CalendarCleanup } from "./FlightCancellation";
 import { MarketFareOption } from "./MarketFareOption";
 import type { ItineraryCalendar } from "./TicketCalendar";
 import { LiveFlightPassengerForm } from "./LiveFlightPassengerForm";
@@ -76,6 +76,7 @@ export type LiveCheckout = {
   itinerary_calendar?: ItineraryCalendar;
   fare_comparison?: ComparedFares;
   cancellation?: Cancellation;
+  calendar_cleanup?: CalendarCleanup;
   refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null; destination?:string;
     as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
@@ -335,7 +336,12 @@ export function LiveFlightCheckout({
   );
   if (view.cancellation) return <FlightCancellation value={view.cancellation} t={t} charge={receipt?.charged_minor}
     currency={receipt?.currency ?? "HKD"} count={receipt?.ticket_numbers?.length ?? 0}
-    busy={busy} error={error} check={()=>void act("status")}/>;
+    busy={busy} error={error} check={()=>void act("status")} calendar={view.calendar_cleanup}
+    removeCalendar={token=>void run(async()=>{
+      const next=await request<LiveCheckout>(`${root}/${view.id}/cancelled-calendar`,{method:"POST",
+        body:JSON.stringify({conversation_id:chat,version:view.version,token})});
+      if(alive.current)onUpdate(chat,next);
+    })}/>;
   if (agency && view.state === "completed" && selected && receipt?.ticket_numbers?.length &&
       receipt.pnr && receipt.charged_minor != null && !receipt.last_verified) {
     return <IssuedTestTicket fare={selected} receipt={receipt} estimate={view.refund_estimate} t={t} busy={busy}

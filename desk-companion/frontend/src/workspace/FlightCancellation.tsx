@@ -15,6 +15,17 @@ export type Cancellation = {
     destination: string;
   };
 };
+export type CalendarCleanup = {
+  directions: {
+    direction: string;
+    title: string;
+    start_local: string;
+    timezone: string;
+  }[];
+  kept: number;
+  removed: number;
+  token: string | null;
+};
 export function cancellationStage(stage: string | undefined, t: Translate) {
   switch (stage) {
     case "refunded":
@@ -81,6 +92,8 @@ export function FlightCancellation({
   check,
   busy,
   error,
+  calendar,
+  removeCalendar,
 }: {
   value: Cancellation;
   t: Translate;
@@ -90,6 +103,8 @@ export function FlightCancellation({
   check: () => void;
   busy: boolean;
   error: string;
+  calendar?: CalendarCleanup;
+  removeCalendar: (token: string) => void;
 }) {
   const final = value.final;
   return (
@@ -157,6 +172,51 @@ export function FlightCancellation({
       >
         {t("Check the original cancellation", "查回原退票进度")}
       </button>
+      {calendar && (
+        <section
+          className="ticket-calendar"
+          aria-label={t(
+            "Calendar entries for this cancelled trip",
+            "已取消行程的日历记录",
+          )}
+        >
+          <strong>{t("Your saved itinerary", "已保存的航班日程")}</strong>
+          {calendar.directions.map((d) => (
+            <p key={d.direction}>
+              {d.title} · {d.start_local.replace("T", " ")} {d.timezone}
+            </p>
+          ))}
+          {calendar.kept > 0 && (
+            <p>
+              {t(
+                `Kept ${calendar.kept} edited calendar entries.`,
+                `已保留你修改过的 ${calendar.kept} 项日程。`,
+              )}
+            </p>
+          )}
+          {calendar.removed > 0 && (
+            <p>
+              {t(
+                `${calendar.removed} entries have been removed.`,
+                `已有 ${calendar.removed} 项原航班日程移出日历。`,
+              )}
+            </p>
+          )}
+          {calendar.token && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => calendar.token && removeCalendar(calendar.token)}
+            >
+              {t(
+                `Remove ${calendar.directions.length} unchanged calendar entries`,
+                `移除这 ${calendar.directions.length} 项未改动的航班日程`,
+              )}
+            </button>
+          )}
+        </section>
+      )}
       {error && <p role="status">{error}</p>}
     </section>
   );

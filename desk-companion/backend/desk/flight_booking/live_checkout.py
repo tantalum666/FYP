@@ -12,7 +12,7 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import agency_aftercare, agency_cancellation, agency_checkout, issued_calendar, market_search, nuitee_checkout, preferences
+from . import agency_aftercare, agency_cancellation, agency_checkout, cancelled_calendar, issued_calendar, market_search, nuitee_checkout, preferences
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
@@ -302,6 +302,7 @@ class LiveFlightCheckouts(ChatReviews):
             "provider": row.get("provider", "letsfg"),
             **({"test_travellers": party} if party else {}),
             **issued_calendar.display(self, row),
+            **cancelled_calendar.display(self,row),
             **({"settlement": AGENCY_SETTLEMENT} if row.get("settlement") == AGENCY_SETTLEMENT else {}),
             **({"refund_estimate": {**row["refund_estimate"], "expired": row["refund_estimate"]["expires"] <= iso(self.store.clock())}}
                if row.get("refund_estimate") else {}),

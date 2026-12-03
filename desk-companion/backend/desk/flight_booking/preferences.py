@@ -1,25 +1,14 @@
 """Compare eligible whole-party fares and travel time on the same current search."""
 
-from datetime import datetime, timedelta
+from datetime import datetime
 import json
 import re
 
 from ..store import DomainError
-from .timetable import flight_window
+from .timetable import travel_summary as moments
 
 
 METRICS = {"price", "duration", "both"}
-
-
-def moments(offer):
-    directions = [offer.get("outbound")] + ([offer["inbound"]] if offer.get("inbound") else [])
-    if any(not isinstance(legs, list) or not legs for legs in directions):
-        return None
-    windows = [flight_window(legs) for legs in directions]
-    if any(w is None for w in windows):
-        return None
-    duration = sum((end - start for start, end in windows), timedelta())
-    return int(duration.total_seconds()), sum(len(legs) - 1 for legs in directions)
 
 
 def ranked(service, row, metric, nonstop=False):
@@ -81,6 +70,7 @@ def ranked(service, row, metric, nonstop=False):
         "metric": metric,
         "nonstop": nonstop,
         "eligible": len(options),
+        "supplier_matches": sum(r.get("matched_count", len(r.get("offers") or [])) for r in routes),
         "incomplete_routes": incomplete,
         "choices": result,
     }

@@ -19,6 +19,7 @@ export interface ComparedFares {
   metric: FareMetric;
   choices: FarePick[];
   eligible?: number;
+  supplier_matches?: number;
   incomplete_routes?: number;
   nonstop?: boolean;
   selected?: number;
@@ -97,6 +98,16 @@ export function FareComparison({
               `已比较 ${value.eligible} 个已核实的整单报价`,
             )}
           </strong>
+          {value.supplier_matches != null &&
+            value.eligible != null &&
+            value.supplier_matches > value.eligible && (
+              <small>
+                {t(
+                  `The suppliers returned ${value.supplier_matches} matching fares.`,
+                  `供应商共返回 ${value.supplier_matches} 个符合查询条件的票价。`,
+                )}
+              </small>
+            )}
           {!!value.incomplete_routes && (
             <small>
               {t(

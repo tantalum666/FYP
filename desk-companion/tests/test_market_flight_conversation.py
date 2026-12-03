@@ -307,6 +307,39 @@ def test_lowest_total_does_not_select_for_an_information_question_and_checks_pri
     assert lane.gets[len(reads):]==["HND","NRT"] and not selected["receipt"] and len(lane.searches)==2
 
 
+def test_fastest_eligible_airport_fare_survives_more_than_eight_cheaper_candidates(desk):
+    c,r,model,lane=desk
+    lane.bag_proven=True
+    def inventory(req):
+        response=lane.handle(req)
+        if req.method!="GET" or not req.url.path.endswith("ws_NRT"):
+            return response
+        data=response.json()
+        template=data["offers"][0]
+        options=[{**template,"id":f"slow{i}","price":900+i,"arrival_time":DAY+"T20:00:00"}
+                 for i in range(14)]
+        options.append({**template,"id":"fasteligible","price":1250,"arrival_time":DAY+"T14:30:00"})
+        options.append({**template,"id":"overbudget","price":1800,"arrival_time":DAY+"T14:00:00"})
+        return httpx.Response(200,json={**data,"offers":options})
+
+    r.live_flight_provider.transport=httpx.MockTransport(inventory)
+    model.next_calls=[("live_flight_search",{**REQUEST,"max_hkd":1300})]
+    answer=send(c,"查两个机场，预算一千三百港币，行李十八公斤。","many-fares")
+    card=answer["live_flight_checkout"]
+    assert len(card["choices"])==8 and {o["outbound"][-1]["destination"] for o in card["choices"]}=={"NRT","HND"}
+    path="/api/assistant/flight-checkouts/"+card["id"]+"/actions"
+    response=c.post(path,json={"conversation_id":answer["conversation_id"],"action":"fare_duration",
+                               "version":card["version"],"preference_pick":True})
+    assert response.is_success,response.text
+    chosen=response.json()
+    comparison=chosen["fare_comparison"]
+    assert comparison["eligible"]==8 and comparison["supplier_matches"]==16
+    fastest=comparison["choices"][0]
+    assert fastest["criterion"]=="duration" and fastest["amount_minor"]==125000
+    assert fastest["seconds"]==90*60 and chosen["state"]=="review" and chosen["selected"]==fastest["number"]
+    assert not chosen["receipt"]
+
+
 def test_a_second_reprice_that_changes_the_best_offer_releases_the_stale_selection(desk):
     c,_,model,lane=desk;lane.bag_proven=True;model.next_calls=[("live_flight_search",REQUEST)]
     first=send(c,"台北到东京成田或羽田的航班","volatile-original")

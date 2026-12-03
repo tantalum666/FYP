@@ -248,6 +248,88 @@ def test_a_foreign_refund_on_the_original_charge_cannot_trigger_another_refund(t
     assert f.cancels == 1 and f.refund_posts == 0
 
 
+@pytest.mark.parametrize(
+    "edit", ["untouched", "before_cancellation", "after_preview", "already_removed"]
+)
+def test_calendar_cleanup_only_touches_reviewed_original_unmodified_events(ticket, edit):
+    from desk.schemas import EventAction, EventInput, CreateEvents
+
+    c, path, _, req, _ = ticket
+    store = c.app.state.runtime.store
+
+    def action(name, version):
+        response = c.post(
+            path + "/actions",
+            json={"conversation_id": req["conversation_id"], "action": name, "version": version},
+        )
+        assert response.is_success, response.text
+        return response.json()
+
+    review = action("calendar_preview", req["version"])
+    calendar = action("calendar_save", review["version"])
+    event_id = calendar["itinerary_calendar"]["directions"][0]["ref"].split(":")[1]
+    with store.connection() as db:
+        original = store.event(db, event_id)
+    fields = {k: v for k, v in original.items() if k in EventInput.model_fields}
+    unrelated = store.create(
+        CreateEvents(event=EventInput.model_validate(fields)), "unrelated-same-time"
+    )["event_ids"][0]
+
+    def change_local():
+        item = EventInput.model_validate({**fields, "title": "My own changed appointment"})
+        store.event_action(
+            event_id,
+            EventAction(action="update", expected_version=1, scope="series", event=item),
+            "edit-saved-trip",
+        )
+
+    if edit == "before_cancellation":
+        change_local()
+    if edit == "already_removed":
+        store.event_action(
+            event_id,
+            EventAction(action="delete", expected_version=1, scope="series"),
+            "remove-saved-trip",
+        )
+    renewed = action("refund_quote", calendar["version"])
+    req["version"] = renewed["version"]
+    cancelled = cancel(c, path, req).json()
+    overview = cancelled["calendar_cleanup"]
+    with store.connection() as db:
+        assert store.event(db, unrelated)["version"] == 1
+    if edit in {"before_cancellation", "already_removed"}:
+        assert overview["token"] is None and overview["directions"] == []
+        assert overview["kept" if edit == "before_cancellation" else "removed"] == 1
+        return
+    assert len(overview["directions"]) == 1 and overview["token"]
+    decision = {
+        "conversation_id": req["conversation_id"],
+        "version": cancelled["version"],
+        "token": overview["token"],
+    }
+    if edit == "after_preview":
+        change_local()
+    removed = c.post(path + "/cancelled-calendar", json=decision)
+    if edit == "after_preview":
+        assert removed.status_code == 409
+        with store.connection() as db:
+            assert store.event(db, event_id)["title"] == "My own changed appointment"
+    else:
+        assert removed.is_success, removed.text
+        assert removed.json()["calendar_cleanup"]["removed"] == 1
+        assert (
+            c.post(path + "/cancelled-calendar", json=decision).json()["calendar_cleanup"][
+                "removed"
+            ]
+            == 1
+        )
+        with store.connection() as db:
+            assert (
+                db.execute("SELECT deleted FROM events WHERE id=?", (event_id,)).fetchone()[0] == 1
+            )
+            assert store.event(db, unrelated)["title"] == original["title"]
+
+
 @pytest.mark.parametrize("lost", ["airline", "card", "pending", "voucher", "destination"])
 def test_uncertain_aftercare_never_cancels_again_or_converts_a_voucher_to_cash(ticket, lost):
     c, path, f, req, _ = ticket

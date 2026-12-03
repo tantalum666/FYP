@@ -40,6 +40,12 @@ class CardApproval(StrictModel):
     confirm_purchase: Literal[True]
 
 
+class CalendarCleanup(StrictModel):
+    conversation_id: str = Field(min_length=1,max_length=128)
+    version: int = Field(strict=True,ge=1)
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class CancellationApproval(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
@@ -164,6 +170,11 @@ def routes(runtime, authenticated):
         require_secure_form(request)
         view = agency_cancellation.confirm(service,principal,req.conversation_id,ident,req)
         return JSONResponse(view,headers={"Cache-Control":"no-store"})
+
+    @router.post("/{ident}/cancelled-calendar")
+    def remove_cancelled_events(ident:str, req:CalendarCleanup, principal=Depends(who)):
+        from . import cancelled_calendar
+        return cancelled_calendar.remove(service,principal,req.conversation_id,ident,req.version,req.token)
 
     @router.post("/{ident}/confirm")
     def pay(ident: str, req: Confirm, request: Request, principal=Depends(who)):

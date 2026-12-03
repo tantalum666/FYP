@@ -56,3 +56,7 @@ After an airport search, choose **Compare totals and travel time**. Each recomme
 ## Cancel a test ticket and verify the original card
 
 Open **Fare conditions** on an issued classroom booking and choose **Get refund estimate**. Review the supplier’s potential refund, penalty, destination and expiry. Confirming cancellation covers everyone in that booking. Final airline amounts can differ from the estimate. Alice sends a cancellation to the original issuer and checks its booking again. For a confirmed cash amount at the classroom agency, it refunds the original test Visa using the bound Stripe purchase and independently verifies the Refund and Charge. An airline voucher remains travel credit. The receipt and purchase history separate supplier amounts from actual card refunds. An uncertain airline response is followed by reads of the original booking. If final refund terms are unavailable, the card amount remains unconfirmed. [Airline and card receipts](../../output/qa/2026-12-03-classroom-commerce/verification.md).
+
+## Previously saved calendar entries
+
+When the airline confirms a cancellation, its receipt lists the original, unmodified flight events the owner saved. The owner can remove those listed entries in one action. Changed, recurring, externally sourced or unrelated events do not qualify. If a calendar event changes during the review, Alice refreshes the decision before removing it.
