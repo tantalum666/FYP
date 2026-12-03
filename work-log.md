@@ -1525,3 +1525,9 @@ The final normal call used one keyword and one real A3 connection. It retained t
 日常 Mac、原 iPhone 17 Pro 模拟器和独立课堂服务都读回 `d0d7030f`。全量后端 3,314 项通过、4 项跳过，前端 450 项通过，类型检查及生产构建通过。在这份安装包上用新的虚构买家实走 15 步。从 WooCommerce 原订单和 Stripe 原扣款确认，首单 HK$32，重新核价及确认的复购 HK$34 完整退回。两个测试旅客各获一张独立 13 位往返客票及 23 公斤托运，共有一笔 HK$10,612.68 的原测试卡实扣。保存去回程后能重新核验原单。移动端两份同源 HK$12 报价只产生一次实扣，较早的报价可打开已购记录。
 
 最终课堂录像为 95.16 秒，取代上午的 107.84 秒录像。离线 HTML 包含八个章节、十五段中英文说明和四张可选回执，在独立目录断网播放通过。原 Pi 仍缺本轮设备回执。供应商自有托管旅客卡截至香港时间中午仍为预授权，原工单仍在分流。测试商户登记至 12 月 9 日。[课堂验证](output/qa/2026-12-03-classroom-commerce/verification.md) · [金额与测试范围](output/qa/2026-12-03-classroom-commerce/classroom-receipts.json) · [软件集成](https://github.com/tantalum666/FYP/pull/201)
+
+## 2026-12-03 · 购物改数量、补充两个机场后直接核价出票
+
+修复打字说「选含托运行李总价最低的那班，帮我核价」会重新搜索的问题。旧版在相同三轮对话中建立两份查询、零扣款。新版保留同一份成田与羽田查询，沿用 12 月 17 日至 22 日、两位成人及每人至少 20 公斤托运。供应商返回 20 项，核价后买家确认一次。原航空订单查回两个独立 13 位测试客票号，原测试卡只扣 HK$10,612.68。另一次直接在购物对话中改数量和预算，HK$33 改为 HK$21 商品加 HK$8 运费，商家与支付方只收取一笔 HK$29。
+
+日常 Mac、原 iPhone 17 Pro 模拟器及课堂端均已读回 `8b2ae611`。本版后端 3,324 项通过、4 项跳过，前端 450 项、类型检查和构建通过。95.16 秒主片与 72.60 秒自然对话实录都装入同一份离线 HTML，并在 Mac 上用 Chrome、Edge 和 WebKit 实际离线播放。当前 Pi 仍沿用此前最后一条设备记录。[软件验收](output/qa/2026-12-03-classroom-commerce/verification.md#current-software-and-teaching-kit) · [集成记录](https://github.com/tantalum666/FYP/pull/202)。

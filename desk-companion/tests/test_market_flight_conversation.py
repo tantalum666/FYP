@@ -276,18 +276,31 @@ def test_airport_reply_in_daily_chat_keeps_the_requested_classroom_supplier(desk
 @pytest.mark.parametrize("words, matches", [
     ("最快的，是刚才哪班？", True),
     ("帮我选刚才含行李总价最低的那班", True),
+    ("选含托运行李总价最低的那班，帮我核价。", True),
+    ("總價最低的那班，請重新核一下價。", True),
+    ("Recheck the price of the cheapest flight, please.", True),
     ("Which of those flights was cheapest?", True),
     ("帮我选去伦敦最快的航班", False),
     ("请选总价最低的商务舱", False),
     ("Choose the fastest British Airways flight", False),
     ("不要最便宜的，选最快的", False),
+    ("帮我核价，明天改从上海出发，还是选最便宜的。", False),
+    ("Reprice the cheapest flight with a 30 kg allowance.", False),
+    ("最便宜的先别核价，我想换日子。", False),
 ])
 def test_an_existing_comparison_cannot_swallow_new_trip_constraints(words, matches):
     from desk.flight_booking.preferences import existing_preference
     assert existing_preference(words) is matches
 
 
-def test_lowest_total_does_not_select_for_an_information_question_and_checks_price_shifts(desk):
+@pytest.mark.parametrize("request_to_select", [
+    "帮我选刚才含行李总价最低的那班",
+    "选含托运行李总价最低的那班，帮我核价。",
+    "总价最低的那班，先帮我核一下价。",
+    "含托运行李的总价帮我再核对一下，最低的那班。",
+    "Please reprice the cheapest flight including checked baggage.",
+])
+def test_lowest_total_does_not_select_for_an_information_question_and_checks_price_shifts(desk, request_to_select):
     c,r,model,lane=desk
     lane.bag_proven=True
     model.next_calls=[("live_flight_search",REQUEST)]
@@ -296,10 +309,13 @@ def test_lowest_total_does_not_select_for_an_information_question_and_checks_pri
     reads=list(lane.gets)
     question=send(c,"刚才哪班航班总价最低？","rank-information",chat)["live_flight_checkout"]
     assert question["state"]=="offers" and question["selected"] is None
+    question=send(c,"帮我核对一下，刚才哪班航班总价最低？","verify-comparison-only",chat)["live_flight_checkout"]
+    assert question["state"]=="offers" and question["selected"] is None
     advice=question["fare_comparison"]
     assert advice["eligible"]==2 and advice["choices"][0]["amount_minor"]==82000 and lane.gets==reads
     lane.price["HND"]=1500
-    selected=send(c,"帮我选刚才含行李总价最低的那班","rank-select",chat)["live_flight_checkout"]
+    selected=send(c,request_to_select,"rank-select",chat)["live_flight_checkout"]
+    assert selected["id"] == card["id"]
     assert selected["state"]=="review"
     winner=selected["choices"][selected["selected"]-1]
     assert winner["outbound"][-1]["destination"]=="NRT" and winner["total_minor"]==101000

@@ -38,6 +38,8 @@ Choose **Browse shop** to compare actual WooCommerce carts. Each choice shows th
 
 **Find flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
 
+You can also give the trip over several chat messages. Give the dates, passenger count and checked baggage, then answer Alice’s airport question. After the options appear, ask “选含托运行李总价最低的那班，帮我核价。” or “Please reprice the cheapest flight including checked baggage.” The existing comparison will open the selected fare for final review. [Verified three-turn purchase](../../output/qa/2026-12-03-classroom-commerce/verification.md#a-buyer-adds-the-airports-and-asks-for-the-lowest-price).
+
 The classroom accepts one or two test adults. The two-person fare comes from the supplier’s total for that party. Alice checks the passenger manifest and matches each issued ticket to its traveller before capturing the group payment. After issuance, **Add to calendar** previews each direction in the desk calendar’s time zone. A separate calendar confirmation saves one private event per direction, with the connecting segments inside that event. The linked entries open on their actual dates.
 
 

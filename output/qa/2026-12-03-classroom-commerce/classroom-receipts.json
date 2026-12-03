@@ -56,7 +56,10 @@
     "optional_evidence_screens": 4,
     "sha256": "3331c262f463e84af91db7d0a6b681e942a4de3544d965cc3965fa154266bc16",
     "chromium_offline": true,
-    "macos_webkit_offline": true
+    "macos_webkit_offline": true,
+    "embedded_recordings_in_player": 2,
+    "macos_edge_offline": true,
+    "natural_fare_film_seconds": 72.6
   },
   "separate_cancelled_test_booking": {
     "fixture": "separate disposable classroom traveller",
@@ -96,7 +99,7 @@
     "original_outbound_removed": true,
     "user_edited_return_preserved": true
   },
-  "final_software": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+  "final_software": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
   "native_same_purchase_in_two_quotes": {
     "two_distinct_fresh_quotes": true,
     "current_budget_displayed": true,
@@ -110,17 +113,81 @@
     "native_release": "d0d7030f1ec159558bd7dce1cada448f51e13bbf"
   },
   "tests": {
-    "backend_passed": 3314,
+    "backend_passed": 3324,
     "backend_skipped": 4,
     "frontend_passed": 450,
     "typecheck": true,
     "web_build": true
   },
   "devices": {
-    "everyday_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
-    "original_ios_simulator": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
-    "classroom_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "everyday_web": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
+    "original_ios_simulator": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
+    "classroom_web": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
     "pi_last_verified": "949d76df",
     "pi_verified_this_run": false
+  },
+  "natural_fare_reprice": {
+    "application_revision": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
+    "entry": "ordinary Chinese conversation",
+    "turns": 3,
+    "old_searches_for_same_intent": 2,
+    "old_charges": 0,
+    "new_searches_for_same_intent": 1,
+    "airports_checked": [
+      "NRT",
+      "HND"
+    ],
+    "eligible_source_candidates": 20,
+    "lowest_total_selected": true,
+    "approval_clicks": 1,
+    "same_charge_verified_independently": true,
+    "issued_tickets": 2,
+    "amount_minor": 1061268,
+    "currency": "HKD",
+    "checked_baggage_kg_per_adult": 23,
+    "real_money": false,
+    "primary_scenario_recording_seconds": 72.6,
+    "h264_sha256": "6daffb754eb7951d9e80004c6b4583d994e6449bc810d2ff37baf42b75eac2cb"
+  },
+  "natural_basket_correction": {
+    "revision": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
+    "initial_delivered_minor": 3300,
+    "corrected_budget_minor": 3000,
+    "approved_delivered_minor": 2900,
+    "delivery_minor": 800,
+    "line_quantities": {
+      "FYP-QA-DELIVERY-PACK": 1,
+      "FYP-QA-POCKET-TISSUES": 1
+    },
+    "currency": "HKD",
+    "customer_payment_decisions": 1,
+    "woo_paid": true,
+    "stripe_captured": true,
+    "completed_orders": 1,
+    "test_only": true
+  },
+  "main_film_software": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+  "main_film_release_tests": {
+    "backend_passed": 3314,
+    "backend_skipped": 4,
+    "frontend_passed": 450,
+    "typecheck": true,
+    "web_build": true
+  },
+  "original_supplier_hosted_payment": {
+    "snapshot_hkt": "2026-12-03T13:19:58+08:00",
+    "supplier_booking": "CONFIRMED",
+    "issued_tickets": 1,
+    "processor_state": "requires_capture",
+    "captured_amount_reported": false,
+    "test_only": true
+  },
+  "first_visit_english": {
+    "revision": "8b2ae6112d0e6d50fd335cecf8fddbbfd297a2f8",
+    "started_with_no_cookies": true,
+    "purchase_requests": 0,
+    "ready_seconds": 3.6,
+    "notebook_seconds": 8.6,
+    "review_seconds": 16.1
   }
 }
