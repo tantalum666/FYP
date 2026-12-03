@@ -9,6 +9,28 @@ from desk.voice_turns import VoiceTurns
 from test_voice_omni import QuietOmni, begin
 
 
+def test_playback_survives_acoustic_overlap_until_confirmed_new_speech():
+    turns = VoiceTurns()
+    waiting = turns.end()
+    packet = turns.audio()
+    turns.capture_started()
+    assert turns.capture_ended(400) is None
+    assert turns.current.id == waiting["turn_id"] == packet["turn_id"]
+    assert not turns.history
+
+    turns.capture_started()
+    turns.confirmed_interruption()
+    next_wait = turns.capture_ended(1000)
+    assert next_wait["turn_id"] == waiting["turn_id"] + 1
+    assert next_wait["input_end_ms"] == 1000
+    assert [turn["outcome"] for turn in turns.history] == ["interrupted"]
+
+    turns.capture_started()
+    turns.finish("played")
+    assert turns.capture_ended(1360) is None
+    assert turns.current is None
+
+
 def test_delivered_review_card_waits_for_owner_without_claiming_spoken_success():
     now = [0.0]
     turns = VoiceTurns(clock=lambda: now[0])
@@ -120,6 +142,42 @@ def test_all_tool_calls_must_return_and_audio_must_actually_play():
     assert result["response_started"] and result["post_tool_played_ms"] == 4900
     now[0] = 12
     assert turns.poll() is None
+
+
+def test_sequential_reads_get_distinct_playback_receipts_and_a_bounded_work_window():
+    now = [100.0]
+    turns = VoiceTurns(clock=lambda: now[0])
+    turns.end()
+    def played(packet):
+        return turns.playback({**packet, "elapsed_ms": (now[0] - 100) * 1000,
+                               "timing_source": "output_timestamp", "endpoint_source": "capture_energy"})
+    now[0] = 103
+    turns.tool("calendar", "calendar_query")
+    turns.delivered(1, "calendar", {"occurrences": []})
+    first = turns.audio()
+    assert first["tool_round"] == 1 and played(first)["response_started"]
+    now[0] = 106
+    turns.tool("tasks", "task_query")
+    turns.delivered(1, "tasks", {"tasks": []})
+    assert not played(first)["response_started"]
+    assert turns.work_wait(1)["remaining_ms"] == 10000
+    now[0] = 111
+    assert turns.poll()["type"] == "turn_slow"
+    assert turns.poll() is None
+    second = turns.audio()
+    assert second["tool_round"] == 2 and played(second)["response_started"]
+    assert turns.summary("played")["played_tool_round"] == 2
+    now[0] = 117
+    turns.tool("tasks", "task_query")
+    turns.delivered(1, "tasks", {"tasks": []})
+    assert turns.summary("played")["tool_rounds"] == 2
+
+    for offset in (118, 124, 129):
+        now[0] = offset
+        turns.tool(str(offset), "task_query")
+        turns.delivered(1, str(offset), {"tasks": []})
+    now[0] = 130
+    assert turns.poll()["code"] == "VOICE_TURN_TIMEOUT"
 
 
 def test_late_playback_cannot_clear_timeout_or_a_new_turn():

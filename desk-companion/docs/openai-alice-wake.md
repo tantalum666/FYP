@@ -1,5 +1,13 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 2 December · First call, interruptions and local recovery
+
+While the desk prepares its keyword model, the browser holds up to two seconds of microphone input for local recognition. Only the separate, post-detection stream can reach Live. The recognizer learns a short-term room noise level and preserves syllable endings. The normal word has both common English unstressed vowel pronunciations and the Mandarin pronunciation. All processing before detection stays on the connected desk.
+
+A microphone energy spike during an answer keeps its current playback identity. A new user caption can interrupt the response. A response without a matching acoustic endpoint uses its own timing. A real reply timeout ends that cloud session. If the owner enabled hands-free listening, the page returns to the local detector and requires another keyword before a new cloud call. The compact Home controls occupy the same position as captions and listening states change. [Incident, tests and deployed results](../../output/qa/2026-12-02-voice-stability/verification.md).
+
+For sequential reads, the server labels outgoing audio with the round of tool results that produced it. The Web and desk audio clients acknowledge actual playback for each new round. A late acknowledgement from an earlier lookup cannot complete a later one. Accepted read work uses the registry timeout and a bounded interval to play its result, capped at 30 seconds from the end of the utterance. A silent call retains the ordinary ten-second timeout. The calendar-then-tasks replay covers this distinction.
+
 ## 2 December · Keyword detection through to A3 playback
 
 The local keyword spotter preserves soft speech onset after a long quiet interval. Standby indicates whether this page is receiving sound and whether the microphone stream has stalled. A detected call gives a short local cue. The same microphone and AudioContext continue into the ordinary Live session. Only post-detection audio reaches Live. Old untimed worklets acquire fresh input after detection. The normal Web home received and played an A3 greeting after the keyword without a microphone-button start. [Real provider and local recognition checks](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).

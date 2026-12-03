@@ -59,3 +59,20 @@ def test_bad_model_digest_fails_before_loading_runtime(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "sherpa_onnx", SimpleNamespace())
     with pytest.raises(ValueError, match="checksum mismatch"):
         WakeDetector(tmp_path, metadata, phrase="alice")
+
+
+def test_room_floor_and_quiet_speech_are_independent_of_packet_boundaries():
+    from desk.agents.wake import AmbientNoiseGate
+
+    room = [0.003, -0.003] * 80
+    syllable = [0.06, -0.06] * 80
+    soft_ending = [0.0027, -0.0027] * 80
+    signal = room * 80 + syllable + soft_ending + room * 25
+    result = AmbientNoiseGate().filter(signal)
+    assert result[70 * 160 : 80 * 160] == [0.0] * 1600
+    assert result[80 * 160 : 82 * 160] == syllable + soft_ending
+    gate = AmbientNoiseGate()
+    split = []
+    for start in range(0, len(signal), 113):
+        split.extend(gate.filter(signal[start : start + 113]))
+    assert split == result

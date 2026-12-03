@@ -607,7 +607,8 @@ class VoiceService:
                         image_count, \
                         mode, \
                         assistant_text, \
-                        playback_report
+                        playback_report, \
+                        failure
                     await asyncio.wait_for(ready.wait(), timeout=15)
                     async for raw in socket.iter_text():
                         if len(raw) > MAX_IMAGE_BASE64 + 2000:
@@ -744,10 +745,15 @@ class VoiceService:
                             timing = turns.playback(message)
                             if timing:
                                 await send_client(timing)
+                        elif message.get("type") == "playback_timeout":
+                            if turns.current and type(message.get("turn_id")) is int and message["turn_id"] == turns.current.id:
+                                failure = {"code": "VOICE_TURN_TIMEOUT", "phase": "active", "source": "browser"}
+                                turns.finish("timeout")
+                            return
                         elif message.get("type") == "input_started" and isinstance(
                             protocol, OpenAILiveProtocol
                         ):
-                            turns.start()
+                            turns.capture_started()
                             last_activity = time.monotonic()
                         elif message.get("type") == "input_ended":
                             end_ms = message.get("input_end_ms")
@@ -759,19 +765,20 @@ class VoiceService:
                                 raise DomainError("INVALID_INPUT_BOUNDARY", 422)
                             # A local acoustic boundary protects against missing provider VAD.
                             # Later response.created / VAD events do not restart this timer.
-                            if self.state != "speaking" and (
+                            if isinstance(protocol, OpenAILiveProtocol):
+                                waiting = turns.capture_ended(end_ms)
+                                if waiting:
+                                    await send_client(waiting)
+                            elif self.state != "speaking" and (
                                 not turns.current or turns.current.ended is None
                             ):
                                 await send_client(turns.end(end_ms))
                         elif message.get("type") == "playback_ended":
-                            self.state = "listening"
                             current = turns.current
-                            if (
-                                current
-                                and message.get("turn_id") == current.id
-                                and current.progress_at is not None
-                            ):
-                                turns.finish("played")
+                            if current and message.get("turn_id") == current.id:
+                                self.state = "listening"
+                                if current.progress_at is not None:
+                                    turns.finish("played")
                         else:
                             raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
 
@@ -864,6 +871,7 @@ class VoiceService:
                                     **event,
                                     "mode": mode,
                                     "input_markers": isinstance(protocol, OpenAILiveProtocol),
+                                    "playback_timeout_receipt": True,
                                     "conversation_id": conversation.id if conversation else None,
                                 }
                             elif kind == "cancel_response":
@@ -901,6 +909,23 @@ class VoiceService:
                                 event = {**event, "turn_id": turns.current.id}
                                 last_activity = time.monotonic()
                             elif kind == "transcript":
+                                group = event.get("caption_group")
+                                if (
+                                    isinstance(protocol, OpenAILiveProtocol)
+                                    and type(group) is int
+                                    and group == protocol.captions.groups[-1]["id"]
+                                    and group not in caption_turns
+                                ):
+                                    if turns.current is None:
+                                        # A greeting caption can arrive before its first audio packet.
+                                        turns.start()
+                                    elif (
+                                        event.get("role") == "user"
+                                        and turns.current.ended is not None
+                                        and any(t is turns.current for t in caption_turns.values())
+                                    ):
+                                        turns.confirmed_interruption()
+                                        await deliver_provider({"type": "interrupted"})
                                 normalized = self.work.observe(work_session_ref, event)
                                 if normalized is not None:
                                     await deliver_provider(normalized)
@@ -976,6 +1001,8 @@ class VoiceService:
                                     "_turn_id": turns.tool(event["id"], event["name"]),
                                 }
                                 dispatcher.submit(event)
+                                if waiting := turns.work_wait(event["_turn_id"]):
+                                    await send_client(waiting)
                                 continue
                             elif kind == "usage":
                                 if isinstance(protocol, RealtimeProtocol) and not isinstance(
@@ -1106,6 +1133,8 @@ class VoiceService:
                             await send_client({"type": "jobs_changed", "job": result["job"]})
                         if await send_tool_result(event, result):
                             dispatcher.delivered(event["id"], result)
+                            if waiting := turns.work_wait(event.get("_turn_id")):
+                                await send_client(waiting)
                             if conversation and result.get("desk_vision") == "choose_source":
                                 await send_client({
                                     "type": "desk_vision_offer", "conversation_id": conversation.id,

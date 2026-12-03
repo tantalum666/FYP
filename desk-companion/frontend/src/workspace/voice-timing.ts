@@ -75,11 +75,12 @@ export class CaptureTimeline {
     } else if (!this.active && endAt - this.lastVoice >= 400) this.voicedMs = 0;
     return boundary;
   }
-  endpoint(providerEndMs: number | undefined, fallback: number) {
-    const segment =
-      providerEndMs === undefined
-        ? this.segments.at(-1)
-        : this.segments.find((s) => s.end >= providerEndMs);
+  endpoint(providerEndMs: number | null | undefined, fallback: number) {
+    // Live can start speaking without an input boundary (e.g. its greeting).
+    // Neither a null wire value nor an omitted offset identifies any previous sound.
+    const segment = typeof providerEndMs === "number" && Number.isFinite(providerEndMs)
+      ? this.segments.find((s) => s.end >= providerEndMs)
+      : undefined;
     const voiceAt = segment?.voiceAt;
     if (
       voiceAt !== undefined &&
@@ -146,7 +147,7 @@ export interface PendingPlaybackMark {
   turn: number;
   audio: number;
   at: number;
-  afterTool: boolean;
+  toolRound: number;
 }
 export interface TurnMeasurement {
   turn_id: number;
@@ -157,4 +158,5 @@ export interface TurnMeasurement {
   endpoint_source?: string | null;
   semantic_verified?: boolean;
   response_started?: boolean;
+  tool_rounds?: number;
 }

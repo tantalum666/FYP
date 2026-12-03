@@ -3,8 +3,46 @@
 from collections import deque
 import hashlib
 import json
+import math
 from pathlib import Path
 import tempfile
+
+
+class AmbientNoiseGate:
+    """Estimate the room floor from recent 10 ms frames, retaining quiet syllables."""
+
+    def __init__(self):
+        self.levels = deque(maxlen=140)
+        self.floor = 0.0
+        self.frames = 0
+        self.hold = 0
+        self.remainder = []
+
+    def filter(self, samples):
+        samples = self.remainder + list(samples)
+        whole = len(samples) - len(samples) % 160
+        self.remainder = samples[whole:]
+        result = []
+        for offset in range(0, whole, 160):
+            frame = samples[offset : offset + 160]
+            rms = math.sqrt(sum(x * x for x in frame) / len(frame))
+            self.levels.append(rms)
+            self.frames += 1
+            if self.frames % 8 == 0:
+                levels = sorted(self.levels)
+                self.floor = min(0.014, levels[int((len(levels) - 1) * 0.16)])
+            if self.floor <= 0.0009:
+                result.extend(frame)
+                continue
+            if rms > max(0.0025, self.floor * 1.5):
+                self.hold = 10
+            elif self.hold > 0:
+                self.hold -= 1
+            else:
+                result.extend([0.0] * len(frame))
+                continue
+            result.extend(frame)
+        return result
 
 
 class WakeDetector:
@@ -30,7 +68,7 @@ class WakeDetector:
         if phrase not in {"desk", "alice"}:
             raise ValueError("Unknown local wake phrase")
         keyword_text = (
-            "AE1 L AH0 S :1.5 #0.35 @ALICE\nài l ì s ī :1.5 #0.35 @ALICE\n"
+            "AE1 L AH0 S :1.5 #0.35 @ALICE\nAE1 L IH0 S :1.5 #0.35 @ALICE\nài l ì s ī :1.5 #0.35 @ALICE\n"
             if phrase == "alice"
             else "HH EY1 D EH1 S K :1.5 #0.3 @HEY_DESK\nn ǐ h ǎo zh uō b àn :1.5 #0.3 @你好桌伴\n"
         )
@@ -47,17 +85,20 @@ class WakeDetector:
                 keywords_file=str(keywords),
                 num_threads=2,
                 # Wait for the word to finish so "Allison" is not heard as "Alice".
-                num_trailing_blanks=3 if phrase == "alice" else 1,
+                num_trailing_blanks=5 if phrase == "alice" else 1,
                 provider="cpu",
             )
         self.stream = self.spotter.create_stream()
         self.alice = phrase == "alice"
+        self.noise_gate = AmbientNoiseGate() if self.alice else None
         self.quiet_samples = 0
         self.quiet_tail = deque(maxlen=2240)
         self.idle = self.alice
 
     def reset(self):
         self.spotter.reset_stream(self.stream)
+        if self.alice:
+            self.noise_gate = AmbientNoiseGate()
         self.quiet_samples = 0
         self.quiet_tail.clear()
         self.idle = self.alice
@@ -75,6 +116,7 @@ class WakeDetector:
     def accept(self, samples):
         if not self.alice:
             return self._decode(samples)
+        samples = self.noise_gate.filter(samples)
         # Long near-silence must not determine the encoder alignment of the first
         # syllable. Preserve its soft onset, and finish decoding trailing blanks
         # before retiring a stream. All context here stays on the desk.

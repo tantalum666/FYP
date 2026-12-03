@@ -22,6 +22,8 @@ from starlette.websockets import WebSocketDisconnect
 from .agents.wake import WakeDetector
 from .store import DomainError
 
+PREROLL_MS = 2000
+
 
 class WakeListening:
     def __init__(self, runtime):
@@ -91,7 +93,7 @@ class WakeListening:
         total = 0
         try:
             detector = await asyncio.to_thread(self.detector_factory)
-            await socket.send_json({"type": "ready", "word": "Alice"})
+            await socket.send_json({"type": "ready", "word": "Alice", "preroll_ms": PREROLL_MS})
             while self.runtime.store.session_valid(principal.get("session")):
                 try:
                     message = await asyncio.wait_for(socket.receive(), timeout=1)
@@ -107,7 +109,7 @@ class WakeListening:
                 if not chunk or len(chunk) > 6400 or len(chunk) % 2:
                     raise DomainError("INVALID_AUDIO", 422)
                 total += len(chunk)
-                if total > (time.monotonic() - started + 1) * 32000 * 1.3:
+                if total > PREROLL_MS * 32 + (time.monotonic() - started + 1) * 32000 * 1.3:
                     raise DomainError("AUDIO_RATE_LIMIT", 429)
                 values = array("h", chunk)
                 if sys.byteorder != "little":

@@ -150,7 +150,7 @@ async def conversation(api, headers, audio, language, allowed):
             "end": 0,
             "endpoint": "provider_event",
             "first": False,
-            "post": False,
+            "post": 0,
             "complete": False,
         }
 
@@ -185,7 +185,7 @@ async def conversation(api, headers, audio, language, allowed):
                             end=audio.last_voice_at if valid else now,
                             endpoint="capture_energy" if valid else "provider_event",
                             first=False,
-                            post=False,
+                            post=0,
                             complete=False,
                         )
                 elif event["type"] == "turn_complete":
@@ -208,7 +208,7 @@ async def conversation(api, headers, audio, language, allowed):
                                     {
                                         "turn_id": event.get("turn_id"),
                                         "audio_id": event.get("audio_id"),
-                                        "after_tool": event.get("after_tool", False),
+                                        "tool_round": event.get("tool_round", 1) if event.get("after_tool") else 0,
                                     },
                                 )
                             )
@@ -226,7 +226,7 @@ async def conversation(api, headers, audio, language, allowed):
                 if (
                     mark
                     and mark["turn_id"] == timing["turn"]
-                    and (not timing["first"] or (mark["after_tool"] and not timing["post"]))
+                    and (not timing["first"] or mark["tool_round"] > timing["post"])
                 ):
                     await asyncio.sleep(max(0, mark["played_at"] - time.monotonic()))
                     if mark["turn_id"] != timing["turn"]:
@@ -244,7 +244,7 @@ async def conversation(api, headers, audio, language, allowed):
                         )
                     )
                     timing["first"] = True
-                    timing["post"] = timing["post"] or mark["after_tool"]
+                    timing["post"] = max(timing["post"], mark["tool_round"])
                 if timing["complete"] and audio.drained():
                     await socket.send(
                         json.dumps({"type": "playback_ended", "turn_id": timing["turn"]})

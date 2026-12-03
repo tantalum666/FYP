@@ -918,9 +918,29 @@
 }
 
 .alice-home .phone-assistant.compact .assistant-conversation {
+  position: absolute;
+  inset: auto 0 calc(100% + 4px);
   max-height: min(120px, 20dvh);
   overflow: auto;
   contain: paint;
+}
+.alice-home .phone-assistant.compact .assistant-input-area {
+  display: flex;
+  flex-direction: column;
+}
+.alice-home .phone-assistant.compact .assistant-call {
+  min-height: 62px;
+  box-sizing: border-box;
+}
+.alice-home .phone-assistant.compact .assistant-input-area .assistant-input-preferences {
+  min-height: 44px;
+  margin: 8px 4px 0;
+  align-items: center;
+}
+.alice-home .phone-assistant.compact .alice-wake-status {
+  min-height: 16px;
+  line-height: 16px;
+  margin: 4px 0;
 }
 .alice-home .assistant-action-card {
   color: #eef2f2;

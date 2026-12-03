@@ -22,13 +22,16 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   end_ms?: number;
   continuous?: boolean;
   input_markers?: boolean;
+  playback_timeout_receipt?: boolean;
   mode?: "text" | "voice";
   conversation_id?: string;
   input_kind?: "text";
   reason?: string;
   audio_id?: number;
   after_tool?: boolean;
-  input_end_ms?: number;
+  tool_round?: number;
+  remaining_ms?: number;
+  input_end_ms?: number | null;
   timeout_ms?: number;
   type: string;
   state?: string;
@@ -55,7 +58,8 @@ export class VoiceAudio {
     end: number;
     endpoint: string;
     first: boolean;
-    postTool: boolean;
+    playedToolRound: number;
+    expectedToolRound: number;
     qualified: boolean;
   } | null = null;
   private marks: PendingPlaybackMark[] = [];
@@ -65,6 +69,7 @@ export class VoiceAudio {
   private ready = false;
   private continuous = false;
   private inputMarkers = false;
+  private timeoutReceipt = false;
   private started = false;
   private capture: AudioWorkletNode | null = null;
   private inputNode: MediaStreamAudioSourceNode | null = null;
@@ -285,8 +290,8 @@ export class VoiceAudio {
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
     }
-    if (!this.turn && boundary) {
-      const end = this.captureTimeline.endpoint(undefined, endAt);
+    if (!this.continuous && !this.turn && boundary) {
+      const end = this.captureTimeline.endpoint(this.captureTimeline.lastVoiceStreamMs, endAt);
       if (this.turnTimer !== null) clearTimeout(this.turnTimer);
       this.turnTimer = setTimeout(
         () => this.fail("VOICE_TURN_TIMEOUT"),
@@ -310,6 +315,7 @@ export class VoiceAudio {
     if (event.type === "ready") {
       this.continuous = event.continuous === true;
       this.inputMarkers = event.input_markers === true;
+      this.timeoutReceipt = event.playback_timeout_receipt === true;
       if (event.mode) this.mode = event.mode;
       this.ready = true;
       this.clearConnectTimer();
@@ -342,7 +348,8 @@ export class VoiceAudio {
           end: end.at,
           endpoint: end.source,
           first: false,
-          postTool: false,
+          playedToolRound: 0,
+          expectedToolRound: 0,
           qualified: false,
         };
         // A suspended output context cannot turn an enqueued packet into a reply.
@@ -350,6 +357,19 @@ export class VoiceAudio {
           () => this.fail("VOICE_TURN_TIMEOUT"),
           Math.max(0, 10000 - (performance.now() - end.at)),
         );
+      }
+    }
+    if (event.type === "turn_work_wait" && this.turn && event.turn_id === this.turn.id &&
+        Number.isSafeInteger(event.tool_round) && event.tool_round! >= this.turn.expectedToolRound &&
+        Number.isFinite(event.remaining_ms)) {
+      const turn = this.turn;
+      // A duplicate result cannot revoke playback already measured for this revision.
+      if (event.tool_round! > turn.expectedToolRound || !turn.qualified) {
+        turn.expectedToolRound = event.tool_round!;
+        turn.qualified = false;
+        if (this.turnTimer !== null) clearTimeout(this.turnTimer);
+        this.turnTimer = setTimeout(() => this.fail("VOICE_TURN_TIMEOUT"),
+          Math.max(0, Math.min(30000, event.remaining_ms!)));
       }
     }
     if (event.type === "audio") {
@@ -392,7 +412,8 @@ export class VoiceAudio {
       event.turn_id === this.turn.id
     ) {
       // Backend decides whether a post-tool frame is required for this turn.
-      if (event.response_started) {
+      if (event.response_started &&
+          (event.tool_rounds === undefined || event.tool_rounds >= this.turn.expectedToolRound)) {
         this.turn.qualified = true;
         // Pre-tool filler audio does not clear either deadline.
         if (this.turnTimer !== null) clearTimeout(this.turnTimer);
@@ -479,6 +500,10 @@ export class VoiceAudio {
   }
   private fail(code: string) {
     if (this.stopped) return;
+    if (this.timeoutReceipt && code === "VOICE_TURN_TIMEOUT" && this.socket?.readyState === WebSocket.OPEN) {
+      // Give the desk a content-free reason before closing the transport.
+      this.socket.send(JSON.stringify({ type: "playback_timeout", turn_id: this.turn?.id }));
+    }
     this.close();
     this.onEvent({ type: "error", code });
   }
@@ -541,7 +566,7 @@ export class VoiceAudio {
         turn: event.turn_id,
         audio: event.audio_id,
         at: scheduled + firstSound / rate,
-        afterTool: !!event.after_tool,
+        toolRound: event.after_tool ? event.tool_round ?? 1 : 0,
       });
       this.markTimer ??= setInterval(() => this.measurePlayback(), 20);
     }
@@ -560,9 +585,9 @@ export class VoiceAudio {
       }
       const elapsed = stamp.at - turn.end;
       if (elapsed < 0) continue; // Clock disagreement is not a zero-ms response.
-      if (turn.first && (!mark.afterTool || turn.postTool)) continue;
+      if (turn.first && mark.toolRound <= turn.playedToolRound) continue;
       turn.first = true;
-      if (mark.afterTool) turn.postTool = true;
+      turn.playedToolRound = Math.max(turn.playedToolRound, mark.toolRound);
       if (this.socket?.readyState === WebSocket.OPEN)
         this.socket.send(
           JSON.stringify({

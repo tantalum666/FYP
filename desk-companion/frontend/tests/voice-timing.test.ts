@@ -76,6 +76,13 @@ test("capture endpoint excludes following silence and unknown boundaries stay la
     at: 1600,
     source: "provider_event",
   });
+  // The desk sends null for a provider-initiated response. A ten-second-old
+  // voiced frame must not immediately expire that new reply's playback timer.
+  for (const offset of [null, undefined]) {
+    assert.deepEqual(capture.endpoint(offset, 11800), {
+      at: 11800, source: "provider_event",
+    });
+  }
 });
 
 test("short energy dips inside an utterance do not restart the voice turn", () => {

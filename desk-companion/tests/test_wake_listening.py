@@ -44,7 +44,10 @@ def test_wake_detects_locally_without_consuming_a_voice_ticket(tmp_path):
     lease, principal = r.wake.consume(issued["ticket"])
     socket = Socket([{"type": "websocket.receive", "bytes": bytes(1280)}] * 2)
     asyncio.run(r.wake.listen(socket, lease, principal))
-    assert socket.sent == [{"type": "ready", "word": "Alice"}, {"type": "wake", "word": "Alice"}]
+    assert socket.sent == [
+        {"type": "ready", "word": "Alice", "preroll_ms": 2000},
+        {"type": "wake", "word": "Alice"},
+    ]
     assert socket.closed and r.wake.active is None and not r.voice.active and not r.voice.tickets
 
 
