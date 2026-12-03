@@ -1232,3 +1232,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-03 · 同一购买的重复核价与确认
 
 工程把到价提醒和后续重新核价关联到原购买。多个报价中先获得的有效确认使用一次原商家订单和付款。已有订单可从旧报价查回，主动选择复购则需要新报价和确认。原生应用以两份 HK$12 测试报价验证了单笔实扣。课堂资料使用同一发布版本的原始回执，并提供同片离线播放。[验证与适用范围](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 对话内重新核价
+
+对当前航班的价格排序与重新核价沿用同一份已授权查询。单纯问哪班最便宜时只比较，指定按偏好选定或核价时才向原卖方刷新实际报价。变更出发地、日期、舱位或行李条件仍需重新查对应行程。扣款继续依据最新整单价格单独确认。[实测与供应商回执](output/qa/2026-12-03-classroom-commerce/verification.md#a-buyer-adds-the-airports-and-asks-for-the-lowest-price)
