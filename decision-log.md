@@ -1208,3 +1208,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2 December 2026 · 连续语音与多项查询
 
 用户要求查清多次叫名、首页跳动和连续查询超时。工程上保留既有语音路由，关键词只在本地识别。真实读操作分别计算结果与播放进度，整轮等待有总上限。原有静默超时、操作批准和用量限制继续生效。个人叫名样本仅在主动开始的本机对比中短暂处理。[依据](output/qa/2026-12-02-voice-stability/verification.md)。
+
+## 3 December 2026 · 用户指定语音等待一分钟
+
+用户认为十秒太短，要求调为一分钟。日常连续语音把停顿和新的输入接在原连接里。由服务端统一判断当前是在等用户、等真实工作还是等播放。独立的执行时限、十分钟会话上限和费用约束仍有效。此决定取代日常 Live 的十秒判错和三十秒空闲收线。[验收](output/qa/2026-12-03-conversation-pauses/verification.md)。

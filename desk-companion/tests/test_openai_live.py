@@ -83,6 +83,15 @@ def test_live_setup_separates_speech_and_backend_authority():
     assert config().valid()
 
 
+def test_audio_pacing_rejection_identifies_the_stream_and_preserves_provider_evidence():
+    protocol = OpenAILiveProtocol()
+    events = protocol.events({"type": "error", "error": {
+        "type": "invalid_request_error", "code": "input_audio_rate_limit_exceeded", "param": "audio",
+    }})
+    assert events == [{"type": "error", "code": "VOICE_INPUT_RATE_LIMITED"}]
+    assert protocol.failure["code"] == "input_audio_rate_limit_exceeded"
+
+
 def test_live_voice_receipt_confirms_custom_voice_and_refuses_silent_substitution():
     custom = config()
     custom.voice = "voice_original"
@@ -325,7 +334,7 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
                 await client_ready.wait()
                 yield json.dumps({"type": "input_started"})
                 if finish == "idle":
-                    clock[0] = 31.0
+                    clock[0] = 61.0
                     await asyncio.Event().wait()
                 else:
                     if finish == "ungrounded":

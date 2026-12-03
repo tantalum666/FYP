@@ -2,9 +2,13 @@
 
 2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
 
+## 3 December · One-minute speech pauses
+
+The normal Mac Web and existing iPhone Simulator run `410f073d`. Continuous Live voice treats acoustic pauses as provisional and uses a one-minute wait. The same connection can take corrections and follow-up speech. A real 145.7-second A3 v9 call played five answers, including a recall question after 129.92 seconds. The normal desk retains its spending and approval settings. [Acceptance and prior implementation](output/qa/2026-12-03-conversation-pauses/verification.md).
+
 ## 2 December · Wake, reply timing and the Home controls
 
-The normal Mac Web and original iPhone Simulator run `22f6beaf`. The local detector accepts a name spoken during startup. An opted-in Home returns to local listening after a silent cloud reply. The control row stays in place through speech and captions. Within a single spoken request, calendar and task results each have their own audible response receipt. [Incident and acceptance](output/qa/2026-12-02-voice-stability/verification.md).
+The preceding application release was `22f6beaf`. It introduced local startup preroll, stable Home controls and separate audible receipts for successive calendar and task lookups. [Incident and acceptance](output/qa/2026-12-02-voice-stability/verification.md).
 
 ## 2 December evening · Wake and everyday controls
 

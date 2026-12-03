@@ -43,6 +43,7 @@ from .voice_protocols import (
 )
 from .openai_spend import VOICE, voice_estimate
 from .openai_live import OpenAILiveProtocol, OPENAI_LIVE_ENDPOINT
+from .live_audio_input import LiveAudioInput
 from .openai_voice import OpenAIRealtimeProtocol, OPENAI_REALTIME_ENDPOINT, OPENAI_REALTIME_MODELS
 from .voice_media import MAX_IMAGE_BASE64, jpeg_image
 from .voice_turns import VoiceTurns
@@ -332,6 +333,8 @@ class VoiceService:
         tool_failures = {}
         grounding_retries = set()
         turns = self.turn_factory()
+        turns.continuous_speech = isinstance(protocol, OpenAILiveProtocol) and mode == "voice"
+        live_input = LiveAudioInput(max_seconds=turns.live_wait) if turns.continuous_speech else None
         caption_turns = {}
         allow_memory = principal["kind"] in {"owner", "agent"}
         revision, facts = memory_context(self.runtime, allow_memory)
@@ -629,7 +632,10 @@ class VoiceService:
                                 * 1.3
                             ):
                                 raise DomainError("AUDIO_RATE_LIMIT", 429)
-                            await send_provider(protocol.audio(message["audio"]))
+                            if live_input is not None:
+                                live_input.append(chunk)
+                            else:
+                                await send_provider(protocol.audio(message["audio"]))
                         elif message.get("type") in {"vision_start", "vision_stop", "image"}:
                             if isinstance(protocol, OpenAILiveProtocol):
                                 raise DomainError("VOICE_VISION_NOT_ALLOWED", 403)
@@ -744,17 +750,23 @@ class VoiceService:
                         elif message.get("type") == "playback_started":
                             timing = turns.playback(message)
                             if timing:
+                                last_activity = time.monotonic()
                                 await send_client(timing)
                         elif message.get("type") == "playback_timeout":
-                            if turns.current and type(message.get("turn_id")) is int and message["turn_id"] == turns.current.id:
-                                failure = {"code": "VOICE_TURN_TIMEOUT", "phase": "active", "source": "browser"}
-                                turns.finish("timeout")
+                            if (turns.continuous_speech or not turns.current
+                                    or type(message.get("turn_id")) is not int
+                                    or message["turn_id"] != turns.current.id):
+                                continue
+                            failure = {"code": "VOICE_TURN_TIMEOUT", "phase": "active", "source": "browser"}
+                            turns.finish("timeout")
                             return
                         elif message.get("type") == "input_started" and isinstance(
                             protocol, OpenAILiveProtocol
                         ):
-                            turns.capture_started()
-                            last_activity = time.monotonic()
+                            if not turns.current or turns.current.last_user_words_at is not None:
+                                last_activity = time.monotonic()
+                            if resumed := turns.capture_started():
+                                await send_client(resumed)
                         elif message.get("type") == "input_ended":
                             end_ms = message.get("input_end_ms")
                             if end_ms is not None and (
@@ -766,9 +778,11 @@ class VoiceService:
                             # A local acoustic boundary protects against missing provider VAD.
                             # Later response.created / VAD events do not restart this timer.
                             if isinstance(protocol, OpenAILiveProtocol):
-                                waiting = turns.capture_ended(end_ms)
-                                if waiting:
-                                    await send_client(waiting)
+                                # Capture is continuous; a pause alone does not start
+                                # a client playback clock, including on older Web builds.
+                                if turns.capture_ended(end_ms):
+                                    if turns.current.resumed_inputs == 0 or turns.current.last_user_words_at is not None:
+                                        last_activity = time.monotonic()
                             elif self.state != "speaking" and (
                                 not turns.current or turns.current.ended is None
                             ):
@@ -778,6 +792,7 @@ class VoiceService:
                             if current and message.get("turn_id") == current.id:
                                 self.state = "listening"
                                 if current.progress_at is not None:
+                                    last_activity = time.monotonic()
                                     turns.finish("played")
                         else:
                             raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
@@ -872,6 +887,7 @@ class VoiceService:
                                     "mode": mode,
                                     "input_markers": isinstance(protocol, OpenAILiveProtocol),
                                     "playback_timeout_receipt": True,
+                                    "server_turn_wait": turns.continuous_speech,
                                     "conversation_id": conversation.id if conversation else None,
                                 }
                             elif kind == "cancel_response":
@@ -903,9 +919,10 @@ class VoiceService:
                                     and turns.current.needs_tool
                                     and not turns.current.tool_delivered
                                 ):
+                                    turns.current.withheld_audio_packets += 1
                                     continue  # Never play a schedule answer backed only by old chat.
-                                if not turns.current or turns.current.ended is None:
-                                    await deliver_provider(turns.end())
+                                if waiting := turns.response_wait():
+                                    await deliver_provider(waiting)
                                 event = {**event, "turn_id": turns.current.id}
                                 last_activity = time.monotonic()
                             elif kind == "transcript":
@@ -929,7 +946,9 @@ class VoiceService:
                                 normalized = self.work.observe(work_session_ref, event)
                                 if normalized is not None:
                                     await deliver_provider(normalized)
-                                if event.get("role") == "user":
+                                current_input = (not isinstance(protocol, OpenAILiveProtocol)
+                                                 or group == protocol.captions.groups[-1]["id"])
+                                if event.get("role") == "user" and current_input:
                                     from .flight_booking.checkout_source import purchase_intent
                                     words = normalized.get("text", "") if normalized else event.get("text", "")
                                     if (normalized or event.get("final")) and purchase_intent(words):
@@ -948,9 +967,11 @@ class VoiceService:
                                     }
                                 }
                                 if event.get("role") == "user":
-                                    turns.transcript(
-                                        (normalized or event).get("text", ""), visual_context=image_count > 0
-                                    )
+                                    if current_input:
+                                        words = (normalized or event).get("text", "")
+                                        if normalized is None and isinstance(protocol, OpenAILiveProtocol):
+                                            words = protocol.input_words
+                                        turns.transcript(words, visual_context=image_count > 0)
                                     if conversation and event.get("final"):
                                         conversation.append("user", event.get("text", ""))
                                 else:
@@ -959,6 +980,7 @@ class VoiceService:
                                         and turns.current.needs_tool
                                         and not turns.current.tool_delivered
                                     ):
+                                        turns.current.withheld_caption_fragments += 1
                                         continue
                                     assistant_text = (
                                         event.get("text", "")
@@ -976,7 +998,9 @@ class VoiceService:
                                     and isinstance(protocol, OpenAILiveProtocol)
                                 ):
                                     # A delayed fragment belongs to its original group, even after interruption.
-                                    caption_turns.setdefault(group, turns.current)
+                                    bound_turn = caption_turns.setdefault(group, turns.current)
+                                    if event.get("role") == "assistant":
+                                        bound_turn.assistant_words_received = True
                                     if len(caption_turns) > 40:
                                         del caption_turns[min(caption_turns)]
                                 if isinstance(protocol, OpenAILiveProtocol) and conversation:
@@ -991,8 +1015,8 @@ class VoiceService:
                             elif kind == "tool":
                                 self.state = "thinking"
                                 last_activity = time.monotonic()
-                                if not turns.current or turns.current.ended is None:
-                                    await deliver_provider(turns.end())
+                                if waiting := turns.response_wait():
+                                    await deliver_provider(waiting)
                                 if event["name"] == "weather_query" and turns.current.weather_query:
                                     # Bind a standalone spoken request to its actual place and local day.
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
@@ -1190,6 +1214,17 @@ class VoiceService:
                                 await dispatcher.cancel()
                                 return  # Close this connection; no automatic paid retry.
                             await send_client(turn_event)
+                            if (
+                                turn_event.get("reason") == "reply_delayed"
+                                and (turn := turns.current) is not None
+                                and turn.last_user_words_at is not None
+                                and not turn.assistant_words_received
+                                and not turn.pause_cue_sent
+                                and protocol.response_idle.is_set()
+                            ):
+                                turn.pause_cue_sent = True
+                                turn.cue_grace_until = turns.clock() + turns.target
+                                await send_provider(protocol.pause_cue())
                         if time.monotonic() - last_check < 1:
                             continue
                         last_check = time.monotonic()
@@ -1225,15 +1260,13 @@ class VoiceService:
                                 conversation.revision = current_revision
                                 await send_client({"type": "ended", "reason": "memory_changed"})
                                 return
-                        if (
-                            time.monotonic() - self.started > 600
-                            or time.monotonic() - last_activity
-                            > (
-                                30
-                                if self.config.provider in {"openai_realtime", "openai_live"}
-                                else 45
-                            )
-                        ):
+                        idle_limit = turns.live_wait if turns.continuous_speech else (
+                            30 if self.config.provider == "openai_realtime" else 45
+                        )
+                        idle = time.monotonic() - last_activity >= idle_limit and not turns.pending_voice_wait()
+                        if time.monotonic() - self.started > 600 or idle:
+                            if turns.current and turns.current.awaiting_continuation:
+                                turns.finish("waiting_at_session_end")
                             await send_client(
                                 {
                                     "type": "ended",
@@ -1256,12 +1289,22 @@ class VoiceService:
                     asyncio.create_task(fn())
                     for fn in (receive_client, receive_provider, receive_tools, deadline)
                 ]
+                input_sender = None
+                if live_input is not None:
+                    input_sender = asyncio.create_task(
+                        live_input.forward(lambda pcm: send_provider(protocol.pcm_audio(pcm)))
+                    )
+                    tasks.append(input_sender)
                 tasks.append(asyncio.create_task(client_gone.wait()))
                 try:
                     done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                     for task in done:
                         task.result()
                 finally:
+                    if input_sender is not None:
+                        live_input.close()
+                        input_sender.cancel()
+                        await asyncio.gather(input_sender, return_exceptions=True)
                     if isinstance(protocol, OpenAILiveProtocol):
                         dispatcher.stop_accepting()
                         protocol.closing = True
@@ -1343,6 +1386,7 @@ class VoiceService:
                             "model": self.config.model,
                             "seconds": round(time.monotonic() - self.started, 1),
                             "input_audio_seconds": round(input_bytes / 32000, 1),
+                            **({"input_transport": live_input.report()} if live_input is not None else {}),
                             "provider_connected": provider_connected,
                             "budget_ref": session_id if voice_reserved else None,
                             "prebuffer_allowance_ms": prebuffer_ms,

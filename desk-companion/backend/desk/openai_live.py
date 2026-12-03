@@ -88,6 +88,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             + SPEECH_GUIDANCE
             + self.voice_style
         )
+        prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         initial = list(self.initial_items)
         if self.wake_triggered:
             initial.append(
@@ -144,6 +145,14 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
+    def pause_cue(self):
+        return self.spoken_instruction(
+            "For the current pause only: if the caller is speaking again, listen. "
+            "If the thought remains unfinished, briefly invite them to continue or ask for one missing detail "
+            "in their language. If the conversational question is complete, answer it now. "
+            "This turn-taking cue does not request a tool call, a repeated operation or an external action."
+        )
+
     def instructions_update(self, instructions):
         return {
             "type": "session.update",
@@ -152,7 +161,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         }
 
     def audio(self, value):
-        pcm = self.resampler.convert(base64.b64decode(value, validate=True))
+        return self.pcm_audio(base64.b64decode(value, validate=True))
+
+    def pcm_audio(self, raw):
+        pcm = self.resampler.convert(raw)
         return {"type": "session.input_audio.append", "audio": base64.b64encode(pcm).decode()}
 
     def fare_readback(self, minor, *, review_sentence=None):
@@ -249,6 +261,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 if error.get("type") == "invalid_request_error"
                 else "VOICE_PROVIDER_ERROR"
             )
+            if error.get("code") == "input_audio_rate_limit_exceeded":
+                code = "VOICE_INPUT_RATE_LIMITED"
             return [{"type": "error", "code": code}]
         if kind == "session.started":
             model = data.get("session", {}).get("model")

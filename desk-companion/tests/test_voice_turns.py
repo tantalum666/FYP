@@ -9,6 +9,60 @@ from desk.voice_turns import VoiceTurns
 from test_voice_omni import QuietOmni, begin
 
 
+def test_live_pause_can_resume_and_late_speech_is_played_on_the_same_turn():
+    now = [50.0]
+    turns = VoiceTurns(clock=lambda: now[0])
+    turns.continuous_speech = True
+    turns.capture_started()
+    turns.transcript("I was thinking")
+    first = turns.capture_ended(600)
+    assert first["timeout_ms"] == 60000
+    now[0] = 105
+    assert turns.poll() is None  # 55 seconds after the first acoustic end.
+    assert turns.capture_started() == {"type": "turn_listening", "reason": "speech_resumed", "turn_id": 1}
+    now[0] = 114
+    assert turns.poll() is None  # Still speaking past the first pause's deadline.
+    turns.transcript("I would like to go from")
+    second = turns.capture_ended(64600)
+    assert first["turn_id"] == second["turn_id"]
+    now[0] = 173.99
+    assert turns.poll() is None
+    now[0] = 174
+    assert turns.poll()["reason"] == "reply_delayed"
+    assert turns.poll() is None
+    now[0] = 179
+    signal = turns.response_wait()
+    assert signal["input_end_ms"] is None and signal["captured_input_end_ms"] == 64600
+    assert turns.response_wait() is None
+    packet = turns.audio()
+    timing = turns.playback({
+        **packet, "elapsed_ms": 65000, "timing_source": "output_timestamp",
+        "endpoint_source": "capture_energy",
+    })
+    assert timing["response_started"]
+    assert timing["resumed_inputs"] == timing["delayed_replies"] == 1
+    assert not turns.history
+
+
+def test_continuous_speech_still_bounds_real_work_and_unplayed_output():
+    now = [1.0]
+    turns = VoiceTurns(clock=lambda: now[0], live_wait=10)
+    turns.continuous_speech = True
+    turns.end()
+    turns.tool("draft", "calendar_create_draft")
+    now[0] = 9
+    assert turns.capture_started() is None
+    now[0] = 12
+    assert turns.poll()["code"] == "VOICE_TURN_TIMEOUT"
+    turns.finish("timeout")
+    turns.end()
+    now[0] = 24
+    assert turns.poll()["reason"] == "reply_delayed"
+    turns.audio()
+    now[0] = 35
+    assert turns.poll()["code"] == "VOICE_PLAYBACK_UNCONFIRMED"
+
+
 def test_playback_survives_acoustic_overlap_until_confirmed_new_speech():
     turns = VoiceTurns()
     waiting = turns.end()
@@ -63,6 +117,15 @@ def test_delivered_review_card_waits_for_owner_without_claiming_spoken_success()
         (False, "下個星期有幾多個會議？", True),
         (False, "Check my appointments next week", True),
         (False, "帮我创建一个会议", False),
+        (False, "沿用刚才那段行程，我从哪个城市出发？只回答地名。", False),
+        (False, "What city did I mention earlier in our itinerary?", False),
+        (False, "我的旅行行程准备从香港出发。", False),
+        (False, "复述刚才说的会议名称。", False),
+        (False, "刚才聊过这个，现在请查日历，明天有几场会议？", True),
+        (False, "Check my calendar for the meeting we discussed earlier.", True),
+        (False, "明天的行程", True),
+        (False, "不要查日历，复述一下我刚才说的行程。", False),
+        (False, "What meetings do I have tomorrow?", True),
         (False, "Create a meeting for me", False),
     ],
 )
@@ -87,6 +150,17 @@ def test_visual_schedule_answers_do_not_require_unrelated_database_query(
     assert result["response_started"] is not requires_tool
     now[0] = 11
     assert (turns.poll() is not None) is requires_tool
+
+
+def test_revised_transcript_can_change_the_source_but_cannot_erase_actual_work():
+    turns = VoiceTurns()
+    turns.transcript("明天的日程")
+    assert turns.current.needs_tool
+    turns.transcript("明天的日程是我举的例子，请复述我刚才说的出发地。")
+    assert not turns.current.needs_tool
+    turns.tool("read", "calendar_query")
+    turns.transcript("复述这段行程。")
+    assert turns.current.needs_tool
 
 
 def test_first_sound_does_not_satisfy_a_calendar_query_or_extend_deadline():

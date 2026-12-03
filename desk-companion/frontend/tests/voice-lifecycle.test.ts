@@ -153,6 +153,30 @@ function setup(
   return { audio, start, calls, events, sockets, sources, stream, captures };
 }
 
+test("a slow continuous speech turn keeps one microphone and socket across a resumed thought", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = setup(t);
+  await f.start();
+  const ws = f.sockets[0];
+  ws.emit({ type: "ready", continuous: true, server_turn_wait: true, playback_timeout_receipt: true });
+  ws.emit({ type: "turn_waiting", turn_id: 1, input_end_ms: 500 });
+  t.mock.timers.tick(6000);
+  ws.emit({ type: "turn_listening", turn_id: 1, reason: "speech_resumed" });
+  ws.emit({ type: "turn_waiting", turn_id: 1, input_end_ms: 6800 });
+  t.mock.timers.tick(12000);
+  ws.emit({ type: "turn_listening", turn_id: 1, reason: "reply_delayed" });
+  ws.emit({ type: "turn_work_wait", turn_id: 1, tool_round: 1, remaining_ms: 1000 });
+  t.mock.timers.tick(1200);
+  assert.equal(ws.readyState, 1);
+  assert.equal(f.calls.media, 1);
+  assert.equal(f.calls.tickets, 1);
+  assert.equal(f.calls.tracksStopped, 0);
+  assert.ok(!ws.sent.some(e => e.type === "playback_timeout"));
+  ws.emit({ type: "error", code: "VOICE_TURN_TIMEOUT" });
+  assert.equal(ws.readyState, 3); // An authoritative server failure still closes capture.
+  assert.equal(f.calls.tracksStopped, 1);
+});
+
 test("cancel during audio resume does not subsequently request a microphone", async (t) => {
   const resume = deferred<void>();
   const f = setup(t, { resume: resume.promise });

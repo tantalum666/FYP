@@ -1,0 +1,381 @@
+{
+  "application_revision": "410f073df1eb7ef1daf55f83f76692cdbfd69dbd",
+  "previous_version": "22f6beaf",
+  "continuous_wait_seconds": 60,
+  "frontend_checks": 450,
+  "focused_backend_checks": 145,
+  "replays": {
+    "old-pause": {
+      "connections": 1,
+      "local_listeners": 2,
+      "played_answers": 1,
+      "clarification": false,
+      "continued_answer": false,
+      "completed_tool_answer": false,
+      "failure": {
+        "code": "VOICE_TURN_TIMEOUT",
+        "phase": "active",
+        "source": "browser"
+      },
+      "turns": [
+        {
+          "outcome": "played",
+          "resumed_inputs": null,
+          "cue_sent": null
+        },
+        {
+          "outcome": "timeout",
+          "resumed_inputs": null,
+          "cue_sent": null
+        }
+      ],
+      "idle_after_input_seconds": null,
+      "cue_after_input_seconds": null,
+      "pause_before_continuation_seconds": 4.12
+    },
+    "minute-confirmed": {
+      "connections": 1,
+      "local_listeners": 1,
+      "played_answers": 2,
+      "clarification": false,
+      "continued_answer": true,
+      "completed_tool_answer": false,
+      "failure": null,
+      "turns": [
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        },
+        {
+          "outcome": "played",
+          "resumed_inputs": 1,
+          "cue_sent": false
+        }
+      ],
+      "idle_after_input_seconds": null,
+      "cue_after_input_seconds": null,
+      "pause_before_continuation_seconds": 54.45
+    },
+    "minute-prompt": {
+      "connections": 1,
+      "local_listeners": 1,
+      "played_answers": 3,
+      "clarification": true,
+      "continued_answer": true,
+      "completed_tool_answer": false,
+      "failure": null,
+      "turns": [
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        },
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": true
+        },
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        }
+      ],
+      "idle_after_input_seconds": null,
+      "cue_after_input_seconds": 60.04,
+      "pause_before_continuation_seconds": 61.88
+    },
+    "minute-idle": {
+      "connections": 1,
+      "local_listeners": 2,
+      "played_answers": 1,
+      "clarification": false,
+      "continued_answer": false,
+      "completed_tool_answer": false,
+      "failure": null,
+      "turns": [
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        },
+        {
+          "outcome": "waiting_at_session_end",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        }
+      ],
+      "idle_after_input_seconds": 60.05,
+      "cue_after_input_seconds": 60.03,
+      "pause_before_continuation_seconds": null
+    },
+    "frozen-tools": {
+      "connections": 1,
+      "local_listeners": 1,
+      "played_answers": 1,
+      "clarification": false,
+      "continued_answer": false,
+      "completed_tool_answer": true,
+      "failure": null,
+      "turns": [
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        }
+      ],
+      "idle_after_input_seconds": null,
+      "cue_after_input_seconds": null,
+      "pause_before_continuation_seconds": null
+    },
+    "frozen-barge": {
+      "connections": 1,
+      "local_listeners": 1,
+      "played_answers": 1,
+      "clarification": false,
+      "continued_answer": false,
+      "completed_tool_answer": false,
+      "failure": null,
+      "turns": [
+        {
+          "outcome": "interrupted",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        },
+        {
+          "outcome": "played",
+          "resumed_inputs": 0,
+          "cue_sent": false
+        }
+      ],
+      "idle_after_input_seconds": null,
+      "cue_after_input_seconds": null,
+      "pause_before_continuation_seconds": null
+    }
+  },
+  "turn_wait_revision": "d6a1a06eb69f553afb7a01458d4ec4c4675ba9ff",
+  "paced_release_replay": {
+    "old-burst": {
+      "provider_failure": {
+        "code": "VOICE_CONFIGURATION_REJECTED",
+        "phase": "active",
+        "provider": {
+          "code": "input_audio_rate_limit_exceeded",
+          "param": "audio",
+          "type": "invalid_request_error"
+        }
+      },
+      "transport": null,
+      "reply": false,
+      "elapsed": 0.005
+    },
+    "frozen-paced-burst": {
+      "provider_failure": null,
+      "transport": {
+        "forwarded_audio_seconds": 0.76,
+        "maximum_early_send_ms": 1.06,
+        "peak_buffer_ms": 760
+      },
+      "reply": true,
+      "elapsed": 0.723
+    },
+    "verified-minute": {
+      "provider_failure": null,
+      "transport": {
+        "forwarded_audio_seconds": 68.6,
+        "maximum_early_send_ms": 1.5,
+        "peak_buffer_ms": 160
+      },
+      "resume_answer": true,
+      "spoken_final": false,
+      "calls": 1,
+      "ended": 2
+    },
+    "paced-idle": {
+      "provider_failure": null,
+      "transport": {
+        "forwarded_audio_seconds": 62.4,
+        "maximum_early_send_ms": 1.6,
+        "peak_buffer_ms": 1080
+      },
+      "resume_answer": false,
+      "spoken_final": false,
+      "calls": 1,
+      "ended": 1,
+      "silence_until_idle_seconds": 60.43
+    },
+    "paced-tools": {
+      "provider_failure": null,
+      "transport": {
+        "forwarded_audio_seconds": 13.96,
+        "maximum_early_send_ms": 1.4,
+        "peak_buffer_ms": 1920
+      },
+      "resume_answer": false,
+      "spoken_final": true,
+      "calls": 1,
+      "ended": 1
+    }
+  },
+  "initial_pacing_revision": "f9ee6622f88451d64480460a6d43b0f2fdff4507",
+  "final_input_backpressure": {
+    "queued-previous": {
+      "error": "VOICE_INPUT_BACKLOG",
+      "tail": false,
+      "transport": {
+        "forwarded_audio_seconds": 2.16,
+        "maximum_early_send_ms": 0.0,
+        "peak_buffer_ms": 6000
+      },
+      "failure": {
+        "code": "VOICE_INPUT_BACKLOG",
+        "exception": "DomainError",
+        "phase": "active"
+      }
+    },
+    "queued-new": {
+      "error": null,
+      "tail": true,
+      "tail_wait_seconds": 0.99,
+      "transport": {
+        "elided_quiet_seconds": 7.04,
+        "forwarded_audio_seconds": 5.44,
+        "maximum_early_send_ms": 0.0,
+        "peak_buffer_ms": 1080
+      },
+      "failure": null
+    },
+    "ship-rate": {
+      "error": null,
+      "reply": true,
+      "elapsed": 0.723,
+      "transport": {
+        "elided_quiet_seconds": 0.0,
+        "forwarded_audio_seconds": 0.76,
+        "maximum_early_send_ms": 0.43,
+        "peak_buffer_ms": 760
+      },
+      "failure": null
+    },
+    "ship-lag": {
+      "error": null,
+      "tail": true,
+      "tail_wait_seconds": 1.08,
+      "transport": {
+        "elided_quiet_seconds": 7.04,
+        "forwarded_audio_seconds": 5.44,
+        "maximum_early_send_ms": 0.0,
+        "peak_buffer_ms": 1120
+      },
+      "failure": null
+    },
+    "ship-minute": {
+      "calls": 1,
+      "wake": 1,
+      "ended": 2,
+      "clarified": false,
+      "resume_answer": true,
+      "transport": {
+        "elided_quiet_seconds": 0.24,
+        "forwarded_audio_seconds": 68.56,
+        "maximum_early_send_ms": 1.69,
+        "peak_buffer_ms": 440
+      },
+      "failure": null
+    },
+    "ship-cue": {
+      "calls": 1,
+      "wake": 1,
+      "ended": 2,
+      "clarified": true,
+      "resume_answer": true,
+      "transport": {
+        "elided_quiet_seconds": 0.28,
+        "forwarded_audio_seconds": 67.88,
+        "maximum_early_send_ms": 1.6,
+        "peak_buffer_ms": 440
+      },
+      "failure": null
+    },
+    "ship-idle": {
+      "observed_seconds_from_last_playback": 60.97,
+      "transport": {
+        "elided_quiet_seconds": 0.0,
+        "forwarded_audio_seconds": 0.0,
+        "maximum_early_send_ms": 0.0,
+        "peak_buffer_ms": 0
+      },
+      "failure": null
+    }
+  },
+  "paced_backpressure_revision": "e16b824281c8db8703100f73aced6f1783c74f91",
+  "speech_source_replay": {
+    "recall-old": {
+      "error": null,
+      "audible": false,
+      "answer_caption": false,
+      "user_transcript": true,
+      "withheld_audio_packets": null
+    },
+    "final-recall": {
+      "error": null,
+      "audible": true,
+      "answer_caption": true,
+      "user_transcript": true,
+      "withheld_audio_packets": 0
+    },
+    "final-calendar-guard": {
+      "error": null,
+      "audible": false,
+      "answer_caption": false,
+      "user_transcript": true,
+      "withheld_audio_packets": 5
+    },
+    "final-calendar-tools": {
+      "spoken_final": true,
+      "resume_answer": false,
+      "calls": 1,
+      "ended": 1,
+      "withheld_audio_packets": 0
+    },
+    "final-continue": {
+      "spoken_final": false,
+      "resume_answer": true,
+      "calls": 1,
+      "ended": 2,
+      "withheld_audio_packets": 0
+    }
+  },
+  "normal_provider_acceptance": {
+    "audio_source": "synthetic microphone on ordinary deployed home",
+    "duration_seconds": 145.7,
+    "local_wakes": 1,
+    "cloud_connections": 1,
+    "microphone_acquisitions": 1,
+    "provider_model": "gpt-live-1.1",
+    "voice_version": 9,
+    "played_responses": 5,
+    "pause_seconds": 55.44,
+    "origin_destination_return_date_matched": true,
+    "last_question_at_seconds": 129.92,
+    "later_recall_answer_matched": true,
+    "outcomes": [
+      "played",
+      "played",
+      "played",
+      "played",
+      "played"
+    ],
+    "business_calls": 0,
+    "configured_proxy_witnessed": true,
+    "input_transport": {
+      "elided_quiet_seconds": 13.32,
+      "forwarded_audio_seconds": 126.56,
+      "maximum_early_send_ms": 1.01,
+      "peak_buffer_ms": 1160
+    },
+    "provider_usage_finalized": 1,
+    "voice_seconds": 142
+  }
+}

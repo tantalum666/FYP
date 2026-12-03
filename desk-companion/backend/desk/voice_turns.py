@@ -13,6 +13,52 @@ from dataclasses import dataclass, field
 from .capabilities import CAPABILITIES
 from .weather_conversation import direct_query
 
+LIVE_WAIT_SECONDS = 60
+
+
+_PLAN_TOPIC = re.compile(r"日程|行程|日[历曆]|[会會][议議]|安排|\b(?:calendar|schedule|meetings?|appointments?|itinerary)\b", re.I)
+_CALENDAR_SOURCE = re.compile(
+    r"(?:查|翻|打开|打開|核[对對]|看看).{0,10}(?:日[历曆]|日程表)|日[历曆][上里裡中]"
+    r"|\b(?:check|open|look at|look up|on)\s+(?:(?:my|the)\s+)?calendar\b", re.I
+)
+_RECALL_SOURCE = re.compile(
+    r"[刚剛][才刚剛]|之前.{0,10}[说說提]|[我你][说說][过過]|[对對][话話][里裡中]|前面.{0,8}[说說提]|复述|複述"
+    r"|\b(?:earlier|previously|repeat|recap)\b|\b(?:I|you|we)\s+(?:just\s+)?(?:said|mentioned|told|discussed)\b", re.I
+)
+_NO_CALENDAR_READ = re.compile(
+    r"(?:不要|不用|无需|無需|别|別)(?:再|去)?(?:查(?:看)?|看|翻|核[对對])[^，。！？,.;!?]{0,8}(?:日[历曆]|日程表)"
+    r"|\b(?:do not|don't|without)\s+(?:check(?:ing)?|open(?:ing)?|look(?:ing)? at)\s+(?:(?:my|the)\s+)?calendar\b", re.I
+)
+_PLAN_LOOKUP = re.compile(
+    r"查[询詢看]|看看|列出|核[对對]|[几幾][多场場项項个個次点點]|多少|哪些|[什甚][么麼](?:時候|时候)"
+    r"|有.{0,3}(?:什么|什麼|[没沒]有)|我的(?:日[历曆]|日程表?)"
+    r"|\b(?:check|list|show|when|how many|what time|what is on|what's on|my calendar|my schedule"
+    r"|what (?:meetings|appointments|events)|do I have|is there|are there)\b", re.I
+)
+_AGENDA_SHORTHAND = re.compile(
+    r"\s*(?:(?:我|今天|明天|后天|後天|这周|這周|本周|下周|下週|本月|下个月|下個月)的?\s*)*"
+    r"(?:日程|日[历曆]|行程|安排|[会會][议議])(?:是什么|是什麼|怎么样|怎麼樣)?[呢啊吗嗎。？?\s]*"
+    r"|\s*(?:my|today['’]s|tomorrow['’]s)\s+(?:calendar|schedule|appointments|meetings|itinerary)[?.\s]*", re.I
+)
+
+
+def calendar_read_required(words):
+    """Distinguish questions about the saved calendar from discussion of a plan."""
+    words = _NO_CALENDAR_READ.sub("", words)
+    if not _PLAN_TOPIC.search(words):
+        return False
+    creation = re.search(
+        r"(?:创建|創建|新建|添加|新增).{0,12}(?:日程|[会會][议議])|\b(?:create|add)\b.*\b(?:meeting|event|appointment)",
+        words, re.I,
+    )
+    if creation:
+        return False
+    if _CALENDAR_SOURCE.search(words):
+        return True
+    if _RECALL_SOURCE.search(words):
+        return False
+    return bool(_PLAN_LOOKUP.search(words) or _AGENDA_SHORTHAND.fullmatch(words))
+
 
 @dataclass
 class Turn:
@@ -37,23 +83,56 @@ class Turn:
     endpoint_source: str | None = None
     progress_at: float | None = None
     slow_sent: bool = False
+    awaiting_continuation: bool = False
+    last_user_words_at: float | None = None
+    assistant_words_received: bool = False
+    withheld_audio_packets: int = 0
+    withheld_caption_fragments: int = 0
+    pause_cue_sent: bool = False
+    cue_grace_until: float | None = None
+    resumed_inputs: int = 0
+    delayed_replies: int = 0
     review_ready: bool = False
+    response_announced: bool = False
     names: dict = field(default_factory=dict)
     steps: list = field(default_factory=list)
 
 
 class VoiceTurns:
-    def __init__(self, clock=time.monotonic, target=5.0, cutoff=10.0):
+    def __init__(self, clock=time.monotonic, target=5.0, cutoff=10.0, live_wait=LIVE_WAIT_SECONDS):
         self.clock, self.target, self.cutoff = clock, target, cutoff
+        self.live_wait = live_wait
         self.current = None
         self.sequence = 0
         self.history = []
         self.capture_turn_id = None
+        self.continuous_speech = False
+
+    def _open_speech(self, turn):
+        return (self.continuous_speech and not turn.response_announced
+                and not turn.seen_calls and not turn.issued and turn.progress_at is None)
+
+    @property
+    def reply_wait(self):
+        return self.live_wait if self.continuous_speech else self.cutoff
+
+    def _work_limit(self, turn):
+        return turn.ended + (self.live_wait if self.continuous_speech else 3 * self.cutoff)
 
     def capture_started(self):
         # Energy can also come from the speaker or the room during a reply.
         # Keep the current answer until a new user utterance is recognized.
-        self.capture_turn_id = (self.current or self.start()).id
+        turn = self.current or self.start()
+        self.capture_turn_id = turn.id
+        if turn.ended is not None and self._open_speech(turn) and not turn.assistant_words_received:
+            # A short acoustic pause is provisional until speech or work comes back.
+            # Keep all the transcript fragments and the same logical turn.
+            turn.ended = turn.input_end_ms = turn.wait_until = None
+            turn.slow_sent = turn.awaiting_continuation = False
+            turn.cue_grace_until = None
+            turn.resumed_inputs += 1
+            return {"type": "turn_listening", "turn_id": turn.id, "reason": "speech_resumed"}
+        return None
 
     def capture_ended(self, offset):
         active, self.capture_turn_id = self.capture_turn_id, None
@@ -80,7 +159,7 @@ class VoiceTurns:
         turn = self.current or self.start()
         if turn.ended is None:
             turn.ended = self.clock()
-            turn.wait_until = turn.ended + self.cutoff
+            turn.wait_until = turn.ended + self.reply_wait
             if isinstance(input_end_ms, (float, int)) and math.isfinite(input_end_ms):
                 turn.input_end_ms = max(0, input_end_ms)
         return {
@@ -88,41 +167,44 @@ class VoiceTurns:
             "turn_id": turn.id,
             "input_end_ms": turn.input_end_ms,
             "target_ms": round(self.target * 1000),
-            "timeout_ms": round(self.cutoff * 1000),
+            "timeout_ms": round(self.reply_wait * 1000),
         }
 
+    def response_wait(self):
+        turn = self.current
+        if turn and (turn.response_announced or (not self.continuous_speech and turn.ended is not None)):
+            return None
+        event = self.end()
+        self.current.response_announced = True
+        if self.continuous_speech:
+            # Older clients use input_end_ms to arm a destructive wall-clock timer.
+            # Present their wait at response admission; current clients independently
+            # measure true latency from the original microphone timestamp.
+            event["captured_input_end_ms"] = event["input_end_ms"]
+            event["input_end_ms"] = None
+        return event
+
     def transcript(self, value, *, visual_context=False):
+        if not value.strip():
+            return
         turn = self.current or self.start()
+        turn.last_user_words_at = self.clock()
         visual_question = visual_context and re.search(
             r"image|screen|picture|photo|截图|图片|画面|屏幕|照片|相片", value, re.I
         )
         turn.weather_query = None if visual_question else direct_query(value)
-        if visual_question and not turn.pending and not turn.tool_delivered:
-            turn.needs_tool = False
-        creation_request = re.search(
-            r"(?:创建|新建|添加|新增).{0,12}(?:日程|会议|會議)|\b(?:create|add)\b.*\b(?:meeting|event|appointment)",
-            value,
-            re.I,
-        )
-        # A schedule question must not be satisfied by a pre-query filler sound.
-        # Creation may legitimately ask for a missing date/duration before any tool.
-        # Once a tool is issued, tool() independently gates its claimed result.
-        if (
-            not visual_question
-            and not creation_request
-            and re.search(
-                r"日程|行程|日历|日曆|会议|會議|calendar|schedule|meeting|appointment", value, re.I
-            )
-        ):
-            turn.needs_tool = True
-            if turn.post_tool_played_ms is None:
-                turn.progress_at = None
+        # Providers can revise a fragment. Re-evaluate the whole utterance;
+        # hearing a schedule noun in an early fragment must not latch a tool gate.
+        turn.needs_tool = bool(turn.seen_calls) or (not visual_question and calendar_read_required(value))
+        if turn.needs_tool and turn.post_tool_played_ms is None:
+            turn.progress_at = None
 
     def tool(self, call_id, name=None):
         turn = self.current or self.start()
         if call_id in turn.seen_calls:
             return turn.id
         was_answering = turn.progress_at is not None
+        turn.awaiting_continuation = False
         turn.seen_calls.add(call_id)
         turn.tool_round += 1
         if not turn.pending:
@@ -145,7 +227,7 @@ class VoiceTurns:
             return
         now = self.clock()
         if now < turn.wait_until or was_answering:
-            turn.wait_until = min(turn.ended + 3 * self.cutoff, max(turn.wait_until, now + seconds))
+            turn.wait_until = min(self._work_limit(turn), max(turn.wait_until, now + seconds))
 
     def work_wait(self, turn_id):
         turn = self.current
@@ -199,6 +281,10 @@ class VoiceTurns:
         turn.issued[audio_id] = epoch
         if turn.first_received_ms is None:
             turn.first_received_ms = round((self.clock() - turn.ended) * 1000, 1)
+            if self.continuous_speech and not turn.seen_calls:
+                # Only actual output can start a playback deadline on an open microphone.
+                turn.awaiting_continuation = False
+                turn.wait_until = self.clock() + self.reply_wait
         return {"turn_id": turn.id, "audio_id": audio_id, "after_tool": bool(epoch), "tool_round": epoch}
 
     def text(self, value):
@@ -264,11 +350,36 @@ class VoiceTurns:
             return None
         elapsed = self.clock() - turn.ended
         if self.clock() >= turn.wait_until:
-            return {"type": "error", "code": "VOICE_TURN_TIMEOUT", "turn_id": turn.id}
-        if elapsed >= self.target and not turn.slow_sent:
+            if self._open_speech(turn):
+                if turn.last_user_words_at is not None and self.clock() - turn.last_user_words_at < self.reply_wait:
+                    return None
+                if turn.awaiting_continuation:
+                    return None
+                turn.awaiting_continuation = True
+                turn.delayed_replies += 1
+                return {"type": "turn_listening", "turn_id": turn.id, "reason": "reply_delayed"}
+            code = "VOICE_TURN_TIMEOUT"
+            if self.continuous_speech and not turn.seen_calls and turn.issued:
+                code = "VOICE_PLAYBACK_UNCONFIRMED"
+            return {"type": "error", "code": code, "turn_id": turn.id}
+        if elapsed >= self.target and not turn.slow_sent and not self._open_speech(turn):
             turn.slow_sent = True
             return {"type": "turn_slow", "turn_id": turn.id}
         return None
+
+    def pending_voice_wait(self):
+        """An unanswered utterance gets its promised wait even if the socket is otherwise idle."""
+        turn = self.current
+        if not self.continuous_speech or turn is None or turn.progress_at is not None:
+            return False
+        latest_words = turn.last_user_words_at
+        if latest_words is None and not turn.issued and not turn.seen_calls:
+            return False
+        return self.clock() < max(
+            turn.wait_until or 0,
+            turn.cue_grace_until or 0,
+            latest_words + self.live_wait if latest_words is not None else 0,
+        )
 
     def elapsed_ms(self, turn):
         return max(
@@ -289,6 +400,11 @@ class VoiceTurns:
             "server_wait_ms": self.elapsed_ms(t),
             "tool_rounds": t.tool_round,
             "played_tool_round": t.played_tool_round,
+            "resumed_inputs": t.resumed_inputs,
+            "delayed_replies": t.delayed_replies,
+            "pause_cue_sent": t.pause_cue_sent,
+            "withheld_audio_packets": t.withheld_audio_packets,
+            "withheld_caption_fragments": t.withheld_caption_fragments,
             "first_received_ms": t.first_received_ms,
             "first_text_ms": t.first_text_ms,
             "first_played_ms": t.first_played_ms,

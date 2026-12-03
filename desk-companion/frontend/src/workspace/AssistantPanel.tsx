@@ -1179,8 +1179,9 @@ export function AssistantPanel({
           setMicrophone((event.mode ?? mode) === "voice");
           setVoiceState("listening");
         }
-        if (event.type === "turn_waiting" || event.type === "interrupted")
+        if (event.type === "turn_waiting" || event.type === "interrupted" || event.type === "turn_listening")
           setVoiceSlow(false);
+        if (event.type === "turn_listening") setVoiceState("listening");
         if (event.type === "turn_slow") setVoiceSlow(true);
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
           if (event.response_started) setVoiceSlow(false);
@@ -1196,7 +1197,10 @@ export function AssistantPanel({
             ),
           );
         if (event.type === "state" && event.state) setVoiceState(event.state);
-        if (event.type === "audio") setVoiceState("speaking");
+        if (event.type === "audio") {
+          setVoiceSlow(false);
+          setVoiceState("speaking");
+        }
         if (event.type === "turn_complete" || event.type === "interrupted")
           setVoiceState("listening");
         if (event.type === "turn_complete" || event.type === "interrupted") {
@@ -1257,8 +1261,9 @@ export function AssistantPanel({
           if (immersive) onExpandedChange?.(true);
         }
         if (event.type === "error") {
-          if (["VOICE_TURN_TIMEOUT", "VOICE_CONNECT_TIMEOUT", "VOICE_CONNECTION_FAILED",
-            "AUDIO_CONNECTION_SLOW", "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
+          if (["VOICE_TURN_TIMEOUT", "VOICE_PLAYBACK_UNCONFIRMED", "VOICE_CONNECT_TIMEOUT", "VOICE_CONNECTION_FAILED",
+            "AUDIO_CONNECTION_SLOW", "VOICE_INPUT_RATE_LIMITED", "VOICE_INPUT_BACKLOG",
+            "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
             wake.rearm();
           } else wake.failed();
           modeSwitching.current = false;
