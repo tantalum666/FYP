@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  browserPayload,
   openNotices,
   newlyArrived,
   showBrowserNotice,
@@ -21,36 +20,24 @@ const notice = (state: DeskNotice["state"]): DeskNotice => ({
 });
 
 test("an open page can show one browser notification and skip duplicates", () => {
-  const payload = browserPayload(notice("open"), "zh");
-  assert.equal(payload.title, "早晨简报");
-  assert.equal(payload.options.tag, "morning_brief-2026-10-02");
+  const preview = {title: "Alice", body: "One reminder", body_zh: "一条提醒", tag: "opaque"};
   const shown: string[] = [];
   const notifier = {
     permission: "granted",
-    show(title: string, options: { tag: string }) {
-      shown.push(title + ":" + options.tag);
+    show(title: string, options: { body: string; tag: string }) {
+      shown.push(title + ":" + options.body + ":" + options.tag);
     },
   };
-  assert.equal(showBrowserNotice(notice("open"), "en", notifier), true);
-  assert.deepEqual(shown, ["Morning briefing:morning_brief-2026-10-02"]);
+  assert.equal(showBrowserNotice(preview, "zh", notifier), true);
+  assert.deepEqual(shown, ["Alice:一条提醒:opaque"]);
   assert.equal(
-    showBrowserNotice(notice("open"), "en", { permission: "default", show: notifier.show }),
+    showBrowserNotice(preview, "en", { permission: "default", show: notifier.show }),
     false,
   );
-  assert.equal(showBrowserNotice(notice("dismissed"), "en", notifier), false);
+  assert.equal(showBrowserNotice(null, "en", notifier), false);
   assert.equal(openNotices([notice("open"), notice("open"), notice("dismissed")]).length, 1);
 });
 
-test("morning facts never reach an operating-system notification", () => {
-  const notice = {
-    id: "morning", kind: "memory_morning", state: "open",
-    title_en: "Morning check-in", title_zh: "早晨核对",
-    body_en: "Private dentist marker", body_zh: "私人记忆",
-    reason_en: "", reason_zh: "", push: { title: "Morning", body: "Open Memory", tag: "morning" },
-  };
-  assert.doesNotMatch(browserPayload(notice, "en").options.body, /Private dentist/);
-  assert.equal(browserPayload(notice, "zh").options.body, "请打开记忆页查看早晨核对。");
-});
 
 
 test("opening the inbox and filling an old page slot do not replay desktop notifications", () => {

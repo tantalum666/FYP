@@ -22,6 +22,7 @@ class WorkspacePreferences(StrictModel):
     holiday_region: Literal["none", "hong_kong"] = "none"
     show_lunar: bool = False
     reminder_strength: Literal["silent", "chime"] = "silent"
+    notification_preview: Literal["generic", "details"] = "generic"
     quiet_enabled: bool = True
     quiet_start: str = "22:00"
     quiet_end: str = "07:00"
@@ -140,20 +141,34 @@ class WorkspaceData:
         parsed = WorkspacePreferences.model_validate(merged).model_dump()
         return {"version": row["version"], **parsed}
 
-    def update(self, payload, key):
+    def update(self, payload, key, *, owner=True):
+        supplied = "notification_preview" in payload.preferences.model_fields_set
+
         def apply(conn):
-            row = conn.execute("SELECT version FROM workspace_preferences WHERE id=1").fetchone()
-            if row[0] != payload.expected_version:
+            previous = self.preferences(conn)
+            if previous["version"] != payload.expected_version:
                 raise DomainError("VERSION_CONFLICT")
+            saved = payload.preferences.model_dump()
+            if not supplied:
+                saved["notification_preview"] = previous["notification_preview"]
+            if not owner and saved["notification_preview"] != previous["notification_preview"]:
+                raise DomainError("OWNER_REQUIRED", 403)
             conn.execute(
                 "UPDATE workspace_preferences SET data=?,version=version+1 WHERE id=1",
-                (encode(payload.preferences.model_dump()),),
+                (encode(saved),),
             )
             self.store.record(conn, "workspace_preferences_updated")
-            return {"version": row[0] + 1, **payload.preferences.model_dump()}
+            return {"version": previous["version"] + 1, **saved}
 
         return self.store.operation(
-            key, {"type": "workspace_preferences", **payload.model_dump()}, apply
+            key,
+            {
+                "type": "workspace_preferences",
+                **payload.model_dump(
+                    exclude={} if supplied else {"preferences": {"notification_preview"}}
+                ),
+            },
+            apply,
         )
 
     def poll_weather(self):

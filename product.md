@@ -1,5 +1,9 @@
 # Group 2 Project Contract
 
+## 2 December 2026 · 对话、七日天气与通知预览
+
+桌面刷新期间保留对话和阅读位置。普通对话支持直接查询指定地点未来数天的天气，在当地日期下逐日说明气温与降水。拥有者可选择仅显示新消息或在横幅和锁屏上显示提醒摘要，旧设置默认简略。 [行为验收](output/qa/2026-12-02-forecast-and-previews/verification.md)。
+
 ## 1 December 2026 · One ordinary Alice conversation
 
 The owner wants to keep speaking and typing in one conversation, issue browser tasks there and expand a reply’s elapsed time for its actual work. Continue the retained home within the existing privacy preferences. Keep browser approval, account handoff and consequential actions bound to the original request. Explain a refused voice start at the stage that failed. [Acceptance](output/qa/2026-12-01-one-conversation/verification.md).

@@ -10,7 +10,18 @@ def _day_line(row, zh, *, timed, supplement=False):
         parts.append(conditions.rstrip("。."))
     if "minimum_c" in row and "maximum_c" in row:
         low, high = row["minimum_c"], row["maximum_c"]
-        parts.append(f"{low:g} 至 {high:g}°C" if zh else f"{low:g} to {high:g}°C")
+        interval = ("预报时段 " if zh else "forecast periods ") if row.get("sampled_range") else ""
+        parts.append(interval + (f"{low:g} 至 {high:g}°C" if zh else f"{low:g} to {high:g}°C"))
+    if (wet := row.get("period_precipitation")) is not None:
+        parts.append(
+            ("所覆盖时段预计有降水" if wet else "所覆盖时段未预报降水")
+            if zh
+            else (
+                "precipitation forecast in covered periods"
+                if wet
+                else "no precipitation forecast in covered periods"
+            )
+        )
     if (chance := row.get("peak_precipitation_probability_pct")) is not None:
         parts.append(
             f"逐小时降水概率最高 {chance:g}%"
@@ -139,7 +150,10 @@ def weather_summary(result, language):
                 + ("" if zh and same_day else " ")
                 + _day_line(row, zh, timed=len(days) == 1 and not supplement, supplement=supplement)
             )
-        sentences.append(("。" if zh else ". ").join(lines) + ("。" if zh else "."))
+        punctuation = "。" if zh else "."
+        if len(lines) > 1 and sentences:
+            sentences.append("\n")
+        sentences.append((punctuation + "\n").join(lines) + punctuation)
     if (
         current
         and result.get("period") != "current"

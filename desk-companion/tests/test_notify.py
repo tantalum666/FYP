@@ -112,6 +112,7 @@ def test_display_cannot_read_the_inbox(tmp_path):
     )
     assert display.get("/api/notices").status_code == 403
     assert display.get("/api/notices?open_only=true").status_code == 403
+    assert display.get("/api/notices/morning/preview").status_code == 403
 
 
 def test_open_notice_pages_keep_history_after_one_dismissal(tmp_path):

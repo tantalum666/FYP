@@ -6,6 +6,7 @@ import {
   openNotices,
   showBrowserNotice,
   type DeskNotice,
+  type NotificationPreview,
 } from "./notices";
 import { useWorkspace } from "./WorkspaceContext";
 
@@ -29,7 +30,7 @@ export function useDeskInbox(
   const { data } = useWorkspace();
   const owner = enabled && data?.principal.kind === "owner";
   const scope = owner
-    ? JSON.stringify([data.principal.id, data.personal_context_visible])
+    ? JSON.stringify([data.principal.id, data.personal_context_visible, data.calendar_extras.preferences.notification_preview])
     : "";
   const [page, setPage] = useState({ ...empty, scope: "" });
   const [error, setError] = useState<unknown>(null);
@@ -71,13 +72,18 @@ export function useDeskInbox(
             const worker = await navigator.serviceWorker?.getRegistration();
             const subscription = await worker?.pushManager?.getSubscription();
             if (subscription || sequence !== epoch.current) return;
-            for (const item of fresh)
-              showBrowserNotice(item, locale.current, {
+            for (const item of fresh) {
+              const {preview} = await request<{preview: NotificationPreview | null}>(
+                "/notices/" + encodeURIComponent(item.id) + "/preview",
+              );
+              if (activeScope.current !== scope || sequence !== epoch.current) return;
+              showBrowserNotice(preview, locale.current, {
                 permission: Notification.permission,
                 show: (title, options) => {
                   new Notification(title, options);
                 },
               });
+            }
           } catch {
             /* The OS can reject a foreground alert. Its inbox entry is already available. */
           }

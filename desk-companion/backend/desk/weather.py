@@ -16,6 +16,7 @@ from pydantic import Field, field_validator
 
 from .schemas import StrictModel
 from .weather_forecast import OPEN_METEO_URL, StaleWeather, fresh_timestamp, number, world_forecast
+from .weather_met import MET_URL, met_forecast
 from .weather_places import HONG_KONG, PlaceProblem, resolve_place, simplified
 from .weather_reply import weather_summary
 
@@ -146,14 +147,22 @@ def read_failure(error, now):
 def read_weather_json(url, params, *, transport=None):
     # Fast first connection, one longer cold TLS retry for an idempotent public GET.
     connect_limits = (7.0, 7.0) if url == HKO_URL else (3.0, 6.0)
-    with httpx.Client(follow_redirects=False, trust_env=False, transport=transport) as client:
+    headers = {}
+    limit = 65536
+    if url == MET_URL:
+        connect_limits = (4.0,)
+        limit = 512 * 1024
+        headers["User-Agent"] = "FYP-DeskCompanion/1.0 (+https://github.com/tantalum666/FYP)"
+    with httpx.Client(
+        follow_redirects=False, trust_env=False, transport=transport, headers=headers
+    ) as client:
         for index, connect in enumerate(connect_limits):
             try:
                 with client.stream(
                     "GET", url, params=params, timeout=httpx.Timeout(4.0, connect=connect)
                 ) as response:
                     if (
-                        index == 0
+                        index + 1 < len(connect_limits)
                         and response.status_code in RETRYABLE_STATUS
                         and "Retry-After" not in response.headers
                     ):
@@ -161,15 +170,17 @@ def read_weather_json(url, params, *, transport=None):
                     response.raise_for_status()
                     body = bytearray()
                     for chunk in response.iter_bytes():
-                        if len(body) + len(chunk) > 65536:
+                        if len(body) + len(chunk) > limit:
                             raise ValueError("Weather response too large")
                         body.extend(chunk)
                 result = json.loads(body)
                 if not isinstance(result, dict):
                     raise ValueError("Invalid public weather response")
+                if url == MET_URL and response.headers.get("Expires"):
+                    result["_expires"] = response.headers["Expires"]
                 return result
             except TRANSIENT_NETWORK:
-                if index:
+                if index + 1 == len(connect_limits):
                     raise
 
 
@@ -223,6 +234,13 @@ class WeatherService:
         try:
             data = self.fetch(url, params)
             lifetime = self._cache_lifetime(data, params, ttl)
+            if url == MET_URL and isinstance(data, dict) and data.get("_expires"):
+                try:
+                    lifetime = max(
+                        0, (parsedate_to_datetime(data["_expires"]) - self.now()).total_seconds()
+                    )
+                except (TypeError, ValueError, OverflowError):
+                    pass
             future.set_result(data)
             return data
         except DATA_ERRORS as error:
@@ -382,7 +400,19 @@ class WeatherService:
                 + int(not place.timezone and isinstance(query.start_date, date)),
             ),
         )
-        info = world_forecast(self._read, place, query.language, now, horizon)
+        try:
+            info = world_forecast(self._read, place, query.language, now, horizon)
+        except WeatherReadFailure as primary:
+            if not place.timezone or primary.detail["reason"] not in {
+                "timeout",
+                "connection",
+                "http_status",
+            }:
+                raise
+            try:
+                info = met_forecast(self._read, place, query.language, now)
+            except DATA_ERRORS:
+                raise primary from None
         today = now.astimezone(ZoneInfo(info["timezone"])).date()
         name = simplified(place.name) if query.language == "zh" else place.name
         result = {

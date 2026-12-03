@@ -138,7 +138,7 @@ export function AssistantPanel({
   onFocusNoticeConsumed?: () => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
 }) {
-  const { data, refresh, offline, stale } = useWorkspace();
+  const { data, refresh, offline, stale, reconnecting } = useWorkspace();
   const ownerView = data?.principal.kind === "owner";
   const routineAccess = useRef(new ResponseFence()).current;
   routineAccess.update(
@@ -297,7 +297,7 @@ export function AssistantPanel({
     alive = useRef(true);
   const conversationId = useRef<string | undefined>(undefined);
   const home = useHomeTranscript(!!(ownerView && data?.personal_context_visible &&
-    data.home_history?.enabled && !taskId && !offline && !stale), data?.home_history?.generation, conversationId);
+    data.home_history?.enabled && !taskId && !reconnecting), data?.home_history?.generation, conversationId);
   const priorHomeGeneration = useRef(data?.home_history?.generation);
   useEffect(() => {
     const generation = data?.home_history?.generation;
@@ -476,7 +476,7 @@ export function AssistantPanel({
       owner.current &&
       !!data?.voice.configured &&
       !!data.voice.wake_word?.available,
-    paused: suspended || unavailable || mediaOpen !== null,
+    paused: suspended || reconnecting || mediaOpen !== null,
     engaged: voiceState !== "idle" || busy || microphone,
     onWake: () => startVoice(true),
     ownerKey: owner.current ? data?.principal.id : undefined,
@@ -519,8 +519,8 @@ export function AssistantPanel({
     setAttachments(false);
   }
   useEffect(() => {
-    if (unavailable) endVoice();
-  }, [unavailable]);
+    if (reconnecting) endVoice();
+  }, [reconnecting]);
   useEffect(() => {
     const renewed = (event: Event) => {
       submissionGeneration.current += 1;
@@ -836,7 +836,7 @@ export function AssistantPanel({
     if (
       busy ||
       (!choice && !text.trim() && !chatFiles.files.length) ||
-      unavailable ||
+      reconnecting ||
       pendingAction
     )
       return;
@@ -1393,8 +1393,8 @@ export function AssistantPanel({
       if (alive.current && audio.current === engine) setVisionBusy(false);
     }
   }
-  const privateOrdersVisible = ownerView && !!data?.personal_context_visible;
-  const canReviewFindings = privateOrdersVisible && !taskId && !offline && !stale && !!data?.initiative?.enabled;
+  const privateOrdersVisible = ownerView && !!data?.personal_context_visible && !reconnecting;
+  const canReviewFindings = privateOrdersVisible && !taskId && !reconnecting && !!data?.initiative?.enabled;
   const renderFinding = (finding: InitiativeFinding, readOnly = false) => (
     <InitiativeMessage key={finding.id} finding={finding} readOnly={readOnly} t={t}
       expandedSources={expandedFindings.includes(finding.id)} onSourcesChange={showFindingSources}
@@ -1675,13 +1675,13 @@ export function AssistantPanel({
             <a className="text-button" href="/?page=assistant&settings=connections">
               {t("Reconnect Gmail to resume mail reminders", "重新连接 Gmail 以恢复邮件提醒")}
             </a>}
-          {(!immersive || expanded) && !taskId && privateOrdersVisible && !offline && !stale && (
+          {(!immersive || expanded) && !taskId && privateOrdersVisible && !reconnecting && (
             <MailReplyReminders t={t} />
           )}
           {(!immersive || expanded) && home.failed && <button type="button" className="text-button" onClick={home.retry}>
             {t("Retry loading the conversation", "重新读取对话记录")}
           </button>}
-          {(!immersive || expanded) && privateOrdersVisible && !offline && !stale &&
+          {(!immersive || expanded) && privateOrdersVisible && !reconnecting &&
             jobs
               .filter(
                 (job) =>
@@ -1691,7 +1691,7 @@ export function AssistantPanel({
               .slice(0, 3)
               .map(jobCard)}
           {(!immersive || expanded) &&
-            conversationWithFindings(visibleTurns, privateOrdersVisible && !offline && !stale ? [
+            conversationWithFindings(reconnecting ? [] : visibleTurns, privateOrdersVisible ? [
               ...(data?.initiative?.findings ?? []),
               ...(!taskId ? data?.initiative?.history ?? [] : []),
               ...(!taskId ? data?.initiative?.withdrawn ?? [] : []),
@@ -1708,7 +1708,7 @@ export function AssistantPanel({
                     ))}
                   </div>
                 ) : null}
-                {turn.role === "assistant" && privateOrdersVisible && !stale && !offline &&
+                {turn.role === "assistant" && privateOrdersVisible && !reconnecting &&
                   <TurnWorkDetails work={turn.turn_work} linkedJobId={turn.jobId} onInspect={()=>{followLatest.current=false;}} job={turn.jobId ? jobs.find(job => job.id===turn.jobId) : undefined} t={t} />}
                 {turnBody(turn)}
                 {turn.jobId &&
@@ -1775,9 +1775,9 @@ export function AssistantPanel({
             </p>
           )}
           {(!immersive || expanded) &&
-            (!!jobsError || !!readError || unavailable) && (
+            (!!jobsError || !!readError || reconnecting) && (
               <AssistantRefreshStatus
-                reconnecting={unavailable}
+                reconnecting={reconnecting}
                 t={t}
                 onRetry={() => void reload()}
               />
@@ -2038,7 +2038,7 @@ export function AssistantPanel({
                 ) : text.trim() || chatFiles.files.length ? (
                   <button
                     className="assistant-mic"
-                    disabled={busy || unavailable || !!pendingAction}
+                    disabled={busy || reconnecting || !!pendingAction}
                     aria-label={t("Send message", "发送消息")}
                   >
                     <Send size={20} />
@@ -2234,9 +2234,9 @@ export function AssistantPanel({
 
           {immersive &&
           !expanded &&
-          (!!jobsError || !!readError || unavailable) ? (
+          (!!jobsError || !!readError || reconnecting) ? (
             <AssistantRefreshStatus
-              reconnecting={unavailable}
+              reconnecting={reconnecting}
               t={t}
               onRetry={() => void reload()}
             />

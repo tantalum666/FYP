@@ -29,12 +29,22 @@ RELATIVE = {
 }
 # Do not send an unparsed second intent, private context reference or arbitrary sentence as a place name.
 COMPOUND = re.compile(
-    r"然后|再帮|顺便|以及|并且|还是|或者|相比|比较|根据|我的|图片|截图|画面|照片|邮件|日历|日程|\b(?:and|or|compare|my|if|with|where|please|because)\b",
+    r"然后|再帮|顺便|以及|并且|还是|或者|相比|比较|根据|我的|图片|截图|画面|照片|邮件|邮箱|收件箱|目的地|日历|日程|\b(?:and|or|compare|my|if|with|where|please|because|inbox|email|calendar)\b",
     re.I,
 )
 CHINESE_NUMBERS = {n: i for i, n in enumerate("零一二三四五六七八九")}
+ZH_RANGE = re.compile(
+    r"(?<![0-9零一二两三四五六七八九十百])(?:未来|接下来)?"
+    r"(?:([1-9一二两三四五六七八九])天|一(?:个星期|周))"
+)
+EN_NUMBERS = "one two three four five six seven eight nine".split()
+EN_RANGE = re.compile(
+    r"(?:,\s*|\s+)(?:(?:for|over)\s+)?(?:the\s+)?(?:next\s+|coming\s+)?"
+    r"([1-9]|one|two|three|four|five|six|seven|eight|nine)\s+days?$",
+    re.I,
+)
 UNPARSED_TIME = re.compile(
-    r"下周|上周|星期|下星期|周[一二三四五六日]|未来|过去|(?:晚上|早上|下午)|\b(?:next|last|week|weeks|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|morning|afternoon|evening)\b",
+    r"下周|上周|星期|下星期|周[一二三四五六日]|未来|过去|[0-9零一二两三四五六七八九十百]+天|(?:晚上|早上|下午)|\b(?:next|last|week|weeks|days?|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|morning|afternoon|evening)\b",
     re.I,
 )
 PLACE = re.compile(r"[\w\s.,'’ʻ‘()\-]{1,90}", re.UNICODE)
@@ -47,18 +57,25 @@ def direct_query(message):
         return None
     count = None
     if "天气" in text or "天氣" in text or "雨" in text:
-        match = ZH_QUESTION.fullmatch(simplified(text))
+        text = simplified(text)
+        # The same range can qualify the city or follow the question after a pause.
+        suffix = re.search(r"(?:天气(?:预报|怎么样)?|会下雨吗)[,，、\s]*(.+)$", text)
+        span = ZH_RANGE.fullmatch(suffix[1].strip()) if suffix else None
+        if span:
+            text = text[: suffix.start(1)].rstrip(",，、 ")
+        match = ZH_QUESTION.fullmatch(text)
         if not match:
             return None
         language, place = "zh", match["place"].strip()
-        span = re.search(
-            r"(?:未来|接下来)?([1-9一二三四五六七八九])天$|(?:未来|接下来)?(?:一周|一个星期)$",
-            place,
-        )
+        if not span:
+            for candidate in ZH_RANGE.finditer(place):
+                if candidate.end() == len(place) or candidate.start() == 0:
+                    span = candidate
+                    place = (place[: candidate.start()] + place[candidate.end() :]).strip()
+                    break
         if span:
-            value = span[1] or "七"
+            value = (span[1] or "七").replace("两", "二")
             count = int(value) if value.isascii() else CHINESE_NUMBERS[value]
-            place = place[: span.start()].strip()
         day = re.match(rf"^(今天|今日|明天|后天|{DATE})", place)
         if day:
             place = place[day.end() :].strip()
@@ -71,9 +88,10 @@ def direct_query(message):
         if not match:
             return None
         language, place = "en", text[match.end() :].strip()
-        span = re.search(r"\s+(?:for|over) (?:the )?(?:next |coming )?([1-9]) days?$", place, re.I)
+        span = EN_RANGE.search(place)
         if span:
-            count = int(span[1])
+            value = span[1].lower()
+            count = int(value) if value.isdigit() else EN_NUMBERS.index(value) + 1
             place = place[: span.start()].strip()
         day = re.search(rf"\s+(the day after tomorrow|tomorrow|today|{DATE})$", place, flags=re.I)
         if day:

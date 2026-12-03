@@ -110,6 +110,14 @@ export function ExtrasPanel({ t }: { t: Translate }) {
       </label>
       <section className="workspace-section">
         <h3>{t("Reminders & quiet hours", "提醒与安静时段")}</h3>
+        {data?.principal.kind === "owner" && <label className="field">
+          {t("Notification preview", "通知预览")}
+          <select value={form.notification_preview ?? "generic"}
+            onChange={e => change("notification_preview", e.target.value as "generic" | "details")}>
+            <option value="generic">{t("Only show “You have a new message”", "仅显示「收到一条新消息」")}</option>
+            <option value="details">{t("Show reminder details on the lock screen", "在锁屏和横幅上显示提醒详情")}</option>
+          </select>
+        </label>}
         <label className="field">
           {t("Reminder strength", "提醒方式")}
           <select

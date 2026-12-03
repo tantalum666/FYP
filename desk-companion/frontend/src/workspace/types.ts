@@ -170,6 +170,7 @@ export interface WorkspacePreferences {
   holiday_region: "none" | "hong_kong";
   show_lunar: boolean;
   reminder_strength: "silent" | "chime";
+  notification_preview?: "generic" | "details";
   quiet_enabled: boolean;
   quiet_start: string;
   quiet_end: string;

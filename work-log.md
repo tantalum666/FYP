@@ -1455,3 +1455,7 @@ The normal Mac and iPhone Simulator returned release `6bbdbe11`. A synthetic sil
 ## 1 December 2026 · A3 voice output verified
 
 The owner requested a real voice recovery. The installed Mac completed one live Mandarin exchange using GPT-Live 1.1 and provider-confirmed A3 v9. The normal browser returned its output-clock and playback receipts. The final usage closed with zero outstanding reserve. The deployed source remains `6bbdbe11`. [Voice acceptance](output/qa/2026-12-01-a3-live-web/verification.md).
+
+## 2 December 2026 · Ordinary chat, regional forecasts and notification previews
+
+Reproduced the 52.868-second interruption and a separate successful poll that cleared the transcript. Routed supported standalone forecasts through the existing weather function, added a destination-local MET Norway fallback and preserved the weather result on a failed cloud response. The signed-in conversation keeps accepted history during a slow read. The owner can now save a generic or detailed notification preview; both reached Chrome and the dedicated iPhone Simulator. The normal Mac and simulator use `a9ba6440` with existing data and the default generic preview. The normal composer returned seven Beijing dates in 4.83 seconds and an ordinary GPT-6.2 Sol text control passed independently. The Pi and physical iPhone were outside this release. [Verification](output/qa/2026-12-02-forecast-and-previews/verification.md).

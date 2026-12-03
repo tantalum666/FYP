@@ -108,6 +108,7 @@ class Runtime:
         self.digests = DigestService(self)
         self.notify = Notifier(
             self.store,
+            runtime=self,
             push=PushService(
                 self.store, HttpPushSender(), self.store.directory / "vapid-private.pem"
             )

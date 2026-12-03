@@ -1192,3 +1192,7 @@ The owner approved repair and publication of Li's submitted monitor. Preserve it
 ## 1 December 2026 · Continuous ordinary conversation
 
 Owner decision: remove new-chat and standalone timing/tool menus from the ordinary assistant. Browser goals go through ordinary conversation. Engineering implementation: paginate the existing consented home, bind work to the actual turn and keep the original approval and provider boundaries. Confirmed provider refusals must not consume an unknown local reservation. [Verification](output/qa/2026-12-01-one-conversation/verification.md).
+
+## 2026-12-02 · 通知预览及对话刷新
+
+用户要求自行选择显示详细提醒或仅提示新消息。工程上沿用原通知队列及拥有者设置，默认简略，详细推送在显示时复核。普通刷新沿用当前界面，真正断线或权限变化重新核验。天气复用原地名解析与只读工具，主预报源连接失败时以 MET Norway 已发布的当地数据作为补充。[验收](output/qa/2026-12-02-forecast-and-previews/verification.md)。

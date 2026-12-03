@@ -399,7 +399,13 @@ class TextSessions:
             IndexError,
             TimeoutError,
         ):
-            return responder.local_reply or fallback
+            if responder.local_reply:
+                return responder.local_reply
+            if responder.reusable and responder.weather_result:
+                check()
+                label = "本轮已查到的天气" if payload.language == "zh" else "Weather retrieved this turn"
+                return {**fallback, "message": f"{label}\n{responder.weather_result}"}
+            return fallback
         finally:
             observer.close()
             api.client.close()
@@ -535,6 +541,7 @@ class TextFunctions:
         self.final_usage_received = False
         self.calls = {}
         self.local_reply = None
+        self.weather_result = None
         self.plan = None
         self.reusable = True
         self.permission_version = permission_version
@@ -597,6 +604,8 @@ class TextFunctions:
         # Mail, private details and draft contents must not become unbounded provider history.
         if name not in {"owner_clock", "weather_query", "desk_vision_open"}:
             self.reusable = False
+        if name != "weather_query":
+            self.weather_result = None
         if self.on_event:
             self.on_event({"type": "tool", "phase": "started", "tool": name})
         arguments = a["arguments"]
@@ -617,13 +626,15 @@ class TextFunctions:
             language=self.payload.language,
             channel="text",
         )
+        if name == "weather_query" and result.get("available") and result.get("summary"):
+            self.weather_result = result["summary"]
         if self.on_event:
             self.on_event(
                 {
                     "type": "tool",
                     "phase": "finished",
                     "tool": name,
-                    "outcome": result.get("error") or "ok",
+                    "outcome": result.get("error") or (result.get("status") if name == "weather_query" else None) or "ok",
                     "saved": bool(result.get("saved")),
                 }
             )

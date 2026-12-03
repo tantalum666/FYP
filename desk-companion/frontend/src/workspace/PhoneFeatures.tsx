@@ -5,8 +5,11 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { useWorkspace } from "./WorkspaceContext";
 
+let phoneSyncVersion = 0;
 export async function syncPhone() {
+  const version = ++phoneSyncVersion;
   const snapshot = await request<Record<string, unknown>>("/phone/snapshot");
+  if (version !== phoneSyncVersion) return native.phoneStatus();
   return native.syncPhone({
     snapshot: {
       ...snapshot,
@@ -17,6 +20,7 @@ export async function syncPhone() {
 export function PhoneSync() {
   const { data } = useWorkspace();
   const identity = data?.principal.id;
+  const preview = data?.calendar_extras.preferences.notification_preview;
   useEffect(() => {
     if (!isNative || !identity) return;
     let busy = false;
@@ -35,10 +39,11 @@ export function PhoneSync() {
     const timer = setInterval(() => void tick(), 60000);
     document.addEventListener("visibilitychange", tick);
     return () => {
+      phoneSyncVersion++;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [identity]);
+  }, [identity, preview, data?.personal_context_visible]);
   return null;
 }
 export function PhoneFeatures({ t }: { t: Translate }) {

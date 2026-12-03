@@ -6,28 +6,41 @@ import Capacitor
 let deskAppGroup = "group.dev.group2.deskcompanion"
 
 enum DeskPhoneFeatures {
+    private static let scheduleLock = NSLock()
+    private static var scheduleVersion = 0
     private static var receiverURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("alice-lock-reminder-receiver.json")
     }
-    static func setReceiver(_ origin: String?) {
+    static func setReceiver(_ origin: String?, chinese: Bool = false) {
         #if targetEnvironment(simulator)
         let file = receiverURL
         guard let origin, !origin.isEmpty else {
             try? FileManager.default.removeItem(at: file)
             return
         }
-        let bytes = try? JSONSerialization.data(withJSONObject: ["origin": origin])
+        let bytes = try? JSONSerialization.data(withJSONObject: ["origin": origin, "language": chinese ? "zh" : "en"])
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let bytes { try? bytes.write(to: file, options: .atomic) }
         #endif
     }
     static func clear() {
+        scheduleLock.lock()
+        defer { scheduleLock.unlock() }
+        scheduleVersion += 1
         setReceiver(nil)
         UserDefaults(suiteName: deskAppGroup)?.removeObject(forKey: "calendar.snapshot")
         WidgetCenter.shared.reloadAllTimelines()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+    static func disableNotifications() {
+        scheduleLock.lock()
+        defer { scheduleLock.unlock() }
+        scheduleVersion += 1
+        UserDefaults.standard.set(false, forKey: "desk.notifications.enabled")
+        setReceiver(nil)
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
     }
     static func status(_ callback: @escaping ([String: Any]) -> Void) {
         let centre = UNUserNotificationCenter.current()
@@ -44,6 +57,10 @@ enum DeskPhoneFeatures {
         }
     }
     static func sync(_ supplied: [String: Any], completion: @escaping ([String: Any]) -> Void) {
+        scheduleLock.lock()
+        defer { scheduleLock.unlock() }
+        scheduleVersion += 1
+        let version = scheduleVersion
         var snapshot = supplied
         let prefs = UserDefaults.standard
         let origin = prefs.string(forKey: "desk.server.origin.v1")
@@ -65,11 +82,16 @@ enum DeskPhoneFeatures {
         let centre = UNUserNotificationCenter.current()
         guard UserDefaults.standard.bool(forKey: "desk.notifications.enabled") else { centre.removeAllPendingNotificationRequests(); status(completion); return }
         centre.getNotificationSettings { settings in
+            scheduleLock.lock()
+            defer { scheduleLock.unlock() }
+            guard version == scheduleVersion,
+                  origin == prefs.string(forKey: "desk.server.origin.v1"),
+                  prefs.bool(forKey: "desk.notifications.enabled") else { status(completion); return }
             guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else {
                 setReceiver(nil); status(completion); return
             }
             let bound = supplied["owner_reminders"] as? Bool == true && prefs.bool(forKey: "desk.notifications.enabled") && origin == prefs.string(forKey: "desk.server.origin.v1")
-            setReceiver(bound ? origin : nil)
+            setReceiver(bound ? origin : nil, chinese: chinese)
             let rows = (supplied["notifications"] as? [[String: Any]] ?? []).prefix(64)
             let formatter = ISO8601DateFormatter(); formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             // Replace the local cache on each explicit sync. It cannot reflect edits
@@ -80,8 +102,13 @@ enum DeskPhoneFeatures {
                 guard let id = row["id"] as? String, id.count <= 64, let at = row["at"] as? String, let when = formatter.date(from: at), when.timeIntervalSinceNow > 2, when.timeIntervalSinceNow < 7 * 86400 else { continue }
                 let content = UNMutableNotificationContent()
                 let title = row["title"] as? String ?? ""
-                content.title = row["redacted"] as? Bool != false || title.isEmpty ? (chinese ? "私人日程" : "Private event") : String(title.prefix(160))
-                content.body = chinese ? "已同步的日程提醒，打开App核对最新安排。" : "A synced calendar reminder. Open the app to check the latest schedule."
+                content.title = "Alice"
+                let details = supplied["notification_preview"] as? String == "details"
+                if details && row["redacted"] as? Bool == false && !title.isEmpty {
+                    content.body = String(title.prefix(160))
+                } else {
+                    content.body = chinese ? "你收到一条新消息。" : "You have a new message."
+                }
                 if row["sound"] as? Bool == true { content.sound = .default }
                 let request = UNNotificationRequest(identifier: "desk." + id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(2, when.timeIntervalSinceNow), repeats: false))
                 group.enter(); centre.add(request) { _ in group.leave() }
@@ -95,9 +122,7 @@ extension DeskNativePlugin {
     @objc func phoneStatus(_ call: CAPPluginCall) { DeskPhoneFeatures.status { call.resolve($0) } }
     @objc func enableNotifications(_ call: CAPPluginCall) {
         if call.getBool("enabled") == false {
-            UserDefaults.standard.set(false, forKey: "desk.notifications.enabled")
-            DeskPhoneFeatures.setReceiver(nil)
-            UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+            DeskPhoneFeatures.disableNotifications()
             DeskPhoneFeatures.status { call.resolve($0) }; return
         }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in

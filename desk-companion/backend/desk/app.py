@@ -449,9 +449,12 @@ def create_app(
 
     @app.get("/api/phone/snapshot", dependencies=[Depends(authenticated)])
     def phone(principal=Depends(authenticated)):
-        return {**phone_snapshot(services), "owner_reminders": principal.get("kind") == "owner"
-                and services.notify.locked is not None and services.notify.locked.active()
-                and services.personal_context.visible(principal)}
+        owner_visible = principal.get("kind") == "owner" and services.personal_context.visible(principal)
+        snapshot = phone_snapshot(services)
+        if not owner_visible:
+            snapshot["notification_preview"] = "generic"
+        return {**snapshot, "owner_reminders": owner_visible
+                and services.notify.locked is not None and services.notify.locked.active()}
 
     @app.get("/api/calendar", dependencies=[Depends(authenticated)])
     def calendar(start: datetime, end: datetime, display: bool = False):
@@ -532,7 +535,7 @@ def create_app(
             and services.data.preferences()["weather_location"] != "automatic"
         ):
             raise DomainError("OWNER_REQUIRED", 403)
-        return services.data.update(payload, key)
+        return services.data.update(payload, key, owner=principal["kind"] == "owner")
 
     @app.post("/api/announcements/claim", dependencies=[Depends(authenticated)])
     def announcement(payload: dict):

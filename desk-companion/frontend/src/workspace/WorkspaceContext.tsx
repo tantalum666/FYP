@@ -8,19 +8,21 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { ApiError, request, clearPending } from "../api";
+import { ApiError, request, requestDeadline, clearPending } from "../api";
 import { openSession } from "../session";
 import type { WorkspaceSnapshot, PermissionState } from "./types";
 
 const WorkspaceContext = createContext<{
   data: WorkspaceSnapshot | null;
   offline: boolean;
+  reconnecting: boolean;
   stale: boolean;
   refresh: () => Promise<void>;
   acceptPermissions: (permissions: PermissionState) => void;
 }>({
   data: null,
   offline: false,
+  reconnecting: true,
   stale: true,
   refresh: async () => {},
   acceptPermissions: () => {},
@@ -30,6 +32,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<WorkspaceSnapshot | null>(null);
   const [offline, setOffline] = useState(false);
   const [stale, setStale] = useState(true);
+  const [verifying, setVerifying] = useState(true);
   const lastSuccess = useRef(0);
   const snapshotEpoch = useRef(0);
   const acceptPermissions = useCallback((permissions: PermissionState) => {
@@ -56,6 +59,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         next = await request<WorkspaceSnapshot>("/workspace");
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        if (live.current) setVerifying(true);
         // Resolve an expired local session before removing the current identity;
         // this preserves mounted drafts without retrying a business write.
         await openSession();
@@ -72,11 +76,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         setData(next);
         setOffline(false);
+        setVerifying(false);
         lastSuccess.current = Date.now();
         setStale(false);
       }
     } catch (e) {
       if (live.current && epoch === snapshotEpoch.current) {
+        setStale(true);
         if (e instanceof ApiError && [401, 403].includes(e.status)) {
           setData(null);
           setOffline(false);
@@ -91,23 +97,42 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     void refresh();
     const tick = () => {
       if (!document.hidden) {
-        setStale(Date.now() - lastSuccess.current > 2500);
+        const age = Date.now() - lastSuccess.current;
+        if (age > 2500) setStale(true);
+        if (age > requestDeadline("/workspace") + 1500) setVerifying(true);
         void refresh();
       }
     };
+    const revalidate = () => {
+      snapshotEpoch.current++;
+      setVerifying(true);
+      setStale(true);
+      tick();
+    };
+    const onVisibility = () => {
+      if (!document.hidden && Date.now() - lastSuccess.current > 2500) revalidate();
+      else tick();
+    };
+    const onOffline = () => { snapshotEpoch.current++; setOffline(true); setStale(true); };
     const timer = setInterval(tick, 1500);
-    window.addEventListener("desk:session", tick);
-    document.addEventListener("visibilitychange", tick);
+    window.addEventListener("desk:session", revalidate);
+    window.addEventListener("desk:auth-required", revalidate);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", revalidate);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       live.current = false;
       clearInterval(timer);
-      window.removeEventListener("desk:session", tick);
-      document.removeEventListener("visibilitychange", tick);
+      window.removeEventListener("desk:session", revalidate);
+      window.removeEventListener("desk:auth-required", revalidate);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", revalidate);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [refresh]);
   return (
     <WorkspaceContext.Provider
-      value={{ data, offline, stale, refresh, acceptPermissions }}
+      value={{ data, offline, stale, reconnecting: !data || offline || verifying, refresh, acceptPermissions }}
     >
       <Fragment key={principalKey}>{children}</Fragment>
     </WorkspaceContext.Provider>
