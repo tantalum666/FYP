@@ -1,0 +1,34 @@
+{
+  "revision": "0ba88ab5f882350e68bdf31502f7999f6ce9cd1d",
+  "surface": "normal Mac Web on port 8831",
+  "previous_user_report": {
+    "at_hong_kong": "2026-12-03 22:26",
+    "phase": "startup",
+    "code": "OPENAI_DAILY_BUDGET_REACHED",
+    "provider_connected": false
+  },
+  "policy": {
+    "owner_tests": "meter_only",
+    "older_ledger_preserved": true,
+    "background_still_governed": true,
+    "opt_in_default": false
+  },
+  "live": {
+    "model": "gpt-live-1.1",
+    "custom_voice_version": 9,
+    "synthetic_mandarin_target": "紫色雨伞",
+    "target_in_provider_reply": true,
+    "audio_seconds": 1.9,
+    "browser_playback_acknowledgements": 1,
+    "provider_connected": true,
+    "final_provider_usage_receipt": true,
+    "local_attempt_settled": true,
+    "prior_available_below_fixed_voice_reserve": true,
+    "errors": []
+  },
+  "verification": {
+    "targeted_backend_passed": 204,
+    "frontend_passed": 450,
+    "types_and_web_build": true
+  }
+}

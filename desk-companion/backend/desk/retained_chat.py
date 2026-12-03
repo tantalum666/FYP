@@ -97,7 +97,8 @@ class RetainedChat:
 
     def message(self, payload, key, principal=None):
         self.runtime.personal_context.require_visible(principal)
-        return self.runtime.conversations.send(payload, key, self._reply, principal=principal)
+        with self.runtime.owner_spend_scope(principal):
+            return self.runtime.conversations.send(payload, key, self._reply, principal=principal)
 
     def _reply(self, payload, key, principal=None):
         permitted = self.runtime.personal_context.visible(principal)

@@ -8,6 +8,7 @@ export interface DiagnosticsReport {
     reserved_or_unpriced_usd?: number;
     observed_usage_estimate_usd?: number;
     available_usd: number;
+    owner_tests_uncapped?: boolean;
     last_platform_statement?: {
       amount_usd: string;
       utc_day: string;
@@ -85,11 +86,17 @@ export function diagnosticsSections(
                 value: usd(spending.observed_usage_estimate_usd ?? 0),
               },
               {
-                label: en
+                label: spending.owner_tests_uncapped
+                  ? (en ? "Available allowance for background work" : "后台任务可用额度")
+                  : en
                   ? "Available local allowance (Hong Kong day)"
                   : "本地可用额度（香港日）",
                 value: `${usd(spending.available_usd)} / ${usd(spending.allocated_usd)}`,
               },
+              ...(spending.owner_tests_uncapped ? [{
+                label: en ? "Owner testing" : "本人手动测试",
+                value: en ? "Usage recorded · No local spending limit" : "记录用量 · 无本地费用上限",
+              }] : []),
               {
                 label: en
                   ? "Latest platform cost export"

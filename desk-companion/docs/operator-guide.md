@@ -1,5 +1,9 @@
 # Desk Companion 操作与安装说明
 
+## 本机拥有者的手动 OpenAI 测试
+
+日常 Mac 的私有 `service.env` 可使用 `DESK_OPENAI_OWNER_TESTING=meter_only`。它与已有 `DESK_OPENAI_DAILY_LEDGER` 配合。已登录拥有者主动发起的语音、文字和新建电脑作业可直接开始，原账本继续记录费用和实际回执。后台及非拥有者请求沿用原授权。要恢复拥有者的费用上限，移除这一行并在当前通话结束后重新载入日常服务。保留账本文件即可延续全部历史用量。[验收](../../output/qa/2026-12-03-owner-testing/verification.md)。
+
 ## Nuitée flight sandbox
 
 Choose API integration and Flights on the enrolled desk’s Nuitée dashboard. Run `PYTHONPATH=backend python scripts/configure_nuitee_sandbox.py /absolute/private/profile` from `desk-companion`. Enter the private sandbox API key and sandbox Stripe publishable key at the hidden prompts. Point `DESK_NUITEE_SANDBOX_PROFILE` at that owner-only directory when starting the desk. Use `--replace` after an intentional credential rotation. The profile stays outside Git and release packages.

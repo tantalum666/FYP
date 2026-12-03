@@ -185,7 +185,8 @@ class TextAssistant:
             if self.config.provider == "openai"
             else self.config.provider,
             "model": self.config.model,
-            "session_budget_mode": "daily_local" if self.runtime.openai_spend.path else "provider",
+            "session_budget_mode": ("owner_testing" if self.config.provider == "openai" and self.runtime.openai_spend.owner_testing
+                                    else "daily_local" if self.runtime.openai_spend.path else "provider"),
             "background": self.config.valid() and self.config.background,
             "configuration_error": self.config.configuration_error,
             "attachments": attachment_capability(self.config),
@@ -221,6 +222,7 @@ class TextAssistant:
                 raise DomainError("TEXT_AI_CAP", 429)
             if (
                 purpose in {"conversation", "computer_use"}
+                and not (self.config.provider == "openai" and self.runtime.openai_spend.owner_test_request)
                 and conn.execute(
                     "SELECT COUNT(*) FROM text_ai_usage WHERE purpose IN ('conversation','computer_use') AND at>=?",
                     (now[:10],),
@@ -285,8 +287,10 @@ class TextAssistant:
         )
         content = encode(context)
         usage_id = self._reserve_usage(purpose)
+        spend_scope = (self.runtime.openai_spend.owner_request(False)
+                       if purpose in {"initiative", "followup", "digest_polish"} else nullcontext())
         try:
-            with httpx.Client(
+            with spend_scope, httpx.Client(
                 # A complete reasoning response may be silent for more than
                 # five seconds before headers. Keep connection/write limits
                 # short, but let OpenAI finish within the existing body deadline.
@@ -447,7 +451,7 @@ class TextAssistant:
         google_read = not selected_form and resume is None and google_refresh_chat.asks_last_refresh(payload.message)
         # Owner actions serialize their receipts. A local Google read must let a concurrent
         # forget finish before the readback rechecks its chat and current permission.
-        with measure_turn() as activity, nullcontext() if google_read else self.lock:
+        with self.runtime.owner_spend_scope(principal), measure_turn() as activity, nullcontext() if google_read else self.lock:
             reply = self._scoped_message(
                 payload,
                 key,

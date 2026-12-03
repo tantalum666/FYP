@@ -394,6 +394,8 @@ class ComputerUseExecutor:
         self.runtime.personal_context.require_visible(principal)
         self.require_ready()
         request = payload.model_dump()
+        if self.runtime.openai_spend.owner_testing:
+            request["owner_test_requested"] = True
         source_hash = None
         if payload.source_job_id:
             source = self.runtime.jobs.detail(payload.source_job_id, review=True)
@@ -456,7 +458,10 @@ class ComputerUseExecutor:
         self.current(request)
         self.active_job = request["artifact_id"]
         try:
-            return self._execute(request, checkpoint)
+            # prepare_request binds this job to an owner session; current checked
+            # that same session and the original privacy and provider revisions.
+            with self.runtime.openai_spend.owner_request(request.get("owner_test_requested") is True):
+                return self._execute(request, checkpoint)
         finally:
             self.active_job = None
 
