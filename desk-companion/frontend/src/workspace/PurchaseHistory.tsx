@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
+import { cancellationStage, type Cancellation } from "./FlightCancellation";
 
 export type PurchaseFilter = "all" | "shop" | "flights";
 interface Purchase {
@@ -47,12 +48,18 @@ interface Detail extends Purchase {
   baggage_kg?: number;
   bags?: number;
   verified_at: string | null;
+  airline_cancel_stage?: string;
+  airline_cancel_final?: Cancellation["final"];
 }
 interface Page {
   purchases: Purchase[];
   next: string | null;
 }
 const statuses: Record<string, [string, string]> = {
+  air_cancel_pending: ["Cancellation requested", "已申请退票"],
+  air_refund_pending: ["Tickets cancelled · Refund pending", "客票已取消，原卡退款处理中"],
+  air_cancelled: ["Tickets cancelled", "客票已取消"],
+  air_cancel_attention: ["Cancellation needs checking", "退票进度待核实"],
   paid: ["Paid", "已扣款"],
   ticketed: ["Ticket issued and paid", "已出票并扣款"],
   booked: ["Booking confirmed", "预订已确认"],
@@ -148,7 +155,7 @@ function Receipt({
       aria-label={t("Purchase receipt", "购买收据")}
     >
       <h4>{title(p, t)}</h4>
-      <p>{status(p, t)}</p>
+      <p>{p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}</p>
       {p.items?.length ? (
         <ul>
           {p.items.map((item) => (
@@ -170,7 +177,7 @@ function Receipt({
       </dl>
       {!!p.ticket_numbers?.length && (
         <div className="purchase-ticket-numbers">
-          <b>{t("E-ticket numbers", "电子客票号")}</b>
+          <b>{p.airline_cancel_stage?t("Original e-ticket numbers", "原电子客票号"):t("E-ticket numbers", "电子客票号")}</b>
           {p.ticket_numbers.map((n) => (
             <span key={n}>
               {holders.get(n) ? holders.get(n) + " · " : ""}

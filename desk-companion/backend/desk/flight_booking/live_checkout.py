@@ -12,7 +12,7 @@ from ..commerce_review import ChatReviews
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
-from . import agency_aftercare, agency_checkout, issued_calendar, market_search, nuitee_checkout, preferences
+from . import agency_aftercare, agency_cancellation, agency_checkout, issued_calendar, market_search, nuitee_checkout, preferences
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
 from .timetable import departure_day
@@ -28,7 +28,7 @@ PAYMENT_STATES = {
     "uncertain",
     "completed",
     "failed",
-} | nuitee_checkout.CARD_STATES
+} | nuitee_checkout.CARD_STATES | agency_cancellation.STATES
 PUBLIC_OFFER = (
     "currency",
     "total_minor",
@@ -66,7 +66,7 @@ class LiveFlightCheckouts(ChatReviews):
     # Finishing a commissioned transaction is independent of proactive messages.
     follow_approval = "$.agency_recovery_epoch"
     follow_requires_proactivity = False
-    follow_states = ("processing", "uncertain", "ticketed_payment_pending", "paid_pending_ticket")
+    follow_states = ("processing", "uncertain", "ticketed_payment_pending", "paid_pending_ticket", *agency_cancellation.PENDING)
 
     def __init__(self, runtime):
         super().__init__(runtime, "LIVE_FLIGHT")
@@ -165,6 +165,8 @@ class LiveFlightCheckouts(ChatReviews):
             attempts = min(row.get("recovery_attempts", 0) + 1, 7)
             self._write(None, row, recovery_attempts=attempts,
                         next_read=self.store.clock().timestamp() + min(15 * 2 ** (attempts - 1), 900))
+            if row.get("cancellation"):
+                return agency_cancellation.reconcile(self, None, row, settle=True)
             return agency_checkout.reconcile(self, None, row)
 
     def finish_approved(self, ident, owner, chat):
@@ -303,6 +305,9 @@ class LiveFlightCheckouts(ChatReviews):
             **({"settlement": AGENCY_SETTLEMENT} if row.get("settlement") == AGENCY_SETTLEMENT else {}),
             **({"refund_estimate": {**row["refund_estimate"], "expired": row["refund_estimate"]["expires"] <= iso(self.store.clock())}}
                if row.get("refund_estimate") else {}),
+            **({"cancellation": {k:v for k,v in row["cancellation"].items() if k in {
+                "stage","final","requested_at","airline_status","card_refunded_minor","net_minor"
+            }}} if row.get("cancellation") else {}),
             "connected": bool(self._account(row).get("connected")),
             "source": (
                 {k: v for k, v in source.items() if k not in {"job_id", "evidence"}}
@@ -700,6 +705,8 @@ class LiveFlightCheckouts(ChatReviews):
                 if row["version"] != version:
                     raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
                 return agency_aftercare.preview(self, principal, row)
+            if action == "status" and row.get("cancellation"):
+                return agency_cancellation.reconcile(self, principal, row, settle=False)
             if action == "status" and row["state"] in PAYMENT_STATES:
                 return self._read_payment(principal, row)
             if row["version"] != version or row["state"] in PAYMENT_STATES or not row.get("active"):

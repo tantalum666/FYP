@@ -21,6 +21,19 @@ def describe(view, zh):
     route = f"{request.get('origin', '')} → {request.get('destination', '')}"
     dates = " / ".join(v for v in (request.get("departure"), request.get("return_date")) if v)
     state = view["state"]
+    if cancelled := view.get("cancellation"):
+        stage = cancelled.get("stage")
+        refunded = cancelled.get("card_refunded_minor")
+        if stage == "refunded" and type(refunded) is int:
+            return (f"原测试客票已取消，原卡已退 {price(refunded)}。"
+                    if zh else f"The original test booking was cancelled. The original card received {price(refunded)}.")
+        if stage == "no_cash_due":
+            return "原测试客票已取消，供应商确认现金退款为零。" if zh else "The ticket was cancelled with a confirmed zero cash refund."
+        if stage == "voucher":
+            return "原测试客票已取消，供应商提供旅行抵用额。" if zh else "The airline cancelled the ticket and issued travel credit."
+        if cancelled.get("airline_status") in {"CANCELLED","CANCELLED_WITH_CHARGES"}:
+            return "航空公司已确认退票，原卡退款仍待核实。" if zh else "The airline confirmed the cancellation. The card refund still needs verification."
+        return "退票请求已登记，正在等航空公司确认。" if zh else "The cancellation request is recorded. Airline confirmation is pending."
     if view.get("provider") == "nuitee_sandbox":
         receipt = view.get("receipt") or {}
         if receipt.get("last_verified"):
@@ -185,7 +198,7 @@ def describe(view, zh):
 def reply(view, chat, message, language):
     zh = language_for(message, language) == "zh"
     sentence = describe(view, zh)
-    if _asks_for_refund_estimate(message) and (estimate := view.get("refund_estimate")):
+    if not view.get("cancellation") and _asks_for_refund_estimate(message) and (estimate := view.get("refund_estimate")):
         ceiling = estimate.get("refund_minor")
         if estimate.get("expired"):
             sentence = "上次退票估价已过期，可以在原票上重新查询。" if zh else "The last estimate expired. The original ticket can request a fresh quote."
@@ -256,6 +269,24 @@ def turn(runtime, payload, principal, chat):
         return None
     if payload.selected_commerce_card or payload.attachment_ids or payload.flight_review or payload.shopping_review:
         return None
+    words = payload.message
+    flight_topic = re.search(r"[机機]票|航班|退票|\b(?:flight|ticket|airline)\b",words,re.I)
+    refund_topic = re.search(r"退[款票]|票款|退到|退了|取消|\b(?:refund|cancel\w*)\b",words,re.I)
+    progress = re.search(r"到账|到[帳賬]|退到|退了|退回|实[际際]|實際|进[度展]|進[度展]|状态|狀態|结果|結果|扣了|"
+                         r"\b(?:already|status|received|arrived|returned|net|actually)\b",words,re.I)
+    if flight_topic and refund_topic and progress:
+        service=runtime.live_flight_checkouts
+        rows=[r for r in service._rows(principal,chat.id) if r.get("active") and r.get("cancellation") and r.get("task_id")==chat.task_id]
+        numbers=set(re.findall(r"(?<!\d)\d{13}(?!\d)",words))
+        if numbers:
+            rows=[r for r in rows if numbers <= set((r.get("receipt") or {}).get("ticket_numbers") or [])]
+        if len(rows)==1:
+            row=rows[0]
+            view=service.action(principal,chat.id,row["id"],"status",row["version"])
+            return reply(view,chat,words,payload.language)
+        if len(rows)>1:
+            return {"kind":"purchase_history","mode":"local","purchase_filter":"flights","saved":False,
+                    "message":"请选择要核对的原客票。" if language_for(words,payload.language)=="zh" else "Choose the ticket to verify."}
     if _asks_for_refund_estimate(payload.message):
         service = runtime.live_flight_checkouts
         rows = [r for r in service._rows(principal, chat.id) if r.get("active") and

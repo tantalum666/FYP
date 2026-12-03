@@ -36,6 +36,7 @@ SOURCES = {
     ),
 }
 SUBMITTED = (
+    "air_cancel_pending", "air_refund_pending", "air_cancelled", "air_cancel_attention",
     "completed",
     "partially_refunded",
     "refunded",
@@ -228,7 +229,14 @@ def describe(source, row, stamp, *, detail=False):
             result["status"] = "ticketed_held" if numbers else "held"
         elif row["state"] == "failed":
             result["status"] = "failed"
-    if receipt.get("last_verified") or row.get("receipt_stale") or row["state"] == "unverified":
+    if source == "air" and row.get("cancellation"):
+        cancelled=row["cancellation"]
+        result.update(status=row["state"], refund_minor=amount(cancelled.get("card_refunded_minor")),
+                      net_minor=amount(cancelled.get("net_minor")))
+        if detail:
+            result["airline_cancel_stage"]=cancelled.get("stage")
+            result["airline_cancel_final"]=cancelled.get("final")
+    elif receipt.get("last_verified") or row.get("receipt_stale") or row["state"] == "unverified":
         result["status"] = "last_verified"
     elif row["state"] == "needs_attention" and result["status"] == "checking":
         result["status"] = "needs_attention"
@@ -291,6 +299,10 @@ def verify_original(runtime, source, row):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
     elif source == "air" and row.get("settlement") == AGENCY_SETTLEMENT and row.get("card_session"):
         service = runtime.live_flight_checkouts
+        if row.get("cancellation"):
+            from .flight_booking import agency_cancellation
+            agency_cancellation.reconcile(service, None, row, settle=False, persist=False)
+            return
         offer = selected_offer(row)
         session = service.nuitee.unseal(row["card_session"])
         if not session.get("intent"):

@@ -2,7 +2,7 @@
 
 ## 3 December 2026
 
-The everyday Mac, original iPhone Simulator and separate teacher desk all run the `997c2e06` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
+The everyday Mac, original iPhone Simulator and separate teacher desk all run the `491cf5ed` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
 
 | Journey | Observed result | Open production dependency |
 | --- | --- | --- |

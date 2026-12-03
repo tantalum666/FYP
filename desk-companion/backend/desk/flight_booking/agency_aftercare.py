@@ -19,7 +19,7 @@ def amount(source, currency):
     return value
 
 
-def preview(service, principal, row):
+def original_estimate(service, row):
     if (
         row.get("settlement") != AGENCY_SETTLEMENT
         or not row.get("active")
@@ -57,8 +57,22 @@ def preview(service, principal, row):
             "expires": iso(expiry),
             "confidence": confidence,
         }
+        if quote.get("destination") in {
+            "original_payment",
+            "agency_deposit",
+            "bsp_settlement",
+            "voucher",
+            "manual",
+            "unknown",
+        }:
+            estimate["destination"] = quote["destination"]
     except (KeyError, TypeError, ValueError, AttributeError, IndexError):
         raise DomainError("FLIGHT_REFUND_ESTIMATE_UNVERIFIED", 502) from None
+    return estimate
+
+
+def preview(service, principal, row):
+    estimate = original_estimate(service, row)
     if estimate != row.get("refund_estimate"):
         service._write(principal, row, refund_estimate=estimate)
     return service._view(row)

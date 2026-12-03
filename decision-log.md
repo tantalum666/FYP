@@ -1220,3 +1220,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-03 · 公开商品报价、航班比较与复购
 
 购物复购重新读取原商家库存、数量与配送费，生成新清单供买家确认。公开商品从 Shopify 官方目录读回，报价仅在当前会话短时可见。赴同一目的地的多个机场按已核实整单价或含中转的在途时间比较，选择偏好只触发重新核价。实际购买仍绑定具体报价和旅客。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 课堂机票退票与原卡退款
+
+课堂代理按拥有者对本单全部测试票的具体确认提交退票。估价变化或过期要重新核对。供应商最终结果、退款去向和原测试卡已退金额分别记录。旅行抵用额、待确认的航空取消和查不到结算金额时，不触发原卡现金退款。查询记录保持只读。[航空与支付回执](output/qa/2026-12-03-classroom-commerce/verification.md)

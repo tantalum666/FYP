@@ -39,3 +39,7 @@ Loopback callbacks work on the same desk. A user opening consent from another de
 ## Comparing current offers and issuing two classroom tickets
 
 A market search can compare the displayed verified fares by whole-party price and by time in transit, including connections. Repricing a proposed winner can change the ranking. The buyer receives the current itinerary before confirming. The classroom agency can issue one ticket per verified fictional adult and capture the same group payment after the issuer returns the complete party. The supplier-hosted traveller-card hold has its own independent state. [Classroom workflow](classroom-commerce.md) · [Supplier and payment receipts](../../output/qa/2026-12-03-classroom-commerce/verification.md).
+
+## Post-ticket cancellation in the classroom agency
+
+The test agency supports a separately reviewed whole-booking cancellation for an issued test fare. A fresh airline estimate and original card capture are verified before submission. A final issuer confirmation and an eligible cash destination qualify the original agency test charge for refund. An uncertain acknowledgement or credit voucher does not justify a cash payout. The original seller and Stripe records remain independently verifiable from purchase history. [Classroom workflow](classroom-commerce.md) · [Nuitée refund semantics](https://docs.nuitee.com/docs/flight-cancellations-refunds).

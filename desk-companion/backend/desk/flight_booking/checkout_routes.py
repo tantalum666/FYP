@@ -40,6 +40,17 @@ class CardApproval(StrictModel):
     confirm_purchase: Literal[True]
 
 
+class CancellationApproval(StrictModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(strict=True, ge=1)
+    expires: str = Field(min_length=10,max_length=64)
+    currency: Literal["HKD"]
+    refund_minor: int = Field(strict=True,ge=0)
+    penalty_minor: int = Field(strict=True,ge=0)
+    confirm_cancel_all_test_tickets: Literal[True]
+    accept_possible_zero_refund: Literal[True]
+
+
 class Confirm(CardApproval):
     passengers: list[dict[str, Annotated[str, Field(max_length=200)]]] = Field(
         min_length=1, max_length=9
@@ -146,6 +157,13 @@ def routes(runtime, authenticated):
                 "Cache-Control": "no-store", "Preference-Applied": "respond-async",
             })
         return JSONResponse(result["view"], headers={"Cache-Control": "no-store"})
+
+    @router.post("/{ident}/agency-test-cancellation")
+    def cancel_agency(ident: str, req: CancellationApproval, request: Request, principal=Depends(who)):
+        from . import agency_cancellation
+        require_secure_form(request)
+        view = agency_cancellation.confirm(service,principal,req.conversation_id,ident,req)
+        return JSONResponse(view,headers={"Cache-Control":"no-store"})
 
     @router.post("/{ident}/confirm")
     def pay(ident: str, req: Confirm, request: Request, principal=Depends(who)):

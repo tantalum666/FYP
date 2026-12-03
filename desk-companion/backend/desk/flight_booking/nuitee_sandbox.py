@@ -114,7 +114,7 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_NUITEE_SANDBOX_DISCONNECTED", 409)
         return current
 
-    def _request(self, method, path, body=None, *, intent_secret=None):
+    def _request(self, method, path, body=None, *, intent_secret=None, with_status=False):
         self.require_account()
         if intent_secret is None:
             url = API + path
@@ -158,7 +158,7 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_NUITEE_REQUEST_FAILED", 502) from None
         if not isinstance(parsed, dict):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        return parsed
+        return (response.status_code, parsed) if with_status else parsed
 
     def search(self, query, *, principal, search_id=None):
         version = self.require_account()
@@ -347,6 +347,21 @@ class NuiteeSandbox:
         self.require_account(session["account"])
         path = "/flights/bookings/" + _id(session["booking_id"]) + "/cancellations"
         return _first(self._request("GET", path))
+
+    def cancel_agency_booking(self, session):
+        self.require_account(session["account"])
+        if session.get("settlement") != AGENCY_SETTLEMENT:
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        path = "/flights/bookings/" + _id(session["booking_id"]) + "/cancellations"
+        code, response = self._request("POST", path, with_status=True)
+        # The cancellation service documents a single booking result. Some
+        # sandbox versions wrap one result in the normal Flights data array.
+        result = response.get("data")
+        if isinstance(result, list):
+            result = _first(response)
+        if not isinstance(result, dict) or result.get("bookingId") != session["booking_id"]:
+            raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+        return code, result
 
     def seal(self, value):
         return Vault(self.store.directory).encrypt(encode(value))

@@ -3,6 +3,7 @@ import type { Translate } from "../types";
 import type { LiveCheckout, LiveLeg } from "./LiveFlightCheckout";
 import { formatCurrencyMinor } from "./commercePresentation";
 import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
+import { cancellationDestination } from "./FlightCancellation";
 
 type Fare = NonNullable<LiveCheckout["choices"]>[number];
 
@@ -25,10 +26,10 @@ function Direction({ label, legs }: { label: string; legs: LiveLeg[] }) {
   </div>;
 }
 
-export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quoteRefund, error, calendar, previewCalendar, saveCalendar, onOpenCalendar }: {
+export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quoteRefund, cancelTickets, error, calendar, previewCalendar, saveCalendar, onOpenCalendar }: {
   calendar?: ItineraryCalendar; previewCalendar: () => void; saveCalendar: () => void; onOpenCalendar?: (ref: string, dateHint?: string) => void;
   fare: Fare; receipt: NonNullable<LiveCheckout["receipt"]>; t: Translate;
-  estimate?: LiveCheckout["refund_estimate"]; busy: boolean; check: () => void; quoteRefund: () => void; error: string;
+  estimate?: LiveCheckout["refund_estimate"]; busy: boolean; check: () => void; quoteRefund: () => void; cancelTickets:()=>void; error: string;
 }) {
   return <section className="commerce-order issued-test-ticket" aria-label={t("Nuitée test flight", "Nuitée 测试机票")}>
     <header>
@@ -64,6 +65,14 @@ export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quot
       <p>{t("Estimated penalty", "预计退票费")} · {estimate.penalty_minor == null ? t("Not supplied", "待确认") : formatCurrencyMinor(estimate.penalty_minor, estimate.currency)}</p>
       <small>{t("Estimate valid until", "试算有效至")} {new Intl.DateTimeFormat(t("en-HK","zh-HK"), {
         dateStyle:"short", timeStyle:"short",timeZone:"Asia/Hong_Kong"}).format(new Date(estimate.expires))} HKT</small>
+      {estimate.destination&&<p>{t("Expected refund destination","预计退款去向")} · {cancellationDestination(estimate.destination,t)}</p>}
+      {!estimate.expired && estimate.refund_minor!=null && estimate.penalty_minor!=null && <>
+        <p>{t("All tickets in this test booking will be cancelled. The final refund can be lower, including zero. A verified cash refund goes back to the original test Visa.",
+          "继续将取消本单全部测试客票。最终可退金额可能更低，也可能为零。已核实的现金退款将退回原测试 Visa。")}</p>
+        <button className="secondary" type="button" disabled={busy} onClick={cancelTickets}>
+          {t("Confirm cancellation of all test tickets","确认取消本单全部测试客票")}
+        </button>
+      </>}
     </section>}
     {error && <p role="status">{error}</p>}
   </section>;

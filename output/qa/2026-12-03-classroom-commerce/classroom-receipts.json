@@ -52,5 +52,19 @@
     "h264_full_decode": true,
     "unchanged_original_screen_height": 824,
     "bytes": 2599283
+  },
+  "separate_cancelled_test_booking": {
+    "fixture": "separate disposable classroom traveller",
+    "airline_booking_status": "CANCELLED_WITH_CHARGES",
+    "supplier_final_refund_minor": 66334,
+    "supplier_final_penalty_minor": 464309,
+    "supplier_destination": "original_payment",
+    "currency": "HKD",
+    "original_test_charge_minor": 530635,
+    "original_test_charge_refunded_minor": 66334,
+    "single_verified_refund": true,
+    "test_card_net_minor": 464301,
+    "processor_refund_status": "succeeded",
+    "test_only": true
   }
 }

@@ -100,45 +100,119 @@ class AgencyTestCard:
             and (intent.get("metadata") or {}).get("alice_review") == session["binding"]
         )
 
-    def read(self, session, offer):
+    def _payment(self, client, session, offer, *, after_sale=False):
         ident = session["intent"]
-        with self.connection(session) as client:
-            response = client.get("payment_intents/" + ident)
-            intent = response_data(response)
-            self.check(intent, ident, session, offer)
-            status = intent.get("status")
-            receipt = {"processor_status": status, "currency": offer["currency"]}
-            if status in {"requires_capture", "succeeded"}:
-                charge_id = intent.get("latest_charge")
-                verified(isinstance(charge_id, str) and re.fullmatch(r"ch_[A-Za-z0-9]+", charge_id))
-                result = client.get("charges/" + charge_id)
-                charge = response_data(result)
-                card = (charge.get("payment_method_details") or {}).get("card") or {}
+        response = client.get("payment_intents/" + ident)
+        intent = response_data(response)
+        self.check(intent, ident, session, offer)
+        status = intent.get("status")
+        receipt = {"processor_status": status, "currency": offer["currency"]}
+        charge = {}
+        if status in {"requires_capture", "succeeded"}:
+            charge_id = intent.get("latest_charge")
+            verified(isinstance(charge_id, str) and re.fullmatch(r"ch_[A-Za-z0-9]+", charge_id))
+            result = client.get("charges/" + charge_id)
+            charge = response_data(result)
+            card = (charge.get("payment_method_details") or {}).get("card") or {}
+            verified(
+                charge.get("id") == charge_id
+                and charge.get("payment_intent") == ident
+                and charge.get("livemode") is False
+                and charge.get("paid") is True
+                and charge.get("amount") == offer["total_minor"]
+                and charge.get("currency") == intent["currency"]
+                and card.get("last4") == "4242"
+                and type(charge.get("amount_refunded")) is int
+                and 0 <= charge["amount_refunded"] <= (offer["total_minor"] if after_sale else 0)
+                and not charge.get("disputed")
+            )
+            if status == "requires_capture":
                 verified(
-                    charge.get("id") == charge_id
-                    and charge.get("payment_intent") == ident
-                    and charge.get("livemode") is False
-                    and charge.get("paid") is True
-                    and charge.get("amount") == offer["total_minor"]
-                    and charge.get("currency") == intent["currency"]
-                    and card.get("last4") == "4242"
-                    and charge.get("amount_refunded") == 0
-                    and not charge.get("disputed")
+                    intent.get("amount_capturable") == offer["total_minor"]
+                    and charge.get("captured") is False
                 )
-                if status == "requires_capture":
-                    verified(
-                        intent.get("amount_capturable") == offer["total_minor"]
-                        and charge.get("captured") is False
-                    )
-                    receipt["held_minor"] = offer["total_minor"]
-                else:
-                    verified(
-                        intent.get("amount_received") == offer["total_minor"]
-                        and charge.get("captured") is True
-                        and charge.get("amount_captured") == offer["total_minor"]
-                    )
-                    receipt["charged_minor"] = offer["total_minor"]
+                receipt["held_minor"] = offer["total_minor"]
+            else:
+                verified(
+                    intent.get("amount_received") == offer["total_minor"]
+                    and charge.get("captured") is True
+                    and charge.get("amount_captured") == offer["total_minor"]
+                )
+                receipt["charged_minor"] = offer["total_minor"]
+        return receipt, charge
+
+    def read(self, session, offer):
+        with self.connection(session) as client:
+            receipt, _ = self._payment(client, session, offer)
             return receipt
+
+    def cancellation_refund(self, session, offer, due, *, before_create=None):
+        """Read or create only the original traveller test-card refund."""
+        verified(type(due) is int and 0 < due <= offer["total_minor"])
+        with self.connection(session) as client:
+            payment, charge = self._payment(client, session, offer, after_sale=True)
+            verified(payment.get("charged_minor") == offer["total_minor"])
+            refunds = response_data(
+                client.get("refunds", params={"charge": charge["id"], "limit": 100})
+            )
+            rows = refunds.get("data")
+            verified(
+                refunds.get("object") == "list"
+                and refunds.get("has_more") is False
+                and isinstance(rows, list)
+            )
+            active = [
+                r
+                for r in rows
+                if r.get("status") not in {"failed", "canceled"}
+                or (r.get("metadata") or {}).get("alice_cancellation") == session["binding"]
+            ]
+            verified(len(active) <= 1)
+            if not active:
+                verified(charge["amount_refunded"] == 0)
+                if before_create is None:
+                    return {"processor": "unconfirmed"}
+                before_create()
+                candidate = self.write(
+                    client,
+                    "refunds",
+                    "cancellation-refund",
+                    session,
+                    {
+                        "payment_intent": session["intent"],
+                        "amount": due,
+                        "metadata[alice_cancellation]": session["binding"],
+                    },
+                )
+            else:
+                candidate = active[0]
+            refund_id = candidate.get("id")
+            verified(isinstance(refund_id, str) and re.fullmatch(r"re_[A-Za-z0-9]+", refund_id))
+            refund = response_data(client.get("refunds/" + refund_id))
+            verified(
+                refund.get("id") == refund_id
+                and refund.get("object") == "refund"
+                and refund.get("livemode") is not True
+                and refund.get("payment_intent") == session["intent"]
+                and refund.get("charge") == charge["id"]
+                and refund.get("currency") == offer["currency"].lower()
+                and type(refund.get("amount")) is int
+                and refund["amount"] == due
+                and (refund.get("metadata") or {}).get("alice_cancellation") == session["binding"]
+            )
+            state = refund.get("status")
+            verified(state in {"pending", "requires_action", "succeeded", "failed", "canceled"})
+            if state != "succeeded":
+                return {"processor": state}
+            _, final_charge = self._payment(client, session, offer, after_sale=True)
+            verified(final_charge["id"] == charge["id"])
+            if final_charge["amount_refunded"] != due:
+                return {"processor": "pending"}
+            return {
+                "processor": "succeeded",
+                "refunded_minor": due,
+                "net_minor": offer["total_minor"] - due,
+            }
 
     def perform(self, operation, session, offer):
         fields = {

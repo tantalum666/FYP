@@ -4,6 +4,7 @@ import "./live-flight-checkout.css";
 import { NuiteeSandboxCard } from "./NuiteeSandboxCard";
 import { fareRule, IssuedTestTicket } from "./IssuedTestTicket";
 import { FareComparison, type ComparedFares, type FareMetric } from "./FareComparison";
+import { FlightCancellation, type Cancellation } from "./FlightCancellation";
 import { MarketFareOption } from "./MarketFareOption";
 import type { ItineraryCalendar } from "./TicketCalendar";
 import { LiveFlightPassengerForm } from "./LiveFlightPassengerForm";
@@ -74,7 +75,8 @@ export type LiveCheckout = {
   test_travellers?: string[];
   itinerary_calendar?: ItineraryCalendar;
   fare_comparison?: ComparedFares;
-  refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null;
+  cancellation?: Cancellation;
+  refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null; destination?:string;
     as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
   source?: Source;
@@ -259,7 +261,7 @@ export function LiveFlightCheckout({
         pending = false;
       }
     };
-    const agencyPending = view.settlement === "agency_sandbox" && ["processing","uncertain","ticketed_payment_pending","paid_pending_ticket"].includes(view.state);
+    const agencyPending = view.settlement === "agency_sandbox" && ["processing","uncertain","ticketed_payment_pending","paid_pending_ticket","air_cancel_pending","air_refund_pending"].includes(view.state);
     const timer = agencyPending || [
       "waiting_source",
       "seller_verification",
@@ -331,10 +333,25 @@ export function LiveFlightCheckout({
       {view.market ? t("Open LetsFG offer", "打开 LetsFG 报价") : t("Open original Kiwi offer", "打开 Kiwi 原报价")}
     </a>
   );
+  if (view.cancellation) return <FlightCancellation value={view.cancellation} t={t} charge={receipt?.charged_minor}
+    currency={receipt?.currency ?? "HKD"} count={receipt?.ticket_numbers?.length ?? 0}
+    busy={busy} error={error} check={()=>void act("status")}/>;
   if (agency && view.state === "completed" && selected && receipt?.ticket_numbers?.length &&
       receipt.pnr && receipt.charged_minor != null && !receipt.last_verified) {
     return <IssuedTestTicket fare={selected} receipt={receipt} estimate={view.refund_estimate} t={t} busy={busy}
       check={() => void act("status")} quoteRefund={() => void act("refund_quote")} error={error}
+      cancelTickets={()=>void run(async()=>{
+        const estimate=view.refund_estimate;
+        if(!estimate || estimate.expired || estimate.refund_minor==null || estimate.penalty_minor==null)return;
+        const next=await request<LiveCheckout>(`${root}/${view.id}/agency-test-cancellation`,{method:"POST",
+          body:JSON.stringify({conversation_id:chat,version:view.version,expires:estimate.expires,currency:estimate.currency,
+            refund_minor:estimate.refund_minor,penalty_minor:estimate.penalty_minor,
+            confirm_cancel_all_test_tickets:true,accept_possible_zero_refund:true})});
+        if(alive.current){
+          onUpdate(chat,next);
+          if(!next.cancellation)setError(t("The cancellation estimate changed. Review the updated terms.","退票估价已更新，请核对最新条款。"));
+        }
+      })}
       calendar={view.itinerary_calendar} previewCalendar={() => void act("calendar_preview")}
       saveCalendar={() => void act("calendar_save")} onOpenCalendar={onOpenCalendar} />;
   }
