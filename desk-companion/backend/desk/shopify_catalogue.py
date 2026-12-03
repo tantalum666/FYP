@@ -1,7 +1,7 @@
 """Keep buyer-scoped catalogue offers in memory until their short merchant-data expiry."""
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 import hashlib
 import re
@@ -11,6 +11,7 @@ import unicodedata
 
 from .calendar import iso
 from .conversation import Conversations
+from .shop_guest_checkout import CheckoutChoice, GuestReference, ShopGuestCheckout
 from .shopify_catalog_provider import CatalogQuery, GlobalCatalog
 from .store import DomainError, encode
 
@@ -26,6 +27,7 @@ class Search:
     checked: str
     expires: str
     deadline: float
+    guests: dict = field(default_factory=dict)
 
 
 class ShopCatalogue:
@@ -33,6 +35,7 @@ class ShopCatalogue:
         self.runtime = runtime
         self.clock = clock
         self.api = GlobalCatalog()
+        self.guest = ShopGuestCheckout()
         self.rows = OrderedDict()
         self.lock = RLock()
         self.timer = None
@@ -162,7 +165,74 @@ class ShopCatalogue:
                 "price_changed": (offer["amount_minor"], offer["currency"])
                 != (selected["offer"]["amount_minor"], selected["offer"]["currency"]),
                 "within_unit_budget": under,
+                "guest_checkout_available": bool(
+                    latest["domain"]
+                    and latest["domain"] == selected["domain"]
+                    and offer["available"] is True
+                    and under
+                ),
             }
+
+    def checkout(self, principal, chat, token, number, quantity, *, choice=None):
+        scope = self._scope(principal, chat)
+        with self.lock:
+            entry = self.rows.get(token)
+            if not entry or entry.scope != scope or entry.deadline <= self.clock():
+                raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
+            if not 1 <= number <= len(entry.rows) or not 1 <= quantity <= 20:
+                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            selected = entry.rows[number - 1]
+            ref = entry.guests.get((number, quantity))
+            if choice is None and (not ref or not ref.checkout_id):
+                raise DomainError("SHOP_CHECKOUT_NOT_OPEN", 404)
+            if not ref:
+                ref = entry.guests[number, quantity] = GuestReference()
+            if ref.busy:
+                raise DomainError("SHOP_CHECKOUT_BUSY", 409)
+            ref.busy = True
+
+        def guard():
+            if self._scope(principal, chat) != scope:
+                raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+            with self.lock:
+                if self.rows.get(token) is not entry or entry.deadline <= self.clock():
+                    raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
+
+        try:
+            if ref.checkout_id:
+                ident, data = self.guest.read(selected, quantity, ref.checkout_id)
+            else:
+                latest = self.api.inspect(selected, entry.query, entry.language)
+                if (
+                    not latest
+                    or latest["ids"][1:] != selected["ids"][1:]
+                    or not selected["domain"]
+                    or latest["domain"] != selected["domain"]
+                ):
+                    raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+                offer = latest["offer"]
+                if (
+                    offer["available"] is not True
+                    or (choice.unit_minor, choice.currency)
+                    != (offer["amount_minor"], offer["currency"])
+                    or (
+                        entry.query.max_unit_minor is not None
+                        and (
+                            offer["currency"] != entry.query.currency
+                            or offer["amount_minor"] > entry.query.max_unit_minor
+                        )
+                    )
+                ):
+                    raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+                guard()
+                ident, data = self.guest.create(latest, quantity, entry.query.country, ref.key)
+            guard()
+            with self.lock:
+                ref.checkout_id = ident
+            return {**data, "expires": entry.expires}
+        finally:
+            with self.lock:
+                ref.busy = False
 
 
 _DIRECT = re.compile(
@@ -259,7 +329,7 @@ def routes(runtime, authenticated):
         prefix="/api/assistant/shopify-catalog", dependencies=[Depends(authenticated)]
     )
 
-    def access(token, request, principal, conversation_id, number=None):
+    def authorized(token, request, principal, conversation_id):
         who = {**principal, "session": request.cookies.get("desk_companion_session")}
         runtime.personal_context.require_visible(who)
         chat = runtime.voice.conversations.entries.get(conversation_id)
@@ -269,16 +339,23 @@ def routes(runtime, authenticated):
             or not re.fullmatch("[a-f0-9]{32}", token)
         ):
             raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
-        value = (
-            runtime.shop_catalogue.read(who, chat, token)
-            if number is None
-            else runtime.shop_catalogue.inspect(who, chat, token, number)
-        )
+        return who, chat
+
+    def response(value):
         if not value:
             raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
         return JSONResponse(
             value, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
         )
+
+    def access(token, request, principal, conversation_id, number=None):
+        who, chat = authorized(token, request, principal, conversation_id)
+        value = (
+            runtime.shop_catalogue.read(who, chat, token)
+            if number is None
+            else runtime.shop_catalogue.inspect(who, chat, token, number)
+        )
+        return response(value)
 
     @router.get("/{token}")
     def listing(
@@ -295,5 +372,33 @@ def routes(runtime, authenticated):
         principal=Depends(authenticated),
     ):
         return access(token, request, principal, conversation_id, number)
+
+    @router.post("/{token}/choices/{number}/checkout")
+    def open_checkout(
+        token: str,
+        number: int,
+        conversation_id: str,
+        choice: CheckoutChoice,
+        request: Request,
+        principal=Depends(authenticated),
+    ):
+        who, chat = authorized(token, request, principal, conversation_id)
+        return response(
+            runtime.shop_catalogue.checkout(
+                who, chat, token, number, choice.quantity, choice=choice
+            )
+        )
+
+    @router.get("/{token}/choices/{number}/checkout")
+    def read_checkout(
+        token: str,
+        number: int,
+        conversation_id: str,
+        quantity: int,
+        request: Request,
+        principal=Depends(authenticated),
+    ):
+        who, chat = authorized(token, request, principal, conversation_id)
+        return response(runtime.shop_catalogue.checkout(who, chat, token, number, quantity))
 
     return router

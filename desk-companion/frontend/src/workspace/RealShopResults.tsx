@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
+import { ShopGuestCheckout } from "./ShopGuestCheckout";
 
 export type RealShopQuery = {
   query: string;
@@ -33,6 +34,7 @@ type CheckedOffer = Offer & {
   expires: string;
   price_changed: boolean;
   within_unit_budget: boolean;
+  guest_checkout_available: boolean;
 };
 
 const markets = [
@@ -339,6 +341,18 @@ export function RealShopResults({
                   </a>
                 )}
               </div>
+              {detail.guest_checkout_available && (
+                <ShopGuestCheckout
+                  key={detail.number + "/" + detail.checked_at}
+                  path={root + "/choices/" + detail.number + "/checkout"}
+                  query={query}
+                  unit={detail.amount_minor}
+                  currency={detail.currency}
+                  expires={expires}
+                  t={t}
+                  recheck={() => void inspect(detail.number)}
+                />
+              )}
             </section>
           )}
           {error && (

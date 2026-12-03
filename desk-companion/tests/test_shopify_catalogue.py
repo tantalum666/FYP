@@ -19,6 +19,7 @@ class Catalog:
         self.amount = 2499
         self.currency = "HKD"
         self.seller = "gid://shopify/Shop/412"
+        self.domain = "fixture-stationery.myshopify.com"
         self.variant_id = "gid://shopify/ProductVariant/37"
         self.on_detail = None
         self.fail = False
@@ -45,6 +46,7 @@ class Catalog:
             "seller": {
                 "id": self.seller,
                 "name": "Fixture Stationery",
+                "domain": self.domain,
                 "url": "https://stationery.example.hk",
             },
             "price": {"amount": self.amount, "currency": self.currency},

@@ -6,6 +6,12 @@
 
 课堂版使用同一对话和独立测试资料。购物从清单、核价和确认走到商家订单及实扣，机票从往返和托运行李走到一次确认、票号、订座编号和同单扣款。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
 
+### 12 月 3 日 · 查价与买下后的去向
+
+在已有购物回执上可按原清单和原商家重新核价。新价格、配送费和新付款各自核对。公开商家的单件价、课堂商店的整单应付金额以及航班的全体旅客含行李价在界面上明确标识。机票可比较整单总价和实际在途时间，重新核价后由用户确认。购后可查回商品、实扣或退款，核实名下客票，并从票据保存去程和回程到私人日历。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+真实商品可在原款式上索取访客结账明细，查看商家币种、各项金额、全部提示和条款，在同一结账单继续。
+
 ## 2 December 2026 · 叫名、接话与语音恢复
 
 开启本地唤醒后，准备监听时说出的名字也应被本地识别。Alice 播放答复时要区分环境音和用户真正开口打断。一次云端答复超时后，已开启的本地唤醒自动恢复，下次叫名才发起新的付费连接。首页的字幕、等待和播放提示切换时保持操作区稳定。[验收](output/qa/2026-12-02-voice-stability/verification.md)
@@ -360,7 +366,3 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 Li Wenhua's webcam monitor provides a local single-reference geometric comparison alongside the existing three-pose daily coaching engine. The maintained CLI and labelled replay evaluator share the desk observation format. The measured signals, public-clip inference and human-validation boundary are recorded in the [contribution verification](output/qa/2026-11-30-li-posture-monitor/verification.md).
 
 Classroom attendees can browse real test-store choices by delivered price and adjust an unpaid basket before confirmation. The same chat also offers a structured flight search when model access is limited. [Classroom checkout evidence](output/qa/2026-12-03-classroom-commerce/verification.md).
-
-### 12 月 3 日 · 查价与买下后的去向
-
-在已有购物回执上可按原清单和原商家重新核价。新价格、配送费和新付款各自核对。公开商家的单件价、课堂商店的整单应付金额以及航班的全体旅客含行李价在界面上明确标识。机票可比较整单总价和实际在途时间，重新核价后由用户确认。购后可查回商品、实扣或退款，核实名下客票，并从票据保存去程和回程到私人日历。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)

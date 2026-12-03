@@ -124,6 +124,19 @@ def label(value):
     return value.strip()
 
 
+def seller_link(value, product_url, merchant_host=None):
+    link = public_link(value)
+    if not link:
+        return None
+    destination = urlsplit(link).hostname
+    if destination in {urlsplit(product_url).hostname, merchant_host} or any(
+        destination == base or destination.endswith("." + base)
+        for base in ("shopify.com", "myshopify.com", "shop.app", "shop.com")
+    ):
+        return link
+    return None
+
+
 def merchant_variant(product, raw):
     if not isinstance(product, dict) or not isinstance(raw, dict):
         return None
@@ -152,18 +165,15 @@ def merchant_variant(product, raw):
         or currency not in CURRENCIES
     ):
         return None
-    checkout = public_link(raw.get("checkout_url"))
-    if checkout:
-        shop_url = public_link(seller.get("url"))
-        allowed = {urlsplit(product_url).hostname}
-        if shop_url:
-            allowed.add(urlsplit(shop_url).hostname)
-        destination = urlsplit(checkout).hostname
-        if destination not in allowed and not any(
-            destination == base or destination.endswith("." + base)
-            for base in ("shopify.com", "myshopify.com", "shop.app", "shop.com")
-        ):
-            checkout = None
+    shop_url = public_link(seller.get("url"))
+    checkout = seller_link(
+        raw.get("checkout_url"), product_url, urlsplit(shop_url).hostname if shop_url else None
+    )
+    domain = seller.get("domain")
+    if not isinstance(domain, str) or not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com", domain
+    ):
+        domain = None
     candidate = {
         "title": title,
         "variant": name or title,
@@ -173,7 +183,7 @@ def merchant_variant(product, raw):
         "currency": currency,
         "available": stock if type(stock) is bool else None,
     }
-    media = product.get("media") or []
+    media = product.get("media") if isinstance(product.get("media"), list) else []
     image = next(
         (
             public_link(m.get("url"))
@@ -188,7 +198,7 @@ def merchant_variant(product, raw):
     if image:
         candidate["image"] = image
     # The checkout URL is released to the buyer only following a current lookup of this exact seller and variant.
-    return {"ids": tuple(keys), "offer": candidate, "checkout": checkout}
+    return {"ids": tuple(keys), "offer": candidate, "checkout": checkout, "domain": domain}
 
 
 class GlobalCatalog:
