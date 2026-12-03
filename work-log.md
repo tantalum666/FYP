@@ -1539,3 +1539,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 实际核对了 HK$32 笔记本订单和原卡实扣，双人往返一次确认、两张测试票、每人 23 公斤托运及一笔 HK$10,612.68 测试付款。自然文字输入分别选中 Nuitée 测试票源和真实 LetsFG 查询。日历只预览，已从日常购买记录核验原票。最终后端 3,327 项通过、3 项跳过，前端 450 项、类型检查、构建通过。本轮部署对象为日常 Mac，实时 A3 音频受当日既有额度约束。
 
 [日常验收](output/qa/2026-12-03-everyday-purchases/verification.md) · [匿名回执](output/qa/2026-12-03-everyday-purchases/receipts.json) · [PR #203](https://github.com/tantalum666/FYP/pull/203)。
+
+## 2026-12-03 晚 · 日常 Mac 本人手动测试
+
+22:26 的拒绝发生在连接供应商之前，原因为固定语音预留高于本机可用数额。已在日常 8831 安装 `0ba88ab5`，启用手动测试只记用量。通过真实 GPT-Live 1.1／A3 v9 发送合成普通话短句并收到「紫色雨伞」语音，浏览器播放 1.9 秒，原请求有最终用量回执。204 项相关后端测试、450 项前端测试、类型检查、构建和受影响文件的 Ruff 检查通过。[验收](output/qa/2026-12-03-owner-testing/verification.md)。
