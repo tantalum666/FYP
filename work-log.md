@@ -1531,3 +1531,11 @@ The final normal call used one keyword and one real A3 connection. It retained t
 修复打字说「选含托运行李总价最低的那班，帮我核价」会重新搜索的问题。旧版在相同三轮对话中建立两份查询、零扣款。新版保留同一份成田与羽田查询，沿用 12 月 17 日至 22 日、两位成人及每人至少 20 公斤托运。供应商返回 20 项，核价后买家确认一次。原航空订单查回两个独立 13 位测试客票号，原测试卡只扣 HK$10,612.68。另一次直接在购物对话中改数量和预算，HK$33 改为 HK$21 商品加 HK$8 运费，商家与支付方只收取一笔 HK$29。
 
 日常 Mac、原 iPhone 17 Pro 模拟器及课堂端均已读回 `8b2ae611`。本版后端 3,324 项通过、4 项跳过，前端 450 项、类型检查和构建通过。95.16 秒主片与 72.60 秒自然对话实录都装入同一份离线 HTML，并在 Mac 上用 Chrome、Edge 和 WebKit 实际离线播放。当前 Pi 仍沿用此前最后一条设备记录。[软件验收](output/qa/2026-12-03-classroom-commerce/verification.md#current-software-and-teaching-kit) · [集成记录](https://github.com/tantalum666/FYP/pull/202)。
+
+## 2026-12-03 晚 · 把演示购买并入日常 Mac
+
+用户指定原日常网页作为唯一在线入口。Mac 的 `0d982938` 在 8831 提供测试购物和机票入口，以及原有真实卖方查询。原 Chrome 标签已显示两个测试按钮，旧 8841 停止监听，两种 Mac 快捷方式与离线播放器的在线入口均指向日常对话。商店在本机作为后台卖方运行，登录时的一次性启动检查只准备已登记的测试商户。旧测试数据库完好保留。
+
+实际核对了 HK$32 笔记本订单和原卡实扣，双人往返一次确认、两张测试票、每人 23 公斤托运及一笔 HK$10,612.68 测试付款。自然文字输入分别选中 Nuitée 测试票源和真实 LetsFG 查询。日历只预览，已从日常购买记录核验原票。最终后端 3,327 项通过、3 项跳过，前端 450 项、类型检查、构建通过。本轮部署对象为日常 Mac，实时 A3 音频受当日既有额度约束。
+
+[日常验收](output/qa/2026-12-03-everyday-purchases/verification.md) · [匿名回执](output/qa/2026-12-03-everyday-purchases/receipts.json) · [PR #203](https://github.com/tantalum666/FYP/pull/203)。
