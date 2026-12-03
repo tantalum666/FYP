@@ -13,7 +13,7 @@ from .store import DomainError
 def quote_demo(runtime):
     store = runtime.shop_orders.classroom_provider
     flight = runtime.live_flight_checkouts
-    if not store or not flight.classroom or not flight.agency_card:
+    if not store or not flight.agency_card:
         raise DomainError("CLASSROOM_COMMERCE_DISABLED", 409)
     sku = "FYP-CLASS-A5-DOT"
     basket = store.quote(ShopQuery(product=sku, quantity=1, currency="HKD"))

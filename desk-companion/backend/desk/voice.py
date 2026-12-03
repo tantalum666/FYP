@@ -343,12 +343,13 @@ class VoiceService:
         instructions += self.runtime.permissions.instructions(principal)
         from . import voice_commerce
         if isinstance(protocol, OpenAILiveProtocol):
-            protocol.classroom_quotes = mode == "voice" and voice_commerce.available(self.runtime, principal)
+            protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
-                instructions += (" In this classroom, the owner can request a test shopping basket or flights by voice. "
+                instructions += (" The owner can ask for a private shopping or flight quote in this conversation. "
                                  "Use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
                                  "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
-                                 "with the owner's exact route, dates, party and checked baggage. Ask when essential details "
+                                 "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
+                                 "For flights follow the spoken choice of live or test inventory and retain it during clarifications. Ask when essential details "
                                  "are missing. Read the grounded spoken_summary once, then let the owner select or confirm on screen. "
                                  "Purchases use a separate private confirmation.")
         conversation = None

@@ -2,7 +2,7 @@
 
 ## 3 December 2026
 
-The everyday Mac, original iPhone Simulator and separate teacher desk all run the `8b2ae611` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
+The everyday Mac runs `0d982938`. The buying demonstration, live seller queries and purchase history use its regular conversation on port 8831. The previous dedicated classroom service has been retired. The original iPhone Simulator was last verified on `8b2ae611`. The original Pi was last verified on 26 November. [Everyday Mac acceptance](../../output/qa/2026-12-03-everyday-purchases/verification.md).
 
 | Journey | Observed result | Open production dependency |
 | --- | --- | --- |

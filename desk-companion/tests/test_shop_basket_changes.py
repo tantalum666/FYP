@@ -319,7 +319,7 @@ def test_incomplete_edit_stays_held_and_paid_basket_never_adds_another_order(des
     assert after["error"] == "SHOP_BASKET_ALREADY_PAID" and len(woo.orders) == 1
 
 
-def test_classroom_buttons_reuse_auth_and_scope_but_do_not_call_a_language_model(desk):
+def test_enrolled_daily_shop_reuses_auth_and_scope_without_a_language_model(desk, monkeypatch):
     client, runtime, woo, model = desk
 
     def submit(key, body):
@@ -330,10 +330,15 @@ def test_classroom_buttons_reuse_auth_and_scope_but_do_not_call_a_language_model
         )
 
     browse = {"message": "逛逛商店", "language": "zh", "classroom_query": "browse_shop"}
-    assert submit("everyday-mode", browse).status_code == 403
+    snapshot = client.get("/api/workspace").json()
+    assert not snapshot.get("classroom_commerce")
+    assert snapshot["test_purchases"] == {"shop": True, "flights": False}
+    with monkeypatch.context() as off:
+        off.setattr(runtime.shop_orders, "enabled", False)
+        assert submit("unenrolled-shop", browse).status_code == 403
+        assert not client.get("/api/workspace").json()["test_purchases"]["shop"]
     ordinary = submit("ordinary-test-store", {"message": "逛逛测试商店", "language": "zh"})
     assert ordinary.json()["shopping_order"]["state"] == "choosing" and not model.requests
-    runtime.live_flight_checkouts.classroom = True
     response = submit("guided-browse", browse)
     response.raise_for_status()
     chat = response.json()["conversation_id"]

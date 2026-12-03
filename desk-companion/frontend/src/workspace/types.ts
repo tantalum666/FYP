@@ -50,6 +50,7 @@ export interface PostureSnapshot {
 }
 export interface WorkspaceSnapshot {
   classroom_commerce?: boolean;
+  test_purchases?: { shop: boolean; flights: boolean };
   home_history?: { enabled: boolean; generation: number };
   initiative?: {
     revision?: number;

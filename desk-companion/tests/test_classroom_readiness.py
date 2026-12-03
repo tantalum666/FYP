@@ -1,12 +1,23 @@
 """The teaching-day probe verifies current prices without opening a money operation."""
 
 from datetime import UTC, datetime
+from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
 
 from desk import classroom_readiness
 from desk.store import DomainError
+
+
+def test_default_launcher_points_at_the_existing_daily_desk(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts" / "classroom_commerce.py"
+    result = subprocess.run([sys.executable, str(script)], cwd=tmp_path, capture_output=True,
+                            text=True, timeout=5, check=True)
+    assert result.stdout.strip() == "http://127.0.0.1:8831/?page=assistant&conversation=open"
+    assert not any(tmp_path.iterdir())
 
 
 def seller(sku="FYP-CLASS-A5-DOT"):
@@ -60,5 +71,8 @@ def test_probe_reprices_real_route_spec_and_requires_its_actual_basket(monkeypat
         classroom_readiness.quote_demo(rt)
     assert checked == [True]
     rt.live_flight_checkouts.classroom = False
+    rt.shop_orders.classroom_provider = seller()
+    assert classroom_readiness.quote_demo(rt)["shopping"]["total_minor"] == 3200
+    rt.live_flight_checkouts.agency_card = None
     with pytest.raises(DomainError, match="CLASSROOM_COMMERCE_DISABLED"):
         classroom_readiness.quote_demo(rt)

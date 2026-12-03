@@ -23,7 +23,9 @@ _TEST = re.compile(
     re.I,
 )
 _REAL = re.compile(
-    r"真实|真實|实单|實單|(?:不要|不用|别用|別用)(?:\s*(?:Nuit[ée]e|LetsFG)\s*|.{0,3})(?:测试|測試|沙盒|sandbox)|\b(?:real|live) (?:flight|fare|booking)|\bnot (?:a )?(?:test|sandbox)",
+    r"真实|真實|实单|實單|(?:不要|不用|别用|別用)(?:\s*(?:Nuit[ée]e|LetsFG)\s*|.{0,3})(?:测试|測試|模拟|模擬|沙盒|sandbox)|"
+    r"\b(?:real|live) (?:flight|fare|booking)|\b(?:not|no|without|avoid|(?:do not|don['’]t) (?:use|want)) "
+    r"(?:(?:a|the|any) )?(?:test|sandbox|simulated)\b",
     re.I,
 )
 _FLIGHT = re.compile(r"机票|機票|航班|机场|機場|\b(?:flights?|airports?|airfare|tickets?)\b", re.I)
@@ -62,7 +64,14 @@ def real_fare_requested(message):
     return bool(_REAL.search(message))
 
 
-def nuitee_test_requested(message, chat, *, classroom=False):
+_TEST_PAYMENT = re.compile(
+    r"(?:测试|測試|演示|模拟|模擬)(?:卡|付款|支付|购票|購票|航班|[机機]票|[买買订訂][机機]?票)|"
+    r"沙盒|[试試][买買]|\b(?:sandbox|test (?:card|payments?|purchases?|flights?|tickets?|bookings?)|"
+    r"demo (?:booking|flight)|simulated payment)\b", re.I,
+)
+
+
+def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
     """A test account must never substitute for a real travel request."""
     for text in [
         message,
@@ -78,6 +87,10 @@ def nuitee_test_requested(message, chat, *, classroom=False):
             r"课堂(?:演示|沙盒)|課堂(?:演示|沙盒)|\bclassroom (?:demo|sandbox)\b", text, re.I
         ):
             return not re.search(r"\bLetsFG\b", text, re.I)
+        if (classroom and enrolled and (text == message or _FLIGHT.search(text))
+                and not re.search(r"LetsFG|Nuit[ée]e", text, re.I)
+                and _TEST_PAYMENT.search(text)):
+            return True
         if (
             not classroom
             and re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I)
@@ -87,6 +100,18 @@ def nuitee_test_requested(message, chat, *, classroom=False):
         if (_FLIGHT.search(text) and not _airport_choice(text)) or _TEST.search(text):
             return False
     return False
+
+
+def checkout_seller(message, chat, *, test_only=False, enrolled=False):
+    """Resolve voice and text quotes against the buyer's requested inventory."""
+    if test_only and real_fare_requested(message):
+        raise DomainError("FLIGHT_CLASSROOM_TEST_ONLY", 409)
+    agency = test_only or nuitee_test_requested(message, chat, classroom=True, enrolled=enrolled)
+    if agency or nuitee_test_requested(message, chat):
+        return "nuitee_sandbox", agency
+    if not real_fare_requested(message) and (explicit_test(message, chat) or _TEST_PAYMENT.search(message)):
+        raise DomainError("FLIGHT_TEST_SELLER_UNAVAILABLE", 409)
+    return "letsfg", False
 
 
 def accepted_airports(arguments, message, chat):

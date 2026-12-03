@@ -69,8 +69,16 @@ def validate_form(runtime, payload, principal):
         or payload.voice_steer or payload.voice_origin_ref or payload.steer_run_id or payload.catch_up_ref
         or (payload.basket_change and not payload.basket_edit_target)):
         raise DomainError("AMBIGUOUS_COMMERCE_REVIEW", 409)
-    if payload.classroom_query and not runtime.live_flight_checkouts.classroom:
+    if payload.classroom_query == "browse_shop" and not runtime.shop_orders.enabled:
         raise DomainError("CLASSROOM_COMMERCE_DISABLED", 403)
+    if (payload.classroom_query and payload.classroom_query != "browse_shop"
+            and not runtime.live_flight_checkouts.test_purchase_available):
+        raise DomainError("CLASSROOM_COMMERCE_DISABLED", 403)
+    if payload.classroom_query and (
+        shopify_catalogue.seller_intent(payload.message) if payload.classroom_query == "browse_shop"
+        else market_search.real_fare_requested(payload.message)
+    ):
+        raise DomainError("AMBIGUOUS_COMMERCE_REVIEW", 409)
 
 
 def turn(runtime, payload, principal, chat, *, key=None):
@@ -81,7 +89,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
             if problem.code=="PRICE_WATCH_PURCHASE_STARTED":
                 return {"kind":"purchase_history","mode":"local","purchase_filter":"all","saved":False,
                         "message":"已打开关联的购买记录。" if payload.language=="zh" else "The linked purchase is in your purchase history."}
-            if problem.code not in {"PRICE_WATCH_ABOVE_TARGET","PRICE_WATCH_SOURCE_CHANGED","PRICE_WATCH_EXPIRED","PRICE_WATCH_INACTIVE"}:raise
+            if problem.code not in {"PRICE_WATCH_ABOVE_TARGET","PRICE_WATCH_SOURCE_CHANGED","PRICE_WATCH_EXPIRED","PRICE_WATCH_INACTIVE"}:
+                raise
             return {"kind":"clarify","mode":"local","saved":False,"message":(
                 "刚核对的条件已变化或超过目标价，请查看价格提醒。" if payload.language=="zh" else
                 "The original terms changed or the new total exceeds your target. Check Price alerts.")}
@@ -194,7 +203,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
         try:
             return shopping.turn(runtime, payload, principal, chat)
         except DomainError as error:
-            if error.code!="PRICE_WATCH_PURCHASE_STARTED":raise
+            if error.code!="PRICE_WATCH_PURCHASE_STARTED":
+                raise
             return {"kind":"purchase_history","mode":"local","purchase_filter":"shop","saved":False,
                     "message":"同一份到价提醒已经有原单提交，请查看购买记录。" if payload.language=="zh" else
                     "A purchase from this price alert was already submitted. Check the original receipt."}
@@ -289,19 +299,20 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
             return shopping.clarify(error.code, lang)
         return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":row,"message":shopping.describe(row,lang)}
     if request := reply.get("market_flight_request"):
-        if runtime.live_flight_checkouts.classroom and market_search.real_fare_requested(payload.message):
-            zh = language_for(payload.message, payload.language) == "zh"
-            return {"kind": "clarify", "saved": False, "message": (
-                "这里连接的是课堂测试航班。要查真实票价，请回到日常 Alice 再发这段行程。" if zh else
-                "This classroom is connected to test inventory. Open your everyday Alice desk to check live fares."
-            )}
         try:
+            provider, agency = market_search.checkout_seller(
+                payload.message, chat, test_only=runtime.live_flight_checkouts.classroom,
+                enrolled=runtime.live_flight_checkouts.test_purchase_available,
+            )
             request = market_search.accepted_airports(request, payload.message, chat)
         except DomainError as error:
+            if error.code == "FLIGHT_CLASSROOM_TEST_ONLY":
+                return {"kind": "clarify", "saved": False, "message": (
+                    "当前连接提供的是测试航班，无法核实真实票价。" if language_for(payload.message, payload.language) == "zh"
+                    else "The connected test inventory cannot verify a live fare."
+                )}
             return {"mode":"local", "kind":"clarify", "saved":False, "error":error.code,
                     "message":flights.failure(error.code,language_for(payload.message,payload.language))}
-        agency = runtime.live_flight_checkouts.classroom or market_search.nuitee_test_requested(payload.message, chat, classroom=True)
-        provider = "nuitee_sandbox" if agency or market_search.nuitee_test_requested(payload.message, chat) else "letsfg"
         if agency and not runtime.live_flight_checkouts.agency_card:
             zh = language_for(payload.message, payload.language) == "zh"
             return {"kind": "clarify", "saved": False, "message": ("这台设备尚未连接课堂测试商户。" if zh else
@@ -479,10 +490,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         context["tools"] = [tool for tool in context["tools"] if tool["name"] == "sandbox_shop_revise"]
         return "The owner selected Edit basket. Interpret this message against selected_basket. Only revise or recheck its prices, and ask if the intended change is unclear."
     if "live_flight_search" in tools:
-        classroom = (getattr(runtime.live_flight_checkouts, "classroom", False) or
-                     market_search.nuitee_test_requested(message, chat, classroom=True))
+        checkout = runtime.live_flight_checkouts
+        classroom = checkout.classroom or market_search.nuitee_test_requested(
+            message, chat, classroom=True, enrolled=checkout.test_purchase_available,
+        )
         nuitee = classroom or market_search.nuitee_test_requested(message, chat)
-        sandbox = not classroom and (test_selection or market_search.explicit_test(message, chat) and not nuitee)
+        sandbox = test_selection or (not classroom and market_search.explicit_test(message, chat) and not nuitee)
         # The owner can still work with legacy test bookings or a pinned test shortlist.
         if sandbox or revisiting_shortlist(context):
             tools.discard("live_flight_search")
@@ -512,7 +525,7 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "Never substitute fictional fares. The supplier and secure checkout verify total, baggage and consent."
         )
     if "live_flight_search" in tools and classroom:
-        instructions.append("This is the classroom test shop and travel agency. For ordinary flight purchase requests use live_flight_search for Nuitée Air test inventory. Label all fares and tickets as sandbox. Search and selection never authorize payment. The private review shows the FYP test Visa before purchase.")
+        instructions.append("This request uses the FYP test merchant. Use live_flight_search for Nuitée Air test inventory. Label these fares and tickets as sandbox. Search and selection never authorize payment. The private review shows the FYP test Visa before purchase.")
     elif "live_flight_search" in tools and market_search.nuitee_test_requested(message, chat):
         instructions.append("The owner explicitly selected the Nuitée test environment. Use live_flight_search once to open that private sandbox review. Only the owner's in-chat test Visa confirmation can start payment.")
     if "flight_purchase_review" in tools:

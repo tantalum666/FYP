@@ -176,6 +176,10 @@ def describe(row, language):
             else "The test booking ended. The hold was released, with no charge or booking reference."
         )
     messages = {
+        "FLIGHT_TEST_SELLER_UNAVAILABLE": (
+            "当前连接无法为这次试买提供测试报价。请在日常对话中选择已连接的测试票源。",
+            "The requested test fare is unavailable from this connection. Choose a connected test seller in this chat.",
+        ),
         "FLIGHT_DIFFERENT_SEARCH_TERMS": (
             "这几段行程的条件不一致。请告诉我要查哪天、从哪里飞到哪里；同一行程可以同时查多个机场。",
             "Those searches have different trip details. Which date and route should I use? I can compare several airports for the same trip.",

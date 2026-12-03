@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 
 from .store import DomainError, encode
-from .tool_policy import CLASSROOM_VOICE_QUOTES, discard_unapproved, execute_tool, kind_for, owner_message
+from .tool_policy import discard_unapproved, execute_tool, kind_for, owner_message, voice_quote_allowed
 
 
 @dataclass
@@ -159,7 +159,7 @@ class ToolDispatcher:
                 call_key,
                 scope=self.session_id + "\n" + call.event["id"],
                 allow_memory=self.allow_memory,
-                principal=self.principal if self.classroom_quotes and call.event["name"] in CLASSROOM_VOICE_QUOTES else None,
+                principal=self.principal if voice_quote_allowed(call.event["name"], self.classroom_quotes) else None,
                 language=self.language,
                 channel="voice",
             )

@@ -1236,3 +1236,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-03 · 对话内重新核价
 
 对当前航班的价格排序与重新核价沿用同一份已授权查询。单纯问哪班最便宜时只比较，指定按偏好选定或核价时才向原卖方刷新实际报价。变更出发地、日期、舱位或行李条件仍需重新查对应行程。扣款继续依据最新整单价格单独确认。[实测与供应商回执](output/qa/2026-12-03-classroom-commerce/verification.md#a-buyer-adds-the-airports-and-asks-for-the-lowest-price)
+
+## 2026-12-03 晚 · 所有购物和机票功能进入日常 Mac
+
+用户指定教学与自用共用日常 Mac，取代当日上午把独立课堂网页作为使用入口的安排。8831 保留正常会话、账号和已有记录，测试收款按本机登记的商户和票源开放。明确的真实查询沿用原卖方。历史测试回执与离线录像保留，原 8841 教学服务已停止。[决定与实测](output/qa/2026-12-03-everyday-purchases/verification.md)。

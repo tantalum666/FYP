@@ -1,4 +1,4 @@
-"""Start the ordinary Alice app with a dedicated classroom store, traveller and database."""
+"""Find everyday Alice, check its test merchants, or run an isolated developer fixture."""
 
 import argparse
 import json
@@ -22,18 +22,17 @@ SHARED_SETTINGS = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--source-env", type=Path, required=True, help="Existing Alice service environment"
+        "--source-env", type=Path, help="Existing Alice service environment"
     )
     parser.add_argument(
         "--merchant-config",
         type=Path,
-        required=True,
         help="Classroom-only Woo and Stripe test enrolment",
     )
     parser.add_argument(
-        "--state", type=Path, required=True, help="Separate classroom data directory"
+        "--state", type=Path, help="Data directory for an isolated test fixture"
     )
-    parser.add_argument("--port", type=int, default=8841)
+    parser.add_argument("--port", type=int, help="Explicit loopback port for an isolated developer fixture")
     parser.add_argument(
         "--voice",
         action="store_true",
@@ -48,6 +47,13 @@ def main():
         help="Get a current delivered notebook quote and a repriced return fare. Creates no order.",
     )
     args = parser.parse_args()
+    if args.port is None and not (args.check or args.check_demo):
+        print("http://127.0.0.1:8831/?page=assistant&conversation=open")
+        return
+    if not args.source_env or not args.merchant_config:
+        parser.error("Provide the enrolled test merchant and the source environment for this check or fixture.")
+    if args.port is not None and not args.state:
+        parser.error("An isolated fixture requires its own --state directory.")
     os.umask(0o077)
     for key in list(os.environ):
         if key.startswith("DESK_"):
@@ -70,10 +76,11 @@ def main():
             os.environ[key] = " ".join(shlex.split(value))
     if not os.getenv("DESK_OPENAI_DAILY_LEDGER"):
         parser.error("The shared daily and monthly API budget ledger is required.")
-    if args.state.resolve() == args.source_env.resolve().parent or args.port == 8831:
+    if (args.state and args.state.resolve() == args.source_env.resolve().parent) or args.port == 8831:
         parser.error("Choose the classroom directory and port, separate from the everyday desk.")
     os.environ.update(
-        DESK_CLASSROOM_COMMERCE="1",
+        DESK_CLASSROOM_COMMERCE="0" if args.check or args.check_demo else "1",
+        DESK_CLASSROOM_MERCHANT_CONFIG=str(args.merchant_config.resolve()),
         DESK_WOO_SANDBOX_CONFIG=str(args.merchant_config.resolve()),
         DESK_AUTO_OWNER="1",
         DESK_TEXT_BACKGROUND="0",

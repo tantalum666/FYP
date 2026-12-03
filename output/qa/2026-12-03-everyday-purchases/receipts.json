@@ -1,0 +1,75 @@
+{
+  "application": "0d982938cd8cf7980b91c40fd6ad40066296e4d8",
+  "normal_web_port": 8831,
+  "dedicated_classroom_mode": false,
+  "shop": {
+    "delivered_hkd": 32,
+    "delivery_hkd": 8,
+    "woocommerce_paid": true,
+    "stripe_test_charge_captured": true
+  },
+  "flight": {
+    "adults": 2,
+    "distinct_tickets": 2,
+    "kg_per_adult": 23,
+    "airports_compared": [
+      "NRT",
+      "HND"
+    ],
+    "one_test_card_capture_hkd": 10612.68,
+    "one_buyer_approval": true,
+    "matched_original_ticket_numbers": true,
+    "booking_status": "CONFIRMED"
+  },
+  "private_calendar_directions_previewed": 2,
+  "calendar_write": false,
+  "verified_in_purchase_history": true,
+  "live_charges": 0,
+  "original_website_unchanged": true,
+  "old_classroom_listener": false,
+  "last_registered_test_merchant_check": {
+    "notebook_delivered_minor": 3200,
+    "one_adult_return_minor": 530635,
+    "currency": "HKD",
+    "purchase_submitted": false
+  },
+  "ordinary_text_sellers": [
+    {
+      "request_type": "test",
+      "provider": "nuitee_sandbox",
+      "settlement": "agency_sandbox",
+      "state": "offers",
+      "offers": 8,
+      "returned_amounts": [
+        1061268,
+        1120232
+      ]
+    },
+    {
+      "request_type": "live",
+      "provider": "letsfg",
+      "settlement": null,
+      "state": "searching",
+      "offers": 0,
+      "returned_amounts": []
+    }
+  ],
+  "test_tools_on_original_owner_tab": [
+    "逛测试商店",
+    "查测试机票"
+  ],
+  "stored_messages_and_sessions_retained": true,
+  "shop_startup": "merchant-only one-shot login helper",
+  "tests": {
+    "backend_passed": 3327,
+    "backend_skipped": 3,
+    "frontend_passed": 450,
+    "typecheck": true,
+    "production_build": true,
+    "resolved_disk_io_batches": [
+      108,
+      126
+    ],
+    "keyboard_width_px": 390
+  }
+}

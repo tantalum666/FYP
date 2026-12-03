@@ -1,26 +1,22 @@
-# Demonstrating purchases in Alice
+# Shopping and tickets in everyday Alice
 
-The classroom desk serves the normal Alice application and its conversation tools with a separate database. It connects to the enrolled WooCommerce test store and the Nuitée Air flight sandbox. A single review binds the selected items or itinerary, price and test merchant. The classroom uses the fictional adults John Doe and Jane Roe. A single-person booking retains the original John Doe fixture. The only agency payment method is Stripe's test Visa ending in 4242.
+Open [the normal Mac conversation](http://127.0.0.1:8831/?page=assistant&conversation=open). **Browse test shop** compares delivered prices from the enrolled WooCommerce test merchant. **Find test flights** searches Nuitée Air test inventory. The buttons sit in the same conversation as the owner’s regular requests and purchase history. An explicit request for a live fare uses the normal connected seller. A request such as “用测试卡帮我查往返机票” selects the FYP test merchant for the trip. A seller-specific historical review keeps its original seller.
 
-## Run an enrolled classroom desk
+An approved test purchase uses fictional traveller details and the FYP Stripe test Visa ending in 4242. The ticketing service reads the original airline booking and individual e-tickets before capturing the buyer-approved party total. Regular home, voice and private-context settings apply. The owner’s calendar prompts for a separate decision before saving each trip. [Everyday Mac receipts](../../output/qa/2026-12-03-everyday-purchases/verification.md).
 
-Start the classroom WooCommerce shop on loopback port 18993 with its basket guard and Stripe test gateway. Set up a private test merchant JSON in the format documented by the [shopping integration](conversation-shopping.md). The original desk's service environment supplies its existing API spending ledger, text credentials and opted-in Nuitée sandbox profile.
+## Enrolment and presentation-day prices
+
+On the ordinary Mac service, the private environment points `DESK_CLASSROOM_MERCHANT_CONFIG` to the existing WooCommerce/Stripe test configuration and `DESK_NUITEE_SANDBOX_PROFILE` to the existing test flight profile. The WooCommerce shop remains a local backend dependency. The signed-in workspace advertises the shop and flight actions separately. Voice exposes only eligible read-only quote tools. The buyer confirms a specific price and passenger or shopping list on screen.
+
+The normal site serves from port 8831. With no options the developer helper prints the normal conversation link. The following optional readiness check uses temporary state to reprice an A5 notebook with delivery and a return flight with checked baggage.
 
 ```sh
 PYTHONPATH=backend python scripts/classroom_commerce.py \
   --source-env /path/to/private/service.env \
-  --merchant-config /path/to/private/classroom-merchant.json \
-  --state /path/to/private/classroom-data --check
-
-PYTHONPATH=backend python scripts/classroom_commerce.py \
-  --source-env /path/to/private/service.env \
-  --merchant-config /path/to/private/classroom-merchant.json \
-  --state /path/to/private/classroom-data
+  --merchant-config /path/to/private/test-merchant.json --check-demo
 ```
 
-Build the normal frontend first. Open [the classroom conversation](http://127.0.0.1:8841/?page=assistant&conversation=open). The classroom label is visible before any purchase. Both desks share the existing day and month spending limits. For an everyday desk with `DESK_CLASSROOM_MERCHANT_CONFIG` enrolled, “课堂沙盒” explicitly selects classroom flight checkout. New test shop quotes bind to that merchant. A historical review uses its original store and account.
-
-Before a presentation, `--check-demo` checks the registered test Visa, prices one seeded A5 notebook including delivery, and reprices a current HKG–NRT return for one adult with at least 20 kg of checked baggage. It uses a temporary desk and leaves the classroom conversation and orders untouched. The JSON result reports the dates, currency and verified totals. The optional notebook seed is documented below.
+Automated integration work can explicitly pass a separate `--state` and `--port` to run disposable fixtures. On the presentation Mac the existing shortcut opens the everyday conversation. The local school materials also include a portable offline recording.
 
 ## Classroom exercise
 
@@ -34,13 +30,13 @@ The agency books the supplier's synthetic inventory using its documented `ACC_CR
 
 ## Compare and edit in the classroom conversation
 
-Choose **Browse shop** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
+Choose **Browse test shop** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
 
-**Find flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
+**Find test flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
 
 You can also give the trip over several chat messages. Give the dates, passenger count and checked baggage, then answer Alice’s airport question. After the options appear, ask “选含托运行李总价最低的那班，帮我核价。” or “Please reprice the cheapest flight including checked baggage.” The existing comparison will open the selected fare for final review. [Verified three-turn purchase](../../output/qa/2026-12-03-classroom-commerce/verification.md#a-buyer-adds-the-airports-and-asks-for-the-lowest-price).
 
-The classroom accepts one or two test adults. The two-person fare comes from the supplier’s total for that party. Alice checks the passenger manifest and matches each issued ticket to its traveller before capturing the group payment. After issuance, **Add to calendar** previews each direction in the desk calendar’s time zone. A separate calendar confirmation saves one private event per direction, with the connecting segments inside that event. The linked entries open on their actual dates.
+The enrolled test agency accepts one or two fictional adults. The two-person fare comes from the supplier’s total for that party. Alice checks the passenger manifest and matches each issued ticket to its traveller before capturing the group payment. After issuance, **Add to calendar** previews each direction in the desk calendar’s time zone. A separate calendar confirmation saves one private event per direction, with the connecting segments inside that event. The linked entries open on their actual dates.
 
 
 ## Find a previous purchase
