@@ -346,6 +346,7 @@ export function AssistantPanel({
   }, [data?.home_history?.generation, taskId]);
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
     !!data?.personal_context_visible, !suspended && !reconnecting);
+  const testPurchases = data?.test_purchases ?? (data?.classroom_commerce ? { shop: true, flights: true } : undefined);
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
   useEffect(() => {
     const controller = new AbortController();
@@ -2389,8 +2390,9 @@ export function AssistantPanel({
             </p>
           )}
           {privateOrdersVisible && !taskId && !voiceActive && (!immersive || expanded) &&
-            data?.classroom_commerce && !editedOrder &&
-            <ClassroomSearch t={t} disabled={busy || unavailable || !!pendingAction || !!chatFiles.files.length}
+            testPurchases && (testPurchases.shop || testPurchases.flights) && !editedOrder &&
+            <ClassroomSearch t={t} available={testPurchases} labelTestActions={!data?.classroom_commerce}
+              disabled={busy || unavailable || !!pendingAction || !!chatFiles.files.length}
               onSearch={(message, classroomQuery) => void send(null, {message, classroomQuery})} />}
           {editedOrder?.kind === "shop" && basketEdit && !voiceActive && (!immersive || expanded) &&
             <details className="basket-edit-controls" key={editedOrder.id + editedOrder.version}>

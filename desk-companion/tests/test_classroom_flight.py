@@ -327,6 +327,57 @@ def test_daily_desk_requires_an_explicit_classroom_flight():
     assert not nuitee_test_requested("Nuitée 测试航班", None, classroom=True)
 
 
+def test_daily_purchase_actions_and_voice_keep_the_selected_seller(agency, monkeypatch):
+    from desk import voice_commerce
+    from desk.app import COOKIE
+    from desk.flight_booking.market_search import checkout_seller
+    from desk.tool_policy import tool_visible
+
+    client, _, approval, air, merchant, _ = agency
+    runtime = client.app.state.runtime
+    flights = runtime.live_flight_checkouts
+    flights.classroom = False
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.entries[approval["conversation_id"]]
+    snapshot = client.get("/api/workspace").json()
+    assert not snapshot.get("classroom_commerce") and snapshot["test_purchases"]["flights"]
+    tools = voice_commerce.quote_tools(runtime, owner)
+    assert tool_visible("live_flight_search", True, classroom_quotes=tools)
+    assert not tool_visible("sandbox_shop_quote", True, classroom_quotes=tools)
+    assert not voice_commerce.quote_tools(runtime, {"kind": "agent"})
+    for words in ("用测试卡买机票", "试买一张机票", "Try a test card for this flight"):
+        assert checkout_seller(words, None, enrolled=True) == ("nuitee_sandbox", True)
+    for words in ("查真实票价，不用测试卡", "Don't use a test card for my flight"):
+        assert checkout_seller(words, None) == ("letsfg", False)
+    assert checkout_seller("Nuitée 沙盒航班", None) == ("nuitee_sandbox", False)
+
+    result = client.post("/api/assistant/messages", headers={"X-Operation-Id": "normal-test-search"}, json={
+        "message": "比较测试航班", "classroom_query": QUERY, "language": "zh",
+    })
+    result.raise_for_status()
+    assert result.json()["live_flight_checkout"]["settlement"] == "agency_sandbox"
+    conflicting = client.post("/api/assistant/messages", headers={"X-Operation-Id": "different-seller"}, json={
+        "message": "只查真实机票，不要模拟付款", "classroom_query": QUERY,
+    })
+    assert conflicting.status_code == 409
+    test_card, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/normal-test", {"market_flight_request": QUERY}, "用测试卡买机票", "zh"
+    )
+    assert test_card["live_flight_checkout"]["provider"] == "nuitee_sandbox"
+    live_card, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/normal-live", {"market_flight_request": QUERY}, "查真实航班", "zh"
+    )
+    assert live_card["live_flight_checkout"]["provider"] == "letsfg"
+    assert live_card["live_flight_checkout"].get("settlement") != "agency_sandbox"
+    assert not merchant.writes and not air.orders
+    monkeypatch.setattr(flights, "agency_card", None)
+    assert not client.get("/api/workspace").json()["test_purchases"]["flights"]
+    denied = client.post("/api/assistant/messages", headers={"X-Operation-Id": "unavailable-test"}, json={
+        "message": "比较测试航班", "classroom_query": QUERY,
+    })
+    assert denied.status_code == 403
+
+
 def test_closed_page_recovers_the_original_purchase_after_service_restart(agency):
     c, path, approval, air, merchant, connect = agency
     air.lose_booking_reply = True

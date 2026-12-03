@@ -91,9 +91,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
-            prompt += (" The owner is using the classroom sandbox. Delegate new shopping and flight requests "
-                       "to the catalogue or flight search. Speak the backend's verified next step and show "
-                       "the review in chat. The owner confirms the displayed test purchase on screen.")
+            prompt += (" Delegate requested quotes to the available shopping or flight tool. Label test inventory "
+                       "and preserve requests for a real seller. Speak the verified result and show the review in "
+                       "this chat. The owner confirms the displayed purchase on screen.")
         initial = list(self.initial_items)
         if self.wake_triggered:
             initial.append(

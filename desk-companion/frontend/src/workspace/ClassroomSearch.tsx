@@ -27,10 +27,14 @@ function airportList(value: string) {
 export function ClassroomSearch({
   t,
   disabled,
+  available,
+  labelTestActions,
   onSearch,
 }: {
   t: Translate;
   disabled: boolean;
+  available: { shop: boolean; flights: boolean };
+  labelTestActions: boolean;
   onSearch: (message: string, query: ClassroomQuery) => void;
 }) {
   const today = DateTime.now().setZone("Asia/Hong_Kong").startOf("day");
@@ -87,10 +91,10 @@ export function ClassroomSearch({
   return (
     <section
       className="classroom-search"
-      aria-label={t("Classroom sandbox", "课堂沙盒")}
+      aria-label={t("Test purchases", "测试购买")}
     >
       <div className="classroom-search-actions">
-        <button
+        {available.shop && <button
           type="button"
           className="secondary"
           disabled={disabled}
@@ -105,19 +109,19 @@ export function ClassroomSearch({
             );
           }}
         >
-          {t("Browse shop", "逛商店")}
-        </button>
-        <button
+          {labelTestActions ? t("Browse test shop", "逛测试商店") : t("Browse shop", "逛商店")}
+        </button>}
+        {available.flights && <button
           type="button"
           className="secondary"
           disabled={disabled}
           aria-expanded={flight}
           onClick={() => setFlight(!flight)}
         >
-          {t("Find flights", "查机票")}
-        </button>
+          {labelTestActions ? t("Find test flights", "查测试机票") : t("Find flights", "查机票")}
+        </button>}
       </div>
-      {flight && (
+      {available.flights && flight && (
         <form className="commerce-draft-form" onSubmit={search}>
           <fieldset disabled={disabled}>
             <legend>{t("Search test flights", "查询测试航班")}</legend>

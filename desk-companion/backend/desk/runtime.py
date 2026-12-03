@@ -181,9 +181,14 @@ class Runtime:
                 pass  # Screen feedback remains available when an output cannot execute.
 
     def snapshot(self, principal, *, owner_session=None):
+        private = self.personal_context.visible(principal)
         result = {
             **({"classroom_commerce": True} if self.live_flight_checkouts.classroom else {}),
-            "personal_context_visible": self.personal_context.visible(principal),
+            **({"test_purchases": {
+                "shop": self.shop_orders.enabled,
+                "flights": self.live_flight_checkouts.test_purchase_available,
+            }} if private and principal.get("kind") == "owner" else {}),
+            "personal_context_visible": private,
             "computer": self.jobs.capabilities(),
             "workers": dict(self.worker_health),
             "tasks": self.tasks.snapshot(),

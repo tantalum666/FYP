@@ -1,29 +1,40 @@
-"""Project a classroom voice quote into the same private review used by typed chat."""
+"""Show spoken purchase requests in the same owner review used by typed chat."""
 
-from . import hkd
+from . import hkd, shopify_catalogue
 from .flight_booking import live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
 
+def quote_tools(runtime, principal):
+    if (not principal or principal.get("kind") != "owner" or not principal.get("session")
+            or not runtime.personal_context.visible(principal)):
+        return frozenset()
+    names = set()
+    if runtime.shop_orders.enabled:
+        names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
+    flights = runtime.live_flight_checkouts
+    if flights.test_purchase_available or (not flights.classroom and runtime.letsfg_auth.account().get("connected")):
+        names.add("live_flight_search")
+    return frozenset(names)
+
+
 def available(runtime, principal):
-    return bool(
-        principal
-        and principal.get("kind") == "owner"
-        and principal.get("session")
-        and runtime.live_flight_checkouts.classroom
-        and runtime.personal_context.visible(principal)
-    )
+    return bool(quote_tools(runtime, principal))
 
 
 def prepare(runtime, principal, chat, call_key, result, words, lang):
+    tool = ("sandbox_shop_quote" if "shop_quote" in result else
+            "sandbox_shop_revise" if "shop_revision_request" in result else "live_flight_search")
     if (
-        not available(runtime, principal)
+        tool not in quote_tools(runtime, principal)
         or not chat
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     if "shop_quote" in result or "shop_revision_request" in result:
+        if shopify_catalogue.seller_intent(words) is not None:
+            raise DomainError("SHOP_DIFFERENT_SELLER", 409)
         if "shop_quote" in result:
             row = runtime.shop_orders.attach(result["shop_quote"], call_key, principal, chat)
         else:
@@ -38,23 +49,25 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
         if row["state"] in {"edit_unavailable","revising","cancelled"}:
             spoken = sentence
         elif price:
-            spoken = (f"含运费是{price['spoken_zh']}，购物清单已经放进对话。" if lang == "zh" else
-                      f"The basket is {price['display']} with delivery. Check the items in the chat.")
+            spoken = (f"测试商店含运费是{price['spoken_zh']}，购物清单已经放进对话。" if lang == "zh" else
+                      f"The test shop basket is {price['display']} with delivery. Check the items in the chat.")
         else:
-            spoken = "商店的可选商品和含运费价格已经放进对话。" if lang == "zh" else "The chat shows the matching products with delivery."
+            spoken = "测试商店的可选商品和含运费价格已经放进对话。" if lang == "zh" else "The chat shows the matching test shop products with delivery."
         event = {"type": "shopping_checkout", "shopping_order": row}
     else:
-        if market_search.real_fare_requested(words):
-            raise DomainError("FLIGHT_CLASSROOM_TEST_ONLY", 409)
+        flights = runtime.live_flight_checkouts
+        provider, agency = market_search.checkout_seller(
+            words, chat, test_only=flights.classroom, enrolled=flights.test_purchase_available,
+        )
         query = market_search.accepted_airports(result["market_flight_request"], words, chat)
         row = runtime.live_flight_checkouts.start_market(
-            principal, chat, query, call_key, agency=True
+            principal, chat, query, call_key, provider=provider, agency=agency
         )
         sentence = live_chat.describe(row, lang == "zh")
         spoken = sentence
         event = {"type": "flight_checkout", "live_flight_checkout": row}
     if (
-        not available(runtime, principal)
+        tool not in quote_tools(runtime, principal)
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)

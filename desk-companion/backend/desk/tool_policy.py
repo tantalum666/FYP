@@ -141,9 +141,13 @@ def memory_blocked(name: object, allow_memory: bool) -> bool:
     return name.startswith("memory_") or name in OWNER_ONLY_TOOLS
 
 
+def voice_quote_allowed(name, offered):
+    return name in CLASSROOM_VOICE_QUOTES and (offered is True or bool(offered and name in offered))
+
+
 def tool_visible(name: str, allow_memory: bool, *, channel: str = "voice", classroom_quotes=False) -> bool:
     return not memory_blocked(name, allow_memory) and (name not in SCOPED_COMMERCE_TOOLS or channel == "text"
-            or (channel == "voice" and classroom_quotes and name in CLASSROOM_VOICE_QUOTES))
+            or (channel == "voice" and voice_quote_allowed(name, classroom_quotes)))
 
 
 def audit_suppressed() -> bool:
@@ -220,7 +224,7 @@ def execute_tool(
         return result
     from . import voice_commerce
     classroom_quotes = (channel_name == "voice" and capability.name in CLASSROOM_VOICE_QUOTES and
-                        voice_commerce.available(runtime, principal))
+                        voice_commerce.quote_tools(runtime, principal))
     if not tool_visible(capability.name, allow_memory, channel=channel_name, classroom_quotes=classroom_quotes):
         result = {"error": "OWNER_SIGN_IN_REQUIRED", "saved": False}
         _audit(

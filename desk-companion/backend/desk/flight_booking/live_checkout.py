@@ -75,6 +75,10 @@ class LiveFlightCheckouts(ChatReviews):
         merchant = runtime.shop_orders.classroom_provider
         self.agency_card = AgencyTestCard(merchant) if merchant else None
 
+    @property
+    def test_purchase_available(self):
+        return self.agency_card is not None and bool(self.nuitee.account().get("connected"))
+
     def forget_chat(self, principal, chat, db=None):
         from ..conversation import Conversations
 
