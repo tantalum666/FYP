@@ -46,12 +46,17 @@
   "classroom_product_restored_minor": 2400,
   "recorded_ui_steps": 15,
   "film": {
-    "seconds": 107.84,
+    "seconds": 95.16,
     "resolution": "1280x904",
-    "chapters": 16,
     "h264_full_decode": true,
     "unchanged_original_screen_height": 824,
-    "bytes": 2599283
+    "bytes": 2367422,
+    "navigation_chapters": 8,
+    "captioned_scenes": 15,
+    "optional_evidence_screens": 4,
+    "sha256": "3331c262f463e84af91db7d0a6b681e942a4de3544d965cc3965fa154266bc16",
+    "chromium_offline": true,
+    "macos_webkit_offline": true
   },
   "separate_cancelled_test_booking": {
     "fixture": "separate disposable classroom traveller",
@@ -90,5 +95,32 @@
     "two_saved_directions": true,
     "original_outbound_removed": true,
     "user_edited_return_preserved": true
+  },
+  "final_software": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+  "native_same_purchase_in_two_quotes": {
+    "two_distinct_fresh_quotes": true,
+    "current_budget_displayed": true,
+    "one_authorized_order": true,
+    "woo_merchant_total_minor": 1200,
+    "delivery_minor": 800,
+    "one_bound_stripe_charge": true,
+    "previous_quote_opened_existing_purchase_history": true,
+    "watch_shows_purchased": true,
+    "no_second_payment": true,
+    "native_release": "d0d7030f1ec159558bd7dce1cada448f51e13bbf"
+  },
+  "tests": {
+    "backend_passed": 3314,
+    "backend_skipped": 4,
+    "frontend_passed": 450,
+    "typecheck": true,
+    "web_build": true
+  },
+  "devices": {
+    "everyday_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "original_ios_simulator": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "classroom_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "pi_last_verified": "949d76df",
+    "pi_verified_this_run": false
   }
 }

@@ -1,6 +1,21 @@
 # Group 2 · Classroom shopping and air travel
 
-## Acceptance
+## Delivered on 3 December 2026
+
+Mac Web, the existing iPhone 17 Pro Simulator and the classroom desk each returned software revision `d0d7030f1ec159558bd7dce1cada448f51e13bbf` and the same frontend index digest. Using that frozen package, a new fictional buyer completed the following transactions through Alice. Independent reads of the original WooCommerce orders, Stripe charges and refunds, and Nuitée test booking confirmed the outcomes.
+
+| On the buyer’s screen | Verified on the original record |
+| --- | --- |
+| Buy an A5 notebook, then buy it again after a store price change | The first order was HK$24 plus HK$8 delivery. The second needed a new approval for HK$26 plus HK$8. Refunding the second returned HK$34 and left the first HK$32 charge intact. The store’s test item was then restored to HK$24. |
+| Book a return flight for two between Hong Kong and Tokyo Narita | The buyer requested at least 20 kg each. Both fictional adults had 23 kg each and a distinct 13-digit e-ticket. A single buyer confirmation led to one HK$10,612.68 capture by the FYP Stripe test merchant after the ticket readback. The buyer saved both dates to the private calendar and reread the original booking. |
+| Reopen a shopping price alert on the original native app | Two fresh quotes represented the same purchase. Approving one produced a single WooCommerce order and a single HK$12 test charge. Opening the older quote showed the completed purchase and the alert showed purchased. |
+| Give the presentation offline | The final 95.16-second film contains 15 captioned scenes. The self-contained player has eight chapters and four extra evidence screens. Chrome played the copied file offline, switched between English and Chinese, sought individual chapters, displayed all four images, and issued zero network requests. The system macOS WebKit engine also decoded the film offline, played from the start, sought to 79 seconds and displayed its four evidence images. |
+
+The final Python suite passed 3,314 tests with four skips. The Web suite passed 450 tests, TypeScript checking and the production build. The installed native bundle and the two HTTP services were read back independently. The original Pi could not be reached over its enrolled routes. The preceding Pi revision is `949d76df` from 26 November.
+
+The registered classroom Stripe test account expires on 9 December 2026. The day-of-presentation check reads a current quote from each enrolled provider. The film can be used independently. The carrier inventory and traveller card in the presentation both use test systems. In a separate real Shopify shop, Alice obtained the guest checkout for the buyer’s selected variant and quantity, displayed its terms and handed the buyer the seller’s continuation page. The historical Nuitée-hosted traveller payment still showed `requires_capture` on 3 December. Its original private support case still showed only the FYP message when checked at noon Hong Kong time. [Anonymous evidence](classroom-receipts.json) · [Classroom instructions](../../../desk-companion/docs/classroom-commerce.md) · [Source and integration](https://github.com/tantalum666/FYP/pull/201).
+
+## Earlier acceptance on 3 December
 
 On 3 December 2026 in Hong Kong, two requests typed in the ordinary Chinese Alice web chat used the configured OpenAI text session. Each purchase ran against isolated, third-party test systems. A single buyer decision approved each exact payable total. No real goods, passenger, payment card or air ticket was involved.
 
@@ -81,7 +96,7 @@ At the time of the field check the original Pi did not authenticate via its exis
 
 The buyer browsed the enrolled test store and filtered A5 notebooks by budget. HK$30 yielded no verified delivered choice. HK$35 yielded the HK$24 dotted notebook plus HK$8 delivery. After the original HK$32 charge, the merchant changed just that synthetic product to HK$26. A request to repeat the last shop order repriced the same SKU at its original merchant, and a new HK$34 review appeared. Only the second explicit purchase confirmation placed the second order. Refunding that order returned HK$34 and left the first order paid at HK$32. Independent Woo order lines, the two separate Stripe PaymentIntents, their captured Charges and the settled Refund matched. The product’s baseline HK$24 price was then restored.
 
-The same conversation compared a two-adult HKG–NRT return, received two assigned e-ticket numbers and a single HK$10,612.68 capture, saved the two flight dates, and retrieved all three purchases. The continuous Chinese-captioned recording is 107.84 seconds and was fully decoded after encoding. The buyer’s screen occupies its full original height, with the captions in a separate band. [Transaction evidence](classroom-receipts.json).
+The same conversation compared a two-adult HKG–NRT return, received two assigned e-ticket numbers and a single HK$10,612.68 capture, saved the two flight dates, and retrieved all three purchases. An earlier 107.84-second rehearsal was fully decoded after encoding. The delivered film uses the fresh buyer and final release documented above. The buyer’s screen occupies its full original height, with the captions in a separate band. [Transaction evidence](classroom-receipts.json).
 
 The portable single-file classroom player embeds the captured film. With network access disabled and only the HTML copied to a clean folder, Chrome decoded the full-length H.264 stream, switched the chapter descriptions between Chinese and English and sought successfully to ticketing and receipt verification. All eight chapter controls were present. Desktop and narrow-screen checks passed without an HTTP request.
 
@@ -127,6 +142,10 @@ The teaching-day probe obtained the live test Visa, a HK$32 delivered notebook q
 
 During an intermediate native test, pausing the WebView while it fetched a receipt returned it to the purchase list. The final UI keeps only a local original-record pointer across a same-login reconnect and revalidates it with the desk before display. The reconnected owner reopened the exact original cancellation and HK$663.34 refund. Explicit sign-out, privacy changes and leaving the receipt clear the selection. The shopping review also shows the whole-order spending ceiling.
 
-The portable HTML embeds the byte-identical 107.84-second H.264 film, eight chapter controls and four optional evidence screens for the price alert, two-airport comparison, airline refund and native iPhone Simulator receipt. In an isolated folder with network disabled, Chrome sought the film and rendered all four screens in each language. The narrow-width check passed. The file made zero HTTP requests.
+The earlier portable HTML was tested with its byte-identical 107.84-second H.264 film, eight chapter controls and four optional evidence screens for the price alert, two-airport comparison, airline refund and native iPhone Simulator receipt. In an isolated folder with network disabled, Chrome sought the film and rendered all four screens in each language. The narrow-width check passed. The file made zero HTTP requests.
 
 Separate-tab checks approved each of the original quote, the first refreshed quote and the second refreshed quote as the winner in turn. Each scenario produced exactly one merchant order. Independent workers also raced two basket approvals while the original checkout was waiting on the seller. A second flight approval was refused before another supplier prebook or card write. The same original-order protection was verified after an alert expired and after upgrading a previously stored unpaid quote.
+
+## Release review and documentation
+
+The original six foundation pull requests were checked against their own software trees, including targeted Python and Web checks. Each GitHub merge produced the reviewed file tree before the dependent change was integrated. The classroom package received its complete local regression run, a fresh 15-step buyer journey, and separate reads of its merchant, airline and processor records. This was a maintainer self-review. The final documentation update changes the handoff, product contract, decision and work logs, personal-agent status, and anonymised acceptance record. Team and school materials were kept in the daily project directory. The classroom guide and transaction evidence were read back alongside the delivered presentation files.

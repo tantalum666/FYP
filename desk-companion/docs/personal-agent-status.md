@@ -2,12 +2,13 @@
 
 ## 3 December 2026
 
-The everyday Mac, original iPhone Simulator and separate teacher desk all run the `f9dd41b9` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
+The everyday Mac, original iPhone Simulator and separate teacher desk all run the `d0d7030f` classroom release. The preceding Pi receipt is from 26 November. The original Pi could not be reached on 3 December. Check the [current handoff](../../handoff.md) for release changes after this entry.
 
 | Journey | Observed result | Open production dependency |
 | --- | --- | --- |
 | Buy goods | WooCommerce and the FYP Stripe test merchant returned matching original captures for HK$32 and HK$34. Rebuying repriced the product. Only the second order was refunded. Authenticated history recovered the original purchase after a Simulator app restart. | Production checkout requires a participating merchant and a buyer-authorized payment method. Real Shopify catalogue discovery and unpaid Shop guest checkout run in the conversation. The seller handles the final production payment on its own page. |
 | Buy air travel | The original Nuitée Air sandbox booking returned separate issued tickets for two fictional adults. One HK$10,612.68 FYP Stripe test charge covered both. Each had 23 kg checked baggage. The owner could save both flight directions separately. | Original supplier-hosted traveller card is still authorized pending capture. The FYP test merchant uses separate settlement. A live traveller purchase still needs provider and payment access. |
+| Set a price target | With the page closed for 311 seconds, the desk verified a notebook basket fell from HK$34 to HK$32, then sent one notice for the HK$33 target. The buyer chose a fresh review and explicitly approved the purchase. The mobile app also recovered an existing purchase when a second quote was opened. | Incoming prices depend on the source store or airline and an active desk worker. |
 | Talk or demonstrate locally | Enrolled GPT-Live 1.1 and A3 v9 reached a shopping quote and a flight quote by voice. Financial approval happens on the visible, priced review. The guided classroom controls can run without language-model spend. | The registered classroom Stripe test merchant is temporary. The original two-journey recording has a portable offline chapter player. |
 
 [Classroom instructions](classroom-commerce.md) · [Independent checkout and ticket evidence](../../output/qa/2026-12-03-classroom-commerce/verification.md) · [Public merchant catalogue](shopify-catalog.md).
