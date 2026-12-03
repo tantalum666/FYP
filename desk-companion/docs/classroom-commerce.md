@@ -20,6 +20,8 @@ PYTHONPATH=backend python scripts/classroom_commerce.py \
 
 Build the normal frontend first. Open [the classroom conversation](http://127.0.0.1:8841/?page=assistant&conversation=open). The classroom label is visible before any purchase. Both desks share the existing day and month spending limits. For an everyday desk with `DESK_CLASSROOM_MERCHANT_CONFIG` enrolled, “课堂沙盒” explicitly selects classroom flight checkout. New test shop quotes bind to that merchant. A historical review uses its original store and account.
 
+Before a presentation, `--check-demo` checks the registered test Visa, prices one seeded A5 notebook including delivery, and reprices a current HKG–NRT return for one adult with at least 20 kg of checked baggage. It uses a temporary desk and leaves the classroom conversation and orders untouched. The JSON result reports the dates, currency and verified totals. The optional notebook seed is documented below.
+
 ## Classroom exercise
 
 1. Ask for two packs of tissues and one stationery pack delivered to the Hong Kong example address with a total budget of HK$50. Review the matched items and shipping, then approve the displayed total. Open the order receipt.

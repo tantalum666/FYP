@@ -1,9 +1,11 @@
 """Start the ordinary Alice app with a dedicated classroom store, traveller and database."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
+from tempfile import TemporaryDirectory
 
 SHARED_SETTINGS = {
     "DESK_OPENAI_CREDENTIAL_FILE",
@@ -40,6 +42,11 @@ def main():
     parser.add_argument(
         "--check", action="store_true", help="Read and verify the enrolled test merchants"
     )
+    parser.add_argument(
+        "--check-demo",
+        action="store_true",
+        help="Get a current delivered notebook quote and a repriced return fare. Creates no order.",
+    )
     args = parser.parse_args()
     os.umask(0o077)
     for key in list(os.environ):
@@ -73,7 +80,7 @@ def main():
         DESK_VOICE_PROVIDER=os.getenv("DESK_VOICE_PROVIDER", "none") if args.voice else "none",
         DESK_LETSFG_SANDBOX_ENABLED="1",
     )
-    if args.check:
+    if args.check or args.check_demo:
         from desk.flight_booking.agency_card import AgencyTestCard
         from desk.flight_booking.nuitee_sandbox import credentials
         from desk.shop_checkout.provider import WooSandbox
@@ -90,6 +97,24 @@ def main():
         AgencyTestCard(provider).account()
         if not credentials(os.getenv("DESK_NUITEE_SANDBOX_PROFILE")):
             parser.error("Enrol the Nuitée sandbox before starting a classroom flight.")
+        if args.check_demo:
+            from desk.app import create_app
+            from desk.classroom_readiness import quote_demo
+            from desk.store import DomainError
+
+            with TemporaryDirectory(prefix="alice-practice-check-") as scratch:
+                runtime = create_app(
+                    Path(scratch), scheduler=False, connector_configs=()
+                ).state.runtime
+                try:
+                    print(json.dumps(quote_demo(runtime), ensure_ascii=False))
+                except DomainError as error:
+                    parser.error(
+                        "The classroom merchant did not return a current demo quote ("
+                        + error.code
+                        + ")."
+                    )
+            return
         print(
             "WooCommerce test gateway and Stripe test Visa verified. Nuitée sandbox profile enrolled."
         )

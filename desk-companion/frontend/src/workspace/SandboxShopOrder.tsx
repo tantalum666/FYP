@@ -156,6 +156,7 @@ export function SandboxShopCard({
       {atCheckout ? (
         <>
           <strong>{shopTitle(q, t)}</strong>
+          {order.budget_minor!=null && <p>{t("Whole-order budget","已设整单预算上限")} {hkd(order.budget_minor)}</p>}
           {order.previous_purchase_minor != null && <p>{t("Previous order total", "上次整单价")} {hkd(order.previous_purchase_minor)}</p>}
           {order.cart_adjusted && order.previous && <p>{t("Previous basket total","调整前整单")} {hkd(order.previous.terms.total_minor)}</p>}
           <p>

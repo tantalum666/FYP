@@ -7,7 +7,7 @@ import type { CatalogueQuery } from "./CatalogueFilter";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
 import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
 import { RealShopResults, type RealShopQuery } from "./RealShopResults";
-import { PurchaseHistory, type PurchaseFilter } from "./PurchaseHistory";
+import { PurchaseHistory, type PurchaseFilter, type PurchaseFocus } from "./PurchaseHistory";
 import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
 import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
@@ -194,6 +194,16 @@ export function AssistantPanel({
     "chat" | "help" | "followups" | "purchases" | "price-watches"
   >("chat");
   const [historyFilter, setHistoryFilter] = useState<PurchaseFilter>("all");
+  const purchaseFocus=useRef<PurchaseFocus|null>(null);
+  useEffect(()=>{
+    const clear=()=>{purchaseFocus.current=null;};
+    const session=(event:Event)=>{if((event as CustomEvent).detail?.reason!=="connected") clear();};
+    if(data && (!ownerView || data.personal_context_visible===false))clear();
+    window.addEventListener("desk:auth-required",clear);window.addEventListener("desk:personal-context",clear);
+    window.addEventListener("desk:session",session);
+    return ()=>{window.removeEventListener("desk:auth-required",clear);window.removeEventListener("desk:personal-context",clear);
+      window.removeEventListener("desk:session",session);};
+  },[ownerView,data?.personal_context_visible,!!data]);
   const [watchSource,setWatchSource]=useState<string>();
   const [watchDraft,setWatchDraft]=useState<{ceiling_minor?:number;kind?:"shop"|"air"}>();
   function openPriceWatches(id?:string,draft?:typeof watchDraft){
@@ -785,6 +795,7 @@ export function AssistantPanel({
       }
       if(result.kind==="price_watches"){openPriceWatches(undefined,result.watch_draft);}
       if (result.kind === "purchase_history" && result.purchase_filter) {
+        purchaseFocus.current=null;
         setHistoryFilter(result.purchase_filter);
         setView("purchases");
         if (immersive && !suspended) onExpandedChange?.(true);
@@ -1748,6 +1759,7 @@ export function AssistantPanel({
             {privateOrdersVisible && <button onClick={() => {
               onExpandedChange?.(true);
               setHistoryFilter("all");
+              purchaseFocus.current=null;
               setView("purchases");
               setMenu(false);
             }}>{t("Purchase history", "购买记录")}</button>}
@@ -1786,7 +1798,7 @@ export function AssistantPanel({
         )}
       </div>
       {view === "purchases" && privateOrdersVisible && !suspended &&
-        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter}
+        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} focus={purchaseFocus}
           onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
       {view==="price-watches"&&privateOrdersVisible&&!suspended&&<PriceWatches key={JSON.stringify([data?.principal.id,taskId,watchSource,watchDraft])} t={t} task={taskId}
         preferred={watchSource} draft={watchDraft} onReview={id=>{setView("chat");void send(null,{message:t("Recheck my price alert","按价格提醒重新核价"),watchReview:id});}}/>}

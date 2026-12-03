@@ -120,3 +120,11 @@ For a two-adult Tokyo return with 20 kg checked luggage each, the real supplier 
 ## Native cancellation, preserved calendar edits and purchase-history entry
 
 On the iPhone Simulator a separate test customer booked two tickets for HK$10,612.68 and saved their two flight directions. After cancellation the original test-card refund was HK$1,326.59 and the card net was HK$9,286.09. The test owner manually changed the return event. From Purchase history, **Manage this test booking** opened the original cancellation. The owner reviewed and removed just the untouched outbound event. A fresh database read verified the original outbound was soft-deleted and the independently edited return remained live at version 2. The primary teacher booking continued to have both valid issued test tickets.
+
+## Teaching-day check, restored review and portable receipts
+
+The teaching-day probe obtained the live test Visa, a HK$32 delivered notebook quote (HK$24 plus HK$8) and a freshly repriced HK$5,306.35 HKG–NRT return for one adult with at least 20 kg requested. The observed run took 13.6 seconds. Quotes are current to that check. It ran in an ephemeral desk and did not create or modify the supplied classroom state directory. Local setup can run `--check-demo` before presenting.
+
+During an intermediate native test, pausing the WebView while it fetched a receipt returned it to the purchase list. The final UI keeps only a local original-record pointer across a same-login reconnect and revalidates it with the desk before display. The reconnected owner reopened the exact original cancellation and HK$663.34 refund. Explicit sign-out, privacy changes and leaving the receipt clear the selection. The shopping review also shows the whole-order spending ceiling.
+
+The portable HTML embeds the byte-identical 107.84-second H.264 film, eight chapter controls and four optional evidence screens for the price alert, two-airport comparison, airline refund and native iPhone Simulator receipt. In an isolated folder with network disabled, Chrome sought the film and rendered all four screens in each language. The narrow-width check passed. The file made zero HTTP requests.

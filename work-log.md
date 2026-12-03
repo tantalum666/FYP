@@ -1515,3 +1515,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-03 · 关页后的整单到价提醒
 
 实际购物车从含运费 HK$34 降至 HK$32，阈值 HK$33。浏览器关闭 311 秒后，桌面后台独立核价，并且只在通知中心生成一条提醒。由买家重新核价并单独确认后，才产生一笔 HK$32 的 WooCommerce 原单和 Stripe 测试扣款。机票原始整单价已在目标内的场景没有立刻弹出提醒。原生模拟器的退票日历也经过核验，只移除原去程并保留修改过的回程。[课堂证据](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 讲课当天的核价与离线回执
+
+讲课前可以直接向沙盒查回当前笔记本到手价及含托运往返机票，不改变课堂数据库。原始 107.84 秒录屏与四个真实回执画面已嵌入单个离线 HTML，中英文、章节定位、窄屏和断网环境均已核验。购买记录在同一拥有者重新连接时重新读取原票据及管理视图。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)

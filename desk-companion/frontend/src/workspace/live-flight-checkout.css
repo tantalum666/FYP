@@ -87,6 +87,8 @@
 .ticket-payment strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
 .ticket-estimate { border-top: 1px solid var(--device-line, #90a5ac55); padding-top: .7rem; }
 .ticket-estimate small { color: var(--assistant-muted, currentColor); }
+.flight-cancellation h4, .flight-cancellation > p { margin: 0; }
+.flight-cancellation dl { grid-template-columns: repeat(auto-fit, minmax(min(8rem,100%),1fr)); }
 .live-flight-checkout .market-fare-option {
   display: grid; width: 100%; gap: .25rem; padding: .65rem .8rem;
 }

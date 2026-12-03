@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
@@ -6,6 +6,7 @@ import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
 export type PurchaseFilter = "all" | "shop" | "flights";
+export type PurchaseFocus = {source:"shop"|"air"|"flight_sandbox"; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
 interface Purchase {
   id: string;
   source: "shop" | "air" | "flight_sandbox";
@@ -115,13 +116,17 @@ function Receipt({
   t,
   verify,
   busy,
+  startManaged,
+  rememberManaged,
 }: {
   purchase: Detail;
   t: Translate;
   verify: () => void;
   busy: boolean;
+  startManaged:boolean;
+  rememberManaged:(value:boolean)=>void;
 }) {
-  const [manage,setManage]=useState(false);
+  const [manage,setManage]=useState(startManaged);
   const [order,setOrder]=useState<LiveCheckout|null>(null);
   const [unavailable,setUnavailable]=useState(false);
   useEffect(()=>{
@@ -135,7 +140,7 @@ function Receipt({
   },[manage,p.review_conversation,p.id]);
   if(manage && p.review_conversation){
     return <article className="purchase-detail">
-      <button className="text-button" type="button" onClick={()=>{setManage(false);setOrder(null);verify();}}>
+      <button className="text-button" type="button" onClick={()=>{rememberManaged(false);setManage(false);setOrder(null);verify();}}>
         {t("Back to receipt","返回购买收据")}</button>
       {order?<LiveFlightCheckout view={order} chat={p.review_conversation} t={t}
         onUpdate={(chat,latest)=>{if(chat===p.review_conversation && latest.id===p.id)setOrder(latest);}}/>:
@@ -241,7 +246,7 @@ function Receipt({
           {t("Verify original purchase", "核验原单")}
         </button>
       )}
-      {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>setManage(true)}>
+      {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>{rememberManaged(true);setManage(true);}}>
         {t("Manage this test booking","管理这张测试机票")}</button>}
       <small>
         {p.verified_at
@@ -257,11 +262,13 @@ export function PurchaseHistory({
   task,
   initial,
   onRepeat,
+  focus,
 }: {
   t: Translate;
   task?: string;
   initial: PurchaseFilter;
   onRepeat: (id:string) => void;
+  focus:RefObject<PurchaseFocus|null>;
 }) {
   const [filter, setFilter] = useState(initial);
   const [page, setPage] = useState<Page>({ purchases: [], next: null });
@@ -318,10 +325,15 @@ export function PurchaseHistory({
     }
   };
   useEffect(() => {
+    let active=true;
     setSelected(null);
     setPage({ purchases: [], next: null });
-    void load();
-    const invalidate = () => {
+    const saved=focus.current;
+    void load().then(()=>{
+      if(active && saved && saved===focus.current && saved.task===task && saved.filter===filter)void open(saved,false,true);
+    });
+    const invalidate = (event:Event) => {
+      if(event.type!=="desk:session" || (event as CustomEvent).detail?.reason!=="connected") focus.current=null;
       last.current?.abort();
       setSelected(null);
       setPage({ purchases: [], next: null });
@@ -334,11 +346,13 @@ export function PurchaseHistory({
     ];
     events.forEach((event) => window.addEventListener(event, invalidate));
     return () => {
+      active=false;
       last.current?.abort();
       events.forEach((event) => window.removeEventListener(event, invalidate));
     };
   }, [filter, task, reload]);
-  async function open(p: Purchase, verify = false) {
+  async function open(p: Pick<Purchase,"source"|"id">, verify = false, restoring=false) {
+    if(!verify&&!restoring)focus.current={source:p.source,id:p.id,task,filter,manage:false};
     const ctl = start();
     if (!verify) setSelected(null);
     try {
@@ -392,6 +406,7 @@ export function PurchaseHistory({
             type="button"
             className="text-button"
             onClick={() => {
+              focus.current=null;
               last.current?.abort();
               setBusy(false);
               setError("");
@@ -404,6 +419,8 @@ export function PurchaseHistory({
             key={selected.source + "/" + selected.id}
             purchase={selected}
             t={t}
+            startManaged={focus.current?.id===selected.id && focus.current.manage}
+            rememberManaged={value=>{if(focus.current?.id===selected.id)focus.current.manage=value;}}
             verify={() => void open(selected, true)}
             busy={busy}
           />
