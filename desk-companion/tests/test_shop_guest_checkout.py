@@ -122,6 +122,9 @@ def test_guest_read_binds_original_items_key_and_owner_and_leaves_sensitive_fiel
     assert c.get(path, params=scope | {"quantity": 2}).status_code == 404
     response = open_guest(c, path, scope)
     assert response.status_code == 200, response.text
+    catalog_path = path.split("/choices/")[0]
+    assert c.get(catalog_path, params=scope).json()["guest_draft"] == {"number": 1, "quantity": 2}
+    assert c.get(catalog_path + "/choices/1", params=scope).json()["existing_quantity"] == 2
     j = response.json()
     assert j["status"] == "requires_escalation" and not j["order_confirmed"] and j["quantity"] == 2
     assert [v["amount_minor"] for v in j["totals"]] == [4998, 4998]

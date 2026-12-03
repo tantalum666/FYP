@@ -14,6 +14,7 @@ import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
 import { HomeCaption } from "./HomeCaption";
 import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
+import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
 import { InitiativeMessage, type InitiativeFinding } from "./InitiativeMessages";
 import { InitiativeHistory } from "./InitiativeHistory";
 import { MailReplyReminders } from "./MailReplyReminder";
@@ -324,6 +325,31 @@ export function AssistantPanel({
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
     !!data?.personal_context_visible, !suspended && !reconnecting);
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
+  useEffect(() => {
+    const controller = new AbortController();
+    const clear = () => { controller.abort(); forgetCatalogue(); };
+    const session = (event: Event) => { if ((event as CustomEvent).detail?.reason !== "connected") clear(); };
+    window.addEventListener("desk:session", session);
+    window.addEventListener("desk:auth-required", clear);
+    if (data && (!ownerView || data.personal_context_visible === false)) clear();
+    else if (ownerView && data?.personal_context_visible && !suspended && !reconnecting) {
+      void restoreCatalogue(taskId,controller.signal).then(turn => {
+        if (!turn || controller.signal.aborted || (conversationId.current && conversationId.current !== turn.commerceChat)) return;
+        conversationId.current = turn.commerceChat;
+        setTurns(old => {
+          if (old.some(item=>item.catalogHandle?.token===turn.catalogHandle.token)) return old;
+          const index=old.findIndex(item=>item.id===turn.id || (item.at && item.at>turn.at));
+          if(index<0)return [...old,turn];
+          return [...old.slice(0,index),turn,...old.slice(index+(old[index].id===turn.id?1:0))];
+        });
+      });
+    }
+    return () => {
+      controller.abort();
+      window.removeEventListener("desk:session",session);
+      window.removeEventListener("desk:auth-required",clear);
+    };
+  },[ownerView, data?.personal_context_visible, !!data, taskId, suspended, reconnecting]);
   async function selectOriginal(source: {proposal_id?: string; job_id?: string}) {
     if (await liveFlight.select(source)) {
       setView("chat");
@@ -776,6 +802,9 @@ export function AssistantPanel({
         result.permission_error ? new ApiError(result.permission_error) : null,
       );
       const id = Date.now();
+      if (result.catalog_handle && result.conversation_id) {
+        rememberCatalogue(result.catalog_handle,result.conversation_id,taskId,result.history_ids?.[1] ?? id+1);
+      }
       const newTurns: ConversationTurn[] = [
           {
             id: result.history_ids?.[0] ?? id,

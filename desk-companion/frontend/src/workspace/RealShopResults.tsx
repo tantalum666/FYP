@@ -27,7 +27,10 @@ type Offer = {
   currency: string;
   available: boolean | null;
 };
-type Catalog = CatalogHandle & { offers: Offer[] };
+type Catalog = CatalogHandle & {
+  offers: Offer[];
+  guest_draft?: { number: number; quantity: number };
+};
 type CheckedOffer = Offer & {
   checkout_url?: string;
   checked_at: string;
@@ -35,6 +38,7 @@ type CheckedOffer = Offer & {
   price_changed: boolean;
   within_unit_budget: boolean;
   guest_checkout_available: boolean;
+  existing_quantity: number | null;
 };
 
 const markets = [
@@ -89,6 +93,9 @@ export function RealShopResults({
   );
   const root = "/assistant/shopify-catalog/" + encodeURIComponent(handle.token);
   const query = "?conversation_id=" + encodeURIComponent(chat);
+  const returning = catalog?.offers.find(
+    (offer) => offer.number === catalog.guest_draft?.number,
+  );
   useEffect(() => {
     let active = true;
     const reset = () => {
@@ -341,7 +348,8 @@ export function RealShopResults({
                   </a>
                 )}
               </div>
-              {detail.guest_checkout_available && (
+              {(detail.guest_checkout_available ||
+                detail.existing_quantity) && (
                 <ShopGuestCheckout
                   key={detail.number + "/" + detail.checked_at}
                   path={root + "/choices/" + detail.number + "/checkout"}
@@ -349,11 +357,25 @@ export function RealShopResults({
                   unit={detail.amount_minor}
                   currency={detail.currency}
                   expires={expires}
+                  existingQuantity={detail.existing_quantity}
                   t={t}
                   recheck={() => void inspect(detail.number)}
                 />
               )}
             </section>
+          )}
+          {!detail && busy === null && returning && catalog?.guest_draft && (
+            <ShopGuestCheckout
+              key={"resume-" + returning.number}
+              path={root + "/choices/" + returning.number + "/checkout"}
+              query={query}
+              unit={returning.amount_minor}
+              currency={returning.currency}
+              expires={expires}
+              existingQuantity={catalog.guest_draft.quantity}
+              t={t}
+              recheck={() => void inspect(returning.number)}
+            />
           )}
           {error && (
             <p role="alert">

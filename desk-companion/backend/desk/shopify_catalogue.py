@@ -28,6 +28,7 @@ class Search:
     expires: str
     deadline: float
     guests: dict = field(default_factory=dict)
+    last_guest: tuple[int, int] | None = None
 
 
 class ShopCatalogue:
@@ -93,6 +94,11 @@ class ShopCatalogue:
             "query": record.query.model_dump(exclude_none=True),
             "observed_at": record.checked,
             "expires": record.expires,
+            **(
+                {"guest_draft": {"number": record.last_guest[0], "quantity": record.last_guest[1]}}
+                if record.last_guest
+                else {}
+            ),
             "offers": [{"number": n, **dict(row["offer"])} for n, row in enumerate(record.rows, 1)],
         }
 
@@ -165,6 +171,9 @@ class ShopCatalogue:
                 "price_changed": (offer["amount_minor"], offer["currency"])
                 != (selected["offer"]["amount_minor"], selected["offer"]["currency"]),
                 "within_unit_budget": under,
+                "existing_quantity": entry.last_guest[1]
+                if entry.last_guest and entry.last_guest[0] == number
+                else None,
                 "guest_checkout_available": bool(
                     latest["domain"]
                     and latest["domain"] == selected["domain"]
@@ -183,12 +192,12 @@ class ShopCatalogue:
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             selected = entry.rows[number - 1]
             ref = entry.guests.get((number, quantity))
+            if ref and ref.busy:
+                raise DomainError("SHOP_CHECKOUT_BUSY", 409)
             if choice is None and (not ref or not ref.checkout_id):
                 raise DomainError("SHOP_CHECKOUT_NOT_OPEN", 404)
             if not ref:
                 ref = entry.guests[number, quantity] = GuestReference()
-            if ref.busy:
-                raise DomainError("SHOP_CHECKOUT_BUSY", 409)
             ref.busy = True
 
         def guard():
@@ -225,10 +234,13 @@ class ShopCatalogue:
                 ):
                     raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
                 guard()
+                with self.lock:
+                    entry.last_guest = number, quantity
                 ident, data = self.guest.create(latest, quantity, entry.query.country, ref.key)
             guard()
             with self.lock:
                 ref.checkout_id = ident
+                entry.last_guest = number, quantity
             return {**data, "expires": entry.expires}
         finally:
             with self.lock:

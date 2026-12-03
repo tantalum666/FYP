@@ -97,6 +97,7 @@ export function ShopGuestCheckout({
   unit,
   currency,
   expires,
+  existingQuantity,
   t,
   recheck,
 }: {
@@ -105,15 +106,55 @@ export function ShopGuestCheckout({
   unit: number;
   currency: string;
   expires: number;
+  existingQuantity?: number | null;
   t: Translate;
   recheck: () => void;
 }) {
-  const [quantity, setQuantity] = useState("1");
-  const [busy, setBusy] = useState(false);
+  const [quantity, setQuantity] = useState(String(existingQuantity ?? 1));
+  const [busy, setBusy] = useState(!!existingQuantity);
   const [checkout, setCheckout] = useState<SellerCheckout | null>(null);
   const [error, setError] = useState("");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
+  useEffect(() => {
+    if (!existingQuantity || Date.now() >= expires) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    let timer: ReturnType<typeof setTimeout>;
+    const started = Date.now();
+    async function resume() {
+      try {
+        const result = await request<SellerCheckout>(
+          path + query + "&quantity=" + existingQuantity,
+          { signal: controller.signal },
+        );
+        if (!controller.signal.aborted && Date.now() < expires)
+          setCheckout(result);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        const code = (e as { code?: string }).code;
+        if (
+          code === "SHOP_CHECKOUT_BUSY" &&
+          Date.now() - started < 20000 &&
+          Date.now() < expires
+        ) {
+          timer = setTimeout(() => void resume(), 750);
+          return;
+        }
+        setError(code ?? "unavailable");
+      }
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        pending.current = null;
+      }
+    }
+    void resume();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+      if (pending.current === controller) pending.current = null;
+    };
+  }, [path, query, expires, existingQuantity]);
   async function lookup() {
     const qty = Number(quantity);
     if (
