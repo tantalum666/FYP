@@ -30,6 +30,16 @@ class Conversation:
     attachment_ids: list[str] = field(default_factory=list)
     home_generation: int | None = None
     weather_turn: tuple[str, dict] | None = None
+    work_receipts: dict[str, dict] = field(default_factory=dict)
+
+    def turn_work(self, key, observed=None):
+        # Idempotent retries share the first measurement for this chat and login.
+        # An opted-out owner's transient work history expires with the live chat.
+        if observed is not None and key not in self.work_receipts:
+            if len(self.work_receipts) >= 64:
+                self.work_receipts.pop(next(iter(self.work_receipts)), None)
+            self.work_receipts.setdefault(key, observed)
+        return self.work_receipts.get(key)
 
     def preceding_weather(self):
         if self.weather_turn and self.items:
@@ -41,6 +51,7 @@ class Conversation:
 
     def clear_context(self):
         self.items.clear()
+        self.work_receipts.clear()
         self.recall_id = None
         self.weather_turn = None
         self.attachments.clear()

@@ -33,6 +33,12 @@ class ShopItem(StrictModel):
     )
 
 
+class ShopBrowse(QuoteRequestBase):
+    search: str = Field(default="", max_length=140, description="A product or family to browse. Leave empty to compare the shop's catalogue.")
+    quantity: Quantity = 1
+    required_attributes: dict[ProductName, ProductName] = Field(default_factory=dict, max_length=8)
+
+
 class ShopQuery(QuoteRequestBase):
     """Send all requested selling units in items, or use product and quantity for one item."""
 
@@ -55,6 +61,11 @@ class ShopQuery(QuoteRequestBase):
 class ShopReviewRef(ReviewRef):
     # A set of suggestions has no selected cart or payable amount.
     amount_minor: int | None = Field(gt=0, strict=True)
+
+
+class CatalogueFilter(StrictModel):
+    review: ShopReviewRef
+    query: ShopBrowse
 
 
 class ItemUnavailable(DomainError):

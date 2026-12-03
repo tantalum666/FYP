@@ -36,6 +36,7 @@ type ShopQuote = {
     }
 );
 export type SandboxShop = {
+  can_watch?: boolean;
   id: string;
   version: number;
   state: string;
@@ -43,8 +44,16 @@ export type SandboxShop = {
   approved_minor: number | null;
   unavailable_product?: string;
   unavailable_reason?: string;
+  catalogue?: Partial<import("./CatalogueFilter").CatalogueQuery>;
+  cart_adjusted?: boolean;
+  previous_purchase_minor?: number;
+  needs_edit_details?: boolean;
+  budget_minor?: number;
+  edit_lines?: { product: string; name: string; quantity: number }[];
+  comparison?: {checked: number; eligible: number; limited: boolean};
+  catalogue_items?: { sku: string; name: string }[];
   can_search_again?: boolean;
-  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number }[];
+  alternatives?: { number: number; name: string; sku: string; quantity: number; shipping_minor: number; total_minor: number; subtotal_minor?: number; requires_delivery?: boolean; basket_items?: { name: string; sku: string; quantity: number }[] }[];
   checkout_change?: { removed: string[]; added: string[]; total_minor: number };
   cancel_unavailable?: boolean;
   receipt: {
@@ -139,6 +148,7 @@ export const needsDecision = (row: { state: string }) =>
   ["choosing", "quoted", "reprice", "submit_unknown", "retry"].includes(row.state);
 export const needsOwnerReview = (row: CommerceReview) =>
   needsDecision(row) ||
+  (row.kind === "shop" && ["revising", "edit_unavailable"].includes(row.state)) ||
   row.state === "refund_retry" ||
   (row.kind === "flight" && !!row.calendar_preview);
 export const reviewRef = (
@@ -233,6 +243,20 @@ export function shopTitle(q: ShopQuote, t: Translate): string {
 }
 
 export function shopStatus(row: SandboxShop, t: Translate): string {
+  if (row.state === "choosing" && row.catalogue && !row.alternatives?.length) {
+    if (row.unavailable_reason === "SHOP_BROWSE_REFINE") return t("Refine the shop search", "请缩小商品搜索范围");
+    if (row.unavailable_reason === "SHOP_OVER_BUDGET") return t("No verified choice within this budget","当前预算内没有已核实的报价");
+    if (row.unavailable_reason === "SHOP_PROVIDER_UNAVAILABLE") return t("Waiting for the store","暂未取得商店报价");
+    return t("No matching products","没有符合条件的商品");
+  }
+  if (row.state === "choosing" && row.catalogue) return t("Test shop · Compare delivered prices", "测试商店 · 比较含运费总价");
+  if (row.state === "revising") return t("Repricing your basket", "正在核对新清单");
+  if (row.state === "edit_unavailable") {
+    if (row.unavailable_reason === "SHOP_OVER_BUDGET") return t("Edited basket exceeds your budget", "调整后的整单超出预算");
+    return t("Basket needs another adjustment", "购物清单待调整");
+  }
+  if (row.state === "choosing" && row.alternatives?.some(option => option.basket_items))
+    return t("Review the matched products", "核对商店匹配的商品");
   const r = row.receipt,
     item = r ? `#${r.order}` : row.quote ? shopTitle(row.quote, t) : row.unavailable_product;
   if (row.state === "items_changed" && row.checkout_change) {
@@ -242,6 +266,8 @@ export function shopStatus(row: SandboxShop, t: Translate): string {
   }
   if (row.state === "unavailable" && row.unavailable_reason === "SHOP_OVER_BUDGET")
     return `${item} · ${t("Over the original budget", "超出原预算")}`;
+  if (row.state === "unavailable" && row.unavailable_reason === "SHOP_TEST_ENROLMENT_EXPIRED")
+    return t("Test merchant enrolment expired", "测试商户付款授权已到期");
   if (r?.last_verified) return `${item} · ${t("Receipt needs checking", "回执待核实")}`;
   if (row.state === "refunded" && r?.refunded_minor != null)
     return `${item} · ${t("Refunded", "已退款")} ${hkd(r.refunded_minor)}`;

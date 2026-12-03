@@ -79,3 +79,15 @@ def flight_window(segments):
     except (ValueError, TypeError, KeyError, OverflowError, ZoneInfoNotFoundError):
         pass
     return None
+
+
+def travel_summary(offer):
+    """Elapsed time and connections across all directions, excluding the stay."""
+    directions = [offer.get("outbound")] + ([offer["inbound"]] if offer.get("inbound") else [])
+    if any(not isinstance(legs, list) or not legs for legs in directions):
+        return None
+    windows = [flight_window(legs) for legs in directions]
+    if any(w is None for w in windows):
+        return None
+    duration = sum((end - start for start, end in windows), timedelta())
+    return int(duration.total_seconds()), sum(len(legs) - 1 for legs in directions)

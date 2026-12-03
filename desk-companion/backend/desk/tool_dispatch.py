@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 
 from .store import DomainError, encode
-from .tool_policy import discard_unapproved, execute_tool, kind_for, owner_message
+from .tool_policy import CLASSROOM_VOICE_QUOTES, discard_unapproved, execute_tool, kind_for, owner_message
 
 
 @dataclass
@@ -28,10 +28,11 @@ class Invocation:
 
 
 class ToolDispatcher:
-    def __init__(self, runtime, session_id, *, allow_memory=True, language="en", principal=None, task_id=None):
+    def __init__(self, runtime, session_id, *, allow_memory=True, language="en", principal=None, task_id=None, classroom_quotes=False):
         self.runtime, self.session_id = runtime, session_id
         self.allow_memory = allow_memory
         self.principal, self.task_id = principal, task_id
+        self.classroom_quotes = classroom_quotes
         self.language = "zh" if language == "zh" else "en"
         self.calls: dict[str, Invocation] = {}
         self.results = asyncio.Queue(maxsize=64)
@@ -158,6 +159,7 @@ class ToolDispatcher:
                 call_key,
                 scope=self.session_id + "\n" + call.event["id"],
                 allow_memory=self.allow_memory,
+                principal=self.principal if self.classroom_quotes and call.event["name"] in CLASSROOM_VOICE_QUOTES else None,
                 language=self.language,
                 channel="voice",
             )

@@ -26,6 +26,9 @@ from .flight_booking.provider import SEARCH_WINDOW_SECONDS, BookedFlightCalendar
 from .flight_booking.shortlist import ShortlistQuery
 from .flight_booking.market_search import MarketFlightRequest
 from .shop_checkout.provider import ShopQuery
+from .shop_checkout.terms import ShopBrowse
+from .shopify_catalog_provider import CatalogQuery
+from .shop_checkout.cart_changes import BasketChange
 from .browser_research import BrowserResearchDraft, BrowserResearchQuery
 from .mail_followup_models import MailFollowupDraft, MailFollowupQuery, MailFollowupStop
 from .routine_chat import RoutineSkipDraft
@@ -74,6 +77,9 @@ def _capabilities() -> dict[str, Capability]:
         Capability("mail_followup_status", "read", MailFollowupQuery),
         Capability("mail_followup_stop", "stop", MailFollowupStop),
         Capability("sandbox_shop_quote", "draft", ShopQuery, timeout=22),
+        Capability("public_shop_search", "read", CatalogQuery, timeout=22),
+        Capability("sandbox_shop_search", "draft", ShopBrowse, timeout=28),
+        Capability("sandbox_shop_revise", "draft", BasketChange, timeout=22),
         Capability("booked_flight_calendar_draft", "draft", BookedFlightCalendarQuery),
         Capability("flight_purchase_review", "read", EmptyArgs),
         Capability("live_flight_search", "read", MarketFlightRequest),

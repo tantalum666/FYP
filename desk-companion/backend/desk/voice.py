@@ -341,6 +341,16 @@ class VoiceService:
         instructions += facts
         instructions += draft_context(self.runtime, principal["kind"] == "owner")
         instructions += self.runtime.permissions.instructions(principal)
+        from . import voice_commerce
+        if isinstance(protocol, OpenAILiveProtocol):
+            protocol.classroom_quotes = mode == "voice" and voice_commerce.available(self.runtime, principal)
+            if protocol.classroom_quotes:
+                instructions += (" In this classroom, the owner can request a test shopping basket or flights by voice. "
+                                 "Use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
+                                 "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
+                                 "with the owner's exact route, dates, party and checked baggage. Ask when essential details "
+                                 "are missing. Read the grounded spoken_summary once, then let the owner select or confirm on screen. "
+                                 "Purchases use a separate private confirmation.")
         conversation = None
         work_session_ref = None
         assistant_text = ""
@@ -358,6 +368,7 @@ class VoiceService:
             language=language,
             principal=principal,
             task_id=task_id,
+            classroom_quotes=isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes,
         )
         ready = asyncio.Event()
         client_gone = asyncio.Event()
@@ -1152,6 +1163,20 @@ class VoiceService:
                             grounded = await show_flight_review()
                             result.clear()
                             result.update(grounded)
+                        if result.get("shop_quote") or result.get("market_flight_request") or result.get("shop_revision_request"):
+                            from hashlib import sha256
+                            key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
+                            try:
+                                review, grounded = await asyncio.to_thread(
+                                    voice_commerce.prepare, self.runtime, principal, conversation, key, result,
+                                    getattr(protocol, "input_words", ""), language)
+                                if dispatcher.current_result(event, result).get("error"):
+                                    raise DomainError("TOOL_CANCELLED", 409)
+                                await send_client(review)
+                            except DomainError as error:
+                                grounded = {"error": error.code, "saved": False}
+                            result.clear()
+                            result.update(grounded)
                         result = dispatcher.current_result(event, result)
                         if "job" in result:
                             await send_client({"type": "jobs_changed", "job": result["job"]})
@@ -1480,6 +1505,8 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.conversation_work.saved.forget(Conversations.owner(who), conversation_id, db)
             runtime.flight_bookings.forget_chat(who, conversation_id, db)
             runtime.shop_orders.forget_chat(who, conversation_id, db)
+            runtime.shop_catalogue.forget(who, conversation_id)
+            runtime.price_watches.forget(db,who,conversation_id)
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)

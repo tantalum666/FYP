@@ -49,6 +49,7 @@ export interface PostureSnapshot {
   } | null;
 }
 export interface WorkspaceSnapshot {
+  classroom_commerce?: boolean;
   home_history?: { enabled: boolean; generation: number };
   initiative?: {
     revision?: number;

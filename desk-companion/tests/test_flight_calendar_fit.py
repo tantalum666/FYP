@@ -267,7 +267,7 @@ def test_ordinary_session_choice_cannot_drop_the_local_calendar_condition(desk):
     protocol.next_calls = [
         ("sandbox_flight_quote", BASE | {"flight_number": "FA101", "max_hkd": 50})
     ]
-    first = ask("initial", "查 FA101，避开我的日程")
+    first = ask("initial", "查沙盒航班 FA101，避开我的日程")
     assert first["flight_alternatives"]["requested_calendar_fit"] == "conflict"
     event(r, DAY + "T18:40", DAY + "T18:55")
     protocol.next_calls = [
@@ -442,7 +442,7 @@ def test_clicked_fare_pins_scope_and_can_find_another_without_repeating_or_payin
 
     event(r, DAY + "T09:00", DAY + "T10:00")
     proto.next_calls = [("sandbox_flight_quote", BASE | {"flight_number": "FA101", "max_hkd": 50})]
-    list_reply = say("alts", "查 FA101，避开日程，最多五十港币")
+    list_reply = say("alts", "查沙盒航班 FA101，避开日程，最多五十港币")
     choice = list_reply["flight_alternatives"]["alternatives"][0]["calendar_choice"]
     assert choice["flight_number"] == "FA104" and choice["max_hkd"] == 50
     chat = list_reply["conversation_id"]

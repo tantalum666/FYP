@@ -1,5 +1,7 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+In the [classroom agency checkout](classroom-commerce.md), Nuitée Air supplies the test ticket and FYP collects the traveller’s exact fare on its separately enrolled Stripe test account. The normal live seller and older hosted test-card lane continue to use their existing original orders.
+
 Alice connects the owner through **Device → Apps & devices → LetsFG Flights → Connect**. The provider is the official LetsFG public agent service. Its OAuth consent grants flight search and booking; the owner approves a specific itinerary, passengers, currency, and amount separately in Alice. Card enrolment and any bank approval use the payment provider’s own interface. FYP does not receive a card number. [LetsFG agent guide](https://letsfg.co/for-agents) · [Official MCP/OAuth documentation](https://letsfg.co/developers/docs/mcp/).
 
 ## What an offer proves
@@ -33,3 +35,11 @@ If the supplier changes a material term after a card session has been opened, Al
 ## Operator configuration
 
 Loopback callbacks work on the same desk. A user opening consent from another device needs a browser-reachable HTTPS return path. Set `DESK_LETSFG_REDIRECT_URI` to the exact hosted `/api/apps/letsfg/callback` URL, or supply the deployment’s `DESK_PUBLIC_ORIGIN`. The public client registers automatically from an authenticated FYP connection request. A refresh credential is reserved before rotation so an uncertain network result cannot replay a refresh token and revoke the whole grant. Owner reconnection is available if the rotated token cannot be recovered. The access and refresh tokens, PKCE verifier, and supplier booking reference stay out of model tools and public receipts. [OAuth discovery](https://letsfg.co/developers/api/.well-known/oauth-authorization-server) · [Feature acceptance](../../output/qa/2026-11-23-live-flight-supplier/verification.md).
+
+## Comparing current offers and issuing two classroom tickets
+
+A market search can compare the displayed verified fares by whole-party price and by time in transit, including connections. Repricing a proposed winner can change the ranking. The buyer receives the current itinerary before confirming. The classroom agency can issue one ticket per verified fictional adult and capture the same group payment after the issuer returns the complete party. The supplier-hosted traveller-card hold has its own independent state. [Classroom workflow](classroom-commerce.md) · [Supplier and payment receipts](../../output/qa/2026-12-03-classroom-commerce/verification.md).
+
+## Post-ticket cancellation in the classroom agency
+
+The test agency supports a separately reviewed whole-booking cancellation for an issued test fare. A fresh airline estimate and original card capture are verified before submission. A final issuer confirmation and an eligible cash destination qualify the original agency test charge for refund. An uncertain acknowledgement or credit voucher does not justify a cash payout. The original seller and Stripe records remain independently verifiable from purchase history. [Classroom workflow](classroom-commerce.md) · [Nuitée refund semantics](https://docs.nuitee.com/docs/flight-cancellations-refunds).

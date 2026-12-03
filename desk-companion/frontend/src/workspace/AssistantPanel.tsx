@@ -3,11 +3,19 @@ import { useLiveFlightReview } from "./useLiveFlightReview";
 import { FlightChoices, OrderCard, OtherOrders } from "./CommerceConversation";
 import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef, type CalendarFlightChoice, type CommerceReview } from "./commercePresentation";
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
+import type { CatalogueQuery } from "./CatalogueFilter";
+import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
+import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
+import { RealShopResults, type RealShopQuery } from "./RealShopResults";
+import { PurchaseHistory, type PurchaseFilter, type PurchaseFocus } from "./PurchaseHistory";
+import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
 import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
 import { HomeCaption } from "./HomeCaption";
 import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
+import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
+import { PriceWatches } from "./PriceWatches";
 import { InitiativeMessage, type InitiativeFinding } from "./InitiativeMessages";
 import { InitiativeHistory } from "./InitiativeHistory";
 import { MailReplyReminders } from "./MailReplyReminder";
@@ -136,7 +144,7 @@ export function AssistantPanel({
   onClearTask?: () => void;
   onOpenTask?: (taskId: string) => void;
   onOpenMemory?: (memoryId: string) => void;
-  onOpenCalendar?: (ref: string) => void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
   focusNoticeId?: string;
   onFocusNoticeConsumed?: () => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
@@ -183,10 +191,32 @@ export function AssistantPanel({
     };
   }, [refreshFence]);
   const [view, setView] = useState<
-    "chat" | "help" | "followups"
+    "chat" | "help" | "followups" | "purchases" | "price-watches"
   >("chat");
+  const [historyFilter, setHistoryFilter] = useState<PurchaseFilter>("all");
+  const purchaseFocus=useRef<PurchaseFocus|null>(null);
+  useEffect(()=>{
+    const clear=()=>{purchaseFocus.current=null;};
+    const session=(event:Event)=>{if((event as CustomEvent).detail?.reason!=="connected") clear();};
+    if(data && (!ownerView || data.personal_context_visible===false))clear();
+    window.addEventListener("desk:auth-required",clear);window.addEventListener("desk:personal-context",clear);
+    window.addEventListener("desk:session",session);
+    return ()=>{window.removeEventListener("desk:auth-required",clear);window.removeEventListener("desk:personal-context",clear);
+      window.removeEventListener("desk:session",session);};
+  },[ownerView,data?.personal_context_visible,!!data]);
+  const [watchSource,setWatchSource]=useState<string>();
+  const [watchDraft,setWatchDraft]=useState<{ceiling_minor?:number;kind?:"shop"|"air"}>();
+  function openPriceWatches(id?:string,draft?:typeof watchDraft){
+    setWatchDraft(draft);
+    setWatchSource(id);setMenu(false);setView("price-watches");onExpandedChange?.(true);
+  }
   const [voiceSlow, setVoiceSlow] = useState(false);
   const [menu, setMenu] = useState(false);
+  useEffect(()=>{
+    if (!focusNoticeId?.startsWith("price-watch-") || !ownerView || !data?.personal_context_visible || suspended) return;
+    openPriceWatches(focusNoticeId.slice("price-watch-".length));
+    onFocusNoticeConsumed?.();
+  },[focusNoticeId,ownerView,data?.personal_context_visible,suspended,onFocusNoticeConsumed]);
   const [attachments, setAttachments] = useState(false);
   const closeAttachments = useCallback(() => setAttachments(false), []);
   const attachmentButton = useRef<HTMLButtonElement>(null);
@@ -194,6 +224,8 @@ export function AssistantPanel({
   const chatFiles = useChatFiles();
   const commerce = useCommerceReviews();
   const typedCommerceReview = useRef<CommerceRef | undefined>(undefined);
+  const [basketEdit, setBasketEdit] = useState<{ref: CommerceRef; chat: string; task?: string} | null>(null);
+  useEffect(() => { setBasketEdit(null); }, [taskId, data?.principal.id, data?.personal_context_visible]);
   const fileContext = useRef(false);
   const filesEnabled =
     !!data?.text_ai.attachments?.enabled &&
@@ -213,7 +245,7 @@ export function AssistantPanel({
   const jobScope = useRef(taskId);
   jobScope.current = taskId;
   const jobAttention = jobs.filter(
-    (job) => job.state === "review" || job.state === "unknown",
+    (job) => job.state === "review" || job.state === "unknown" || job.state === "owner_takeover",
   ).length;
   const menuButton = useRef<HTMLButtonElement>(null),
     menuPanel = useRef<HTMLDivElement>(null);
@@ -313,8 +345,33 @@ export function AssistantPanel({
     priorHomeGeneration.current = generation;
   }, [data?.home_history?.generation, taskId]);
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
-    !!data?.personal_context_visible, !suspended && !offline && !stale);
+    !!data?.personal_context_visible, !suspended && !reconnecting);
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
+  useEffect(() => {
+    const controller = new AbortController();
+    const clear = () => { controller.abort(); forgetCatalogue(); };
+    const session = (event: Event) => { if ((event as CustomEvent).detail?.reason !== "connected") clear(); };
+    window.addEventListener("desk:session", session);
+    window.addEventListener("desk:auth-required", clear);
+    if (data && (!ownerView || data.personal_context_visible === false)) clear();
+    else if (ownerView && data?.personal_context_visible && !suspended && !reconnecting) {
+      void restoreCatalogue(taskId,controller.signal).then(turn => {
+        if (!turn || controller.signal.aborted || (conversationId.current && conversationId.current !== turn.commerceChat)) return;
+        conversationId.current = turn.commerceChat;
+        setTurns(old => {
+          if (old.some(item=>item.catalogHandle?.token===turn.catalogHandle.token)) return old;
+          const index=old.findIndex(item=>item.id===turn.id || (item.at && item.at>turn.at));
+          if(index<0)return [...old,turn];
+          return [...old.slice(0,index),turn,...old.slice(index+(old[index].id===turn.id?1:0))];
+        });
+      });
+    }
+    return () => {
+      controller.abort();
+      window.removeEventListener("desk:session",session);
+      window.removeEventListener("desk:auth-required",clear);
+    };
+  },[ownerView, data?.personal_context_visible, !!data, taskId, suspended, reconnecting]);
   async function selectOriginal(source: {proposal_id?: string; job_id?: string}) {
     if (await liveFlight.select(source)) {
       setView("chat");
@@ -473,7 +530,7 @@ export function AssistantPanel({
     !!data?.voice.configured &&
     (data.voice.supports_text ?? data.voice.provider === "qwen_omni") &&
     owner.current;
-  const unavailable = !data || offline || stale;
+  const unavailable = !data || reconnecting;
   const wake = useAliceWake({
     available:
       owner.current &&
@@ -636,14 +693,15 @@ export function AssistantPanel({
     ],
   );
   useEffect(() => {
-    if (!ownerView || !data?.personal_context_visible || conversationId.current)
+    if (!ownerView || !data?.personal_context_visible)
       return;
     let current = true;
-    const stillCurrent = () => current && !conversationId.current;
+    // A flight card and a shopping basket can restore independently into one chat.
+    const stillCurrent = (chat: string) => current && (!conversationId.current || conversationId.current === chat);
     void commerce
       .restore(taskId, stillCurrent)
       .then((result) => {
-        if (result && stillCurrent()) {
+        if (result && stillCurrent(result.chat)) {
           conversationId.current = result.chat;
           showOrderUpdates(result.updates);
         }
@@ -735,6 +793,13 @@ export function AssistantPanel({
       if (result.desk_vision === "choose_source" && immersive && !suspended) {
         onExpandedChange?.(true);
       }
+      if(result.kind==="price_watches"){openPriceWatches(undefined,result.watch_draft);}
+      if (result.kind === "purchase_history" && result.purchase_filter) {
+        purchaseFocus.current=null;
+        setHistoryFilter(result.purchase_filter);
+        setView("purchases");
+        if (immersive && !suspended) onExpandedChange?.(true);
+      }
       if(result.conversation_id && result.live_flight_checkout){
         receiveFlight(result.conversation_id,result.live_flight_checkout);
         if(immersive && !suspended) onExpandedChange?.(true);
@@ -747,19 +812,23 @@ export function AssistantPanel({
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
       const privateOverview = !!result.approval_summary;
-      const privateChat = card || shortlist || result.flight_alternatives || result.live_flight_checkout || catchUp || privateOverview
+      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
         commerce.receive(result.conversation_id, card, taskId, shortlist);
       }
       typedCommerceReview.current=undefined;
       contextTouched.current = Date.now();
+      setBasketEdit(null);
       setLiveMessage("");
       setProgress([]);
       setError(
         result.permission_error ? new ApiError(result.permission_error) : null,
       );
       const id = Date.now();
+      if (result.catalog_handle && result.conversation_id) {
+        rememberCatalogue(result.catalog_handle,result.conversation_id,taskId,result.history_ids?.[1] ?? id+1);
+      }
       const newTurns: ConversationTurn[] = [
           {
             id: result.history_ids?.[0] ?? id,
@@ -794,6 +863,7 @@ export function AssistantPanel({
             deskVision: result.desk_vision === "choose_source",
             catchUpRef: result.catch_up_ref,
             choices: result.flight_alternatives,
+            catalogHandle: result.catalog_handle,
             commerceChat: privateChat,
             approvalTask: privateOverview ? taskId ?? null : undefined,
             approvalSummary: result.approval_summary,
@@ -835,7 +905,12 @@ export function AssistantPanel({
     window.addEventListener("desk:write-recovered", recovered);
     return () => window.removeEventListener("desk:write-recovered", recovered);
   }, [reload, showHttpReply]);
-  async function send(e: React.FormEvent | null, choice?: {message:string;review?:CommerceRef;display?:string;calendarFlightChoice?:CalendarFlightChoice;catchUpRef?:string}) {
+  async function send(e: React.FormEvent | null, choice?: {
+    message: string; review?: CommerceRef; display?: string;
+    calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
+    basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery; repeatShop?: string;
+    catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery; watchReview?:string;
+  }) {
     e?.preventDefault();
     if (
       busy ||
@@ -850,13 +925,22 @@ export function AssistantPanel({
     const submitted = choice ? choice.message : text.trim()
       ? text
       : t("Please review these files.", "请帮我看看这些文件。");
+    const asksRetail = /(?:查(?:一下)?真[实實]商品|(?:搜索真实|搜尋真實)商品|(?:在|用)\s*shopify|search\s+(?:the\s+)?shopify)/i.test(submitted);
+    const comparingFlights = ownerFlight?.chat === conversationId.current &&
+      ["offers","searching","review","seller_only"].includes(ownerFlight?.view.state ?? "") &&
+      /最便宜|最[低平]|最快|最短|cheapest|lowest (?:total|fare|price)|fastest|shortest (?:flight|travel)/i.test(submitted) &&
+      !/商品|购物|購物|哪款|哪件|product|shopping/i.test(submitted);
+    const opensCommerce = asksRetail || comparingFlights || opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
     const catchUpRef = catchUp === "ack"
       ? choice?.catchUpRef ?? latestCatchUp?.catchUpRef
       : undefined;
-    const review = choice?.review ?? (
-      !choice && !statusAsk && !catchUp && lastTurn?.kind !== "quiet_catch_up" ? typedCommerceReview.current : undefined
+    const editing = choice?.basketChange?.ref ?? (
+      !choice && basketEdit?.chat === conversationId.current && basketEdit?.task === taskId ? basketEdit?.ref : undefined
+    );
+    const review = editing ? undefined : choice?.review ?? (
+      !choice && !opensCommerce && !statusAsk && !catchUp && lastTurn?.kind !== "quiet_catch_up" ? typedCommerceReview.current : undefined
     );
     // Saved Work uses the local HTTP worker even when realtime text is available.
     const savedWork = submitted.split(/[\r\n]/).some((line) =>
@@ -870,10 +954,10 @@ export function AssistantPanel({
     const refreshQuestion = /(?:google|谷歌)\s*(?:calendar|日[历曆])/i.test(submitted) &&
       /(?:what|(?:last|latest|recent)\s+(?:confirmed\s+)?(?:refresh|sync)|什么|什麼|甚麼|哪些)/i.test(submitted) &&
       /(?:chang|updat|refresh|sync|更新|刷新|同步|变更|變更|变化|變化|改动)/i.test(submitted);
-    const useOmni = omni && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
+    const useOmni = omni && !opensCommerce && !editing && !startsFlightCheckout(submitted) && !statusAsk && !approvalReply && !refreshQuestion && !catchUp && !savedWork && !shortlistChat && !choice && !review && !chatFiles.files.length && !fileContext.current;
     if (catchUp && immersive && !suspended) onExpandedChange?.(true);
     if (contextTouched.current && Date.now() - contextTouched.current >= 30 * 60_000
-        && !taskId && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
+        && !taskId && !editing && !review && !approvalContext && !shortlistChat && !fileContext.current && !chatFiles.files.length) {
       conversationId.current = undefined;
     }
     const previousHttp = pendingHttp.current;
@@ -911,6 +995,14 @@ export function AssistantPanel({
         message: submitted,
         ...(catchUpRef ? {catch_up_ref: catchUpRef} : {}),
         ...(choice?.review ? {selected_commerce_card: true} : {}),
+        ...(editing ? {basket_edit_target:{id:editing.id,version:editing.version,amount_minor:editing.amount_minor}} : {}),
+        ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
+        ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
+        ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
+        ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
+        ...(choice?.watchReview ? {price_watch_review:choice.watchReview}:{}),
+        ...(choice?.catalogueFilter ? {catalogue_filter:{review:{id:choice.catalogueFilter.ref.id,version:choice.catalogueFilter.ref.version,
+          amount_minor:choice.catalogueFilter.ref.amount_minor},query:choice.catalogueFilter.query}} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
         ...(review ? {[review.kind==="shop" ? "shopping_review" : "flight_review"]:{id:review.id,version:review.version,amount_minor:review.amount_minor}} : {}),
         language,
@@ -1254,6 +1346,10 @@ export function AssistantPanel({
           receiveFlight(event.conversation_id,event.live_flight_checkout);
           if(immersive && !suspended) onExpandedChange?.(true);
         }
+        if(event.type === "shopping_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.shopping_order){
+          commerce.receive(event.conversation_id,{...event.shopping_order,kind:"shop"},taskId);
+          if(immersive && !suspended) onExpandedChange?.(true);
+        }
         if (event.type === "proposal" || event.type === "proposals_changed")
           void reload();
         if (event.type === "jobs_changed") {
@@ -1442,11 +1538,24 @@ export function AssistantPanel({
   const otherOrders = focusedOrder
     ? orderRows.filter((row) => row !== focusedOrder)
     : orderRows;
+  const editedOrder = basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId
+    ? orderRows.find(row => row.kind === "shop" && row.id === basketEdit.ref.id && row.version === basketEdit.ref.version)
+    : undefined;
   const orderActions = {
     t,
+    onPriceWatch:openPriceWatches,
     busy: busy || unavailable || !!pendingAction || !!chatFiles.files.length,
     onDecision: (message: string, review: CommerceRef) =>
       void send(null, { message, review }),
+    onFilterCatalogue: (message:string, ref:CommerceRef, query:CatalogueQuery) =>
+      void send(null, {message, catalogueFilter:{ref,query}}),
+    onEditBasket: (ref: CommerceRef) => {
+      if (!activeChat || ref.kind !== "shop") return;
+      setBasketEdit({ref,chat:activeChat,task:taskId});
+      typedCommerceReview.current=undefined;
+      if (immersive && !suspended) onExpandedChange?.(true);
+      requestAnimationFrame(() => composer.current?.focus());
+    },
   };
   const hasChoices =
     privateOrdersVisible &&
@@ -1469,10 +1578,14 @@ export function AssistantPanel({
       : orderStatus(homeOrder, t)
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
-  const liveCard = !suspended && !stale && !offline && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
-    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onUpdate={updateFlight} onSource={(id)=>selectOriginal({proposal_id:id})}/>
+  const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
+    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
+    if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
+      <RealShopResults key={turn.catalogHandle.token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
+        onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} /> : <p>{turn.body}</p>;
+
     if (turn.deskVision) return <>
       {turn.body && <p>{turn.body}</p>}
       <button type="button" className="secondary" onClick={() => setMediaOpen("vision")}>
@@ -1638,6 +1751,19 @@ export function AssistantPanel({
               }
             }}
           >
+            {privateOrdersVisible && <button type="button" onClick={()=>{
+              setView("chat");setMenu(false);onExpandedChange?.(true);
+              setText(t("Search Shopify for ", "查真实商品 "));
+              requestAnimationFrame(()=>composer.current?.focus());
+            }}>{t("Find real products", "查真实商品")}</button>}
+            {privateOrdersVisible && <button onClick={() => {
+              onExpandedChange?.(true);
+              setHistoryFilter("all");
+              purchaseFocus.current=null;
+              setView("purchases");
+              setMenu(false);
+            }}>{t("Purchase history", "购买记录")}</button>}
+            {privateOrdersVisible&&<button type="button" onClick={()=>openPriceWatches()}>{t("Price alerts","价格提醒")}</button>}
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
               setView("followups");
@@ -1671,6 +1797,11 @@ export function AssistantPanel({
           </div>
         )}
       </div>
+      {view === "purchases" && privateOrdersVisible && !suspended &&
+        <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} focus={purchaseFocus}
+          onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
+      {view==="price-watches"&&privateOrdersVisible&&!suspended&&<PriceWatches key={JSON.stringify([data?.principal.id,taskId,watchSource,watchDraft])} t={t} task={taskId}
+        preferred={watchSource} draft={watchDraft} onReview={id=>{setView("chat");void send(null,{message:t("Recheck my price alert","按价格提醒重新核价"),watchReview:id});}}/>}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,
@@ -1976,6 +2107,11 @@ export function AssistantPanel({
                 onRemove={chatFiles.remove}
                 t={t}
               />
+              {basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId &&
+                <div className="composer-basket-context">
+                  <span>{t("Editing this basket", "正在调整这份购物清单")}</span>
+                  <button type="button" className="text-button" onClick={()=>setBasketEdit(null)}>{t("Cancel selection","取消选择")}</button>
+                </div>}
               {!!chatFiles.error && (
                 <p className="error-message" role="alert">
                   {errorText(chatFiles.error, t)}
@@ -1999,7 +2135,7 @@ export function AssistantPanel({
                 maxLength={3000}
                 rows={1}
                 placeholder={
-                  taskId
+                  basketEdit ? t("Change items, quantities or budget…","说明要调整的商品、数量或预算…") : taskId
                     ? t(
                         "What changed since your last update?",
                         "上次记录后，有什么新进展？",
@@ -2252,6 +2388,17 @@ export function AssistantPanel({
                     : t("Local listening paused", "本地监听已暂停")}
             </p>
           )}
+          {privateOrdersVisible && !taskId && !voiceActive && (!immersive || expanded) &&
+            data?.classroom_commerce && !editedOrder &&
+            <ClassroomSearch t={t} disabled={busy || unavailable || !!pendingAction || !!chatFiles.files.length}
+              onSearch={(message, classroomQuery) => void send(null, {message, classroomQuery})} />}
+          {editedOrder?.kind === "shop" && basketEdit && !voiceActive && (!immersive || expanded) &&
+            <details className="basket-edit-controls" key={editedOrder.id + editedOrder.version}>
+              <summary>{t("Edit quantities or budget", "调整数量或预算")}</summary>
+              <BasketQuantityEditor order={editedOrder} t={t} disabled={busy || unavailable || !!pendingAction}
+                onClose={() => setBasketEdit(null)}
+                onPrice={(message, change) => void send(null, {message, basketChange: {ref: basketEdit.ref, change}})} />
+            </details>}
 
           {immersive &&
           !expanded &&

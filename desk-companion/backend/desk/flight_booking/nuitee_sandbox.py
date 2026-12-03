@@ -19,27 +19,15 @@ from ..vault import Vault
 from .live_fares import minor_amount
 from .live_provider import terms
 from .nuitee_fares import normalize
+from .nuitee_travellers import PASSENGER as PASSENGER, checked_manifest, travellers
 
 NAME = "nuitee_sandbox"
+AGENCY_SETTLEMENT = "agency_sandbox"
 CHANGED_CARD_AMOUNT = "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED"
 API = "https://api.liteapi.travel/v3.0"
 STRIPE = "https://api.stripe.com/v1"
 ID = re.compile(r"[A-Za-z0-9_-]{1,160}")
 
-# Official prebook OpenAPI passenger example. Only this fixture is sent from sandbox mode.
-PASSENGER = {
-    "firstName": "John",
-    "lastName": "Doe",
-    "middleName": "Joshua",
-    "passengerType": 0,
-    "birthday": "1996-04-28",
-    "gender": "M",
-    "nationality": "US",
-    "documentType": "passport",
-    "documentNumber": "123456789",
-    "documentIssueCountry": "US",
-    "documentExpiry": "2030-04-28",
-}
 CONTACT = {
     "firstName": "John",
     "lastName": "Doe",
@@ -126,7 +114,7 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_NUITEE_SANDBOX_DISCONNECTED", 409)
         return current
 
-    def _request(self, method, path, body=None, *, intent_secret=None):
+    def _request(self, method, path, body=None, *, intent_secret=None, with_status=False):
         self.require_account()
         if intent_secret is None:
             url = API + path
@@ -170,12 +158,13 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_NUITEE_REQUEST_FAILED", 502) from None
         if not isinstance(parsed, dict):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        return parsed
+        return (response.status_code, parsed) if with_status else parsed
 
     def search(self, query, *, principal, search_id=None):
         version = self.require_account()
-        if query.adults != 1 or query.children or query.infants:
+        if query.children or query.infants:
             raise DomainError("FLIGHT_NUITEE_TEST_PARTY", 422)
+        travellers(query.adults)
         legs = [{"origin": query.origin, "destination": query.destination, "date": query.departure}]
         if query.return_date:
             legs.append(
@@ -192,7 +181,7 @@ class NuiteeSandbox:
                 "/flights/rates",
                 {
                     "legs": legs,
-                    "adults": 1,
+                    "adults": query.adults,
                     "currency": query.currency,
                     "country": "HK",
                 },
@@ -215,7 +204,7 @@ class NuiteeSandbox:
         result.sort(key=lambda o: (not o["ready"], o["fare_minor"]))
         return {
             "state": "offers" if result else "no_verified_offer",
-            "offers": result[:8],
+            "offers": result,
             "search_id": sid,
         }
 
@@ -225,10 +214,12 @@ class NuiteeSandbox:
         journey = data.get("journey")
         if data.get("searchId") != search_id or not isinstance(journey, dict):
             return {"state": "unavailable", "offers": []}
+        if query.adults > 1 and (journey.get("passengers") or {}).get("adults") != query.adults:
+            return {"state": "unavailable", "offers": []}
         offer = normalize(journey, journey, query, search_id, offer_id, version, self.store.clock())
         return {"state": "offers" if offer else "unavailable", "offers": [offer] if offer else []}
 
-    def prebook(self, query, offer):
+    def prebook(self, query, offer, *, agency=False):
         self.require_account(offer["account_version"])
         data = _first(
             self._request(
@@ -237,31 +228,34 @@ class NuiteeSandbox:
                 {
                     "offerId": offer["offer_id"],
                     "contact": CONTACT,
-                    "passengers": [PASSENGER],
-                    "usePaymentSdk": True,
+                    "passengers": travellers(query.adults),
+                    "usePaymentSdk": not agency,
                 },
             )
         )
-        expiration = self._check_prebook(data, query, offer)
+        expiration = self._check_prebook(data, query, offer, agency=agency)
+        session = {
+            "prebook": _id(data.get("prebookId")),
+            "expires": expiration,
+            "account": offer["account_version"],
+            "order_reference": order_reference(data["booking"]),
+        }
+        if agency:
+            if data.get("transactionId") or data.get("secretKey"):
+                raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+            return {**session, "settlement": AGENCY_SETTLEMENT}
         client_secret = data.get("secretKey", "")
         if not isinstance(client_secret, str) or not re.fullmatch(
             r"pi_[A-Za-z0-9]+_secret_[A-Za-z0-9]+", client_secret
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        session = {
-            "prebook": _id(data.get("prebookId")),
-            "transaction": _id(data.get("transactionId")),
-            "secret": client_secret,
-            "expires": expiration,
-            "account": offer["account_version"],
-            "order_reference": order_reference(data["booking"]),
-        }
+        session.update(transaction=_id(data.get("transactionId")), secret=client_secret)
         intent = self.intent(session, offer)
         if intent.get("status") != "requires_payment_method":
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
         return session
 
-    def _check_prebook(self, data, query, offer):
+    def _check_prebook(self, data, query, offer, *, agency=False):
         journey = dict((data.get("booking") or {}).get("journey") or {})
         expiration = (data.get("servicesAttachable") or {}).get("expiresAt") or offer["expires_at"]
         journey.setdefault("expiration", expiration)
@@ -281,9 +275,15 @@ class NuiteeSandbox:
             or data.get("currency") != offer["currency"]
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+        if query.adults > 1:
+            try:
+                checked_manifest((data.get("booking") or {}).get("passengers"), query.adults)
+            except ValueError:
+                raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502) from None
         if terms(snapshot) != terms(offer):
             raise RevisedSandboxFare(snapshot)
-        if "TRANSACTION_ID" not in (data.get("paymentTypes") or []):
+        method = "ACC_CREDIT_CARD" if agency else "TRANSACTION_ID"
+        if method not in (data.get("paymentTypes") or []):
             raise DomainError("FLIGHT_NUITEE_TRAVELLER_CARD_UNAVAILABLE", 409)
         return expiration
 
@@ -292,12 +292,12 @@ class NuiteeSandbox:
         data = _first(self._request("GET", "/flights/prebooks/" + _id(session["prebook"])))
         if (
             data.get("prebookId") != session["prebook"]
-            or data.get("transactionId") != session["transaction"]
-            or data.get("secretKey") != session["secret"]
+            or (data.get("transactionId") or None) != session.get("transaction")
+            or (data.get("secretKey") or None) != session.get("secret")
             or order_reference(data.get("booking") or {}) != session["order_reference"]
         ):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
-        self._check_prebook(data, query, offer)
+        self._check_prebook(data, query, offer, agency=session.get("settlement") == AGENCY_SETTLEMENT)
 
     def intent(self, session, offer):
         self.require_account(session["account"])
@@ -318,16 +318,17 @@ class NuiteeSandbox:
 
     def book(self, session):
         self.require_account(session["account"])
+        if session.get("settlement") == AGENCY_SETTLEMENT:
+            payment = {"method": "ACC_CREDIT_CARD"}
+        else:
+            payment = {"method": "TRANSACTION_ID", "transactionId": session["transaction"]}
         raw = _first(
             self._request(
                 "POST",
                 "/flights/bookings/",
                 {
                     "prebookId": session["prebook"],
-                    "payment": {
-                        "method": "TRANSACTION_ID",
-                        "transactionId": session["transaction"],
-                    },
+                    "payment": payment,
                 },
             )
         )
@@ -341,6 +342,26 @@ class NuiteeSandbox:
         if not isinstance(book, dict) or book.get("bookingId") != session["booking_id"]:
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
         return book
+
+    def cancellation_estimate(self, session):
+        self.require_account(session["account"])
+        path = "/flights/bookings/" + _id(session["booking_id"]) + "/cancellations"
+        return _first(self._request("GET", path))
+
+    def cancel_agency_booking(self, session):
+        self.require_account(session["account"])
+        if session.get("settlement") != AGENCY_SETTLEMENT:
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        path = "/flights/bookings/" + _id(session["booking_id"]) + "/cancellations"
+        code, response = self._request("POST", path, with_status=True)
+        # The cancellation service documents a single booking result. Some
+        # sandbox versions wrap one result in the normal Flights data array.
+        result = response.get("data")
+        if isinstance(result, list):
+            result = _first(response)
+        if not isinstance(result, dict) or result.get("bookingId") != session["booking_id"]:
+            raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+        return code, result
 
     def seal(self, value):
         return Vault(self.store.directory).encrypt(encode(value))

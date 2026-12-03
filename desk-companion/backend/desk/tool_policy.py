@@ -96,9 +96,10 @@ def kind_for(code: str) -> str:
 
 
 SCOPED_COMMERCE_TOOLS = frozenset({
-    "live_flight_search",
-    "sandbox_flight_quote", "sandbox_shop_quote", "booked_flight_calendar_draft", "revisit_flight_shortlist",
+    "live_flight_search", "public_shop_search",
+    "sandbox_flight_quote", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise", "booked_flight_calendar_draft", "revisit_flight_shortlist",
 })
+CLASSROOM_VOICE_QUOTES = frozenset({"live_flight_search", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise"})
 
 
 OWNER_ONLY_TOOLS = frozenset(
@@ -140,8 +141,9 @@ def memory_blocked(name: object, allow_memory: bool) -> bool:
     return name.startswith("memory_") or name in OWNER_ONLY_TOOLS
 
 
-def tool_visible(name: str, allow_memory: bool, *, channel: str = "voice") -> bool:
-    return not memory_blocked(name, allow_memory) and (name not in SCOPED_COMMERCE_TOOLS or channel == "text")
+def tool_visible(name: str, allow_memory: bool, *, channel: str = "voice", classroom_quotes=False) -> bool:
+    return not memory_blocked(name, allow_memory) and (name not in SCOPED_COMMERCE_TOOLS or channel == "text"
+            or (channel == "voice" and classroom_quotes and name in CLASSROOM_VOICE_QUOTES))
 
 
 def audit_suppressed() -> bool:
@@ -216,7 +218,10 @@ def execute_tool(
             CAPABILITIES,
         )
         return result
-    if (capability.name in SCOPED_COMMERCE_TOOLS and channel_name != "text") or memory_blocked(capability.name, allow_memory):
+    from . import voice_commerce
+    classroom_quotes = (channel_name == "voice" and capability.name in CLASSROOM_VOICE_QUOTES and
+                        voice_commerce.available(runtime, principal))
+    if not tool_visible(capability.name, allow_memory, channel=channel_name, classroom_quotes=classroom_quotes):
         result = {"error": "OWNER_SIGN_IN_REQUIRED", "saved": False}
         _audit(
             runtime,
@@ -419,6 +424,8 @@ def ends_text_turn(name: str, result: dict) -> bool:
     if name == "connected_app_query" and result.get("view") == "last_refresh":
         return True
     if name == "flight_purchase_review" and result.get("live_flight_review"):
+        return True
+    if name == "public_shop_search" and result.get("shopify_query"):
         return True
     if name == "live_flight_search" and (result.get("market_flight_request") or result.get("error") == "FLIGHT_DIFFERENT_SEARCH_TERMS"):
         return True

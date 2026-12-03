@@ -12,6 +12,7 @@ from ..commerce_quotes import Airport, Day
 from ..schemas import StrictModel
 from ..store import DomainError
 from .live_fares import LiveFlightQuery
+from .timetable import travel_summary
 from .provider import FlightNumber, HKDLimit, minor
 
 _SEPARATOR = r"\s*(?:/|,|，|、|\bor\b|\band\b|或|和)\s*"
@@ -32,28 +33,58 @@ _EITHER = re.compile(
 )
 
 
+def _airport_choice(text):
+    # "Both airports are fine" contains the word airport. It answers a choice
+    # in the current trip and carries the seller selected for that trip.
+    new_search = re.search(
+        r"买|買|订|訂|另.{0,4}(?:查|飞|飛)|搜|帮我查|幫我查|\b(?:book|buy|new trip|find|search)\b",
+        text,
+        re.I,
+    )
+    return len(text) <= 100 and _EITHER.search(text) and not new_search
+
+
 def explicit_test(message, chat):
     if _REAL.search(message):
         return False
     if _TEST.search(message):
         return True
-    if _FLIGHT.search(message):
+    if _FLIGHT.search(message) and not _airport_choice(message):
         return False
     for item in reversed(getattr(chat, "items", ())):
         text = item.get("text", "")
-        if item.get("role") == "user" and _FLIGHT.search(text):
+        if item.get("role") == "user" and _FLIGHT.search(text) and not _airport_choice(text):
             return bool(_TEST.search(text))
     return False
 
 
-def nuitee_test_requested(message, chat):
+def real_fare_requested(message):
+    return bool(_REAL.search(message))
+
+
+def nuitee_test_requested(message, chat, *, classroom=False):
     """A test account must never substitute for a real travel request."""
-    for text in [message, *(item.get("text", "") for item in reversed(getattr(chat, "items", ())) if item.get("role") == "user")]:
+    for text in [
+        message,
+        *(
+            item.get("text", "")
+            for item in reversed(getattr(chat, "items", ()))
+            if item.get("role") == "user"
+        ),
+    ]:
         if _REAL.search(text):
             return False
-        if re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I) and _TEST.search(text):
+        if classroom and re.search(
+            r"课堂(?:演示|沙盒)|課堂(?:演示|沙盒)|\bclassroom (?:demo|sandbox)\b", text, re.I
+        ):
+            return not re.search(r"\bLetsFG\b", text, re.I)
+        if (
+            not classroom
+            and re.search(r"(?<![A-Za-z])nuit[ée]e(?![A-Za-z])", text, re.I)
+            and _TEST.search(text)
+        ):
             return True
-        if _FLIGHT.search(text) or _TEST.search(text):
+        if (_FLIGHT.search(text) and not _airport_choice(text)) or _TEST.search(text):
             return False
     return False
 
@@ -242,6 +273,64 @@ def calendar_clear(store, offer):
         return all(state == "clear" for state in check_itineraries(store, db, sectors))
 
 
+def offer_price(offer):
+    # Unknown fees stay visible as unknown. A known total includes the party and bags.
+    total = offer.get("total_minor")
+    return total if type(total) is int and total > 0 else offer["fare_minor"]
+
+
+def offer_order(offer):
+    return not offer["ready"], offer_price(offer)
+
+
+def shortlist(offers, anchors=()):
+    """Reserve a place for each airport, and for the eligible fare and time leaders."""
+    ordered = sorted(offers, key=offer_order)
+    head = sorted(anchors, key=offer_order)
+    wanted = {id(o) for o in head}
+    if len(ordered) > 8:
+        measured = []
+        for offer in ordered:
+            if (
+                offer.get("ready")
+                and type(offer.get("total_minor")) is int
+                and offer["total_minor"] > 0
+            ):
+                trip = travel_summary(offer)
+                if trip:
+                    seconds, stops = trip
+                    measured.append((offer, offer["total_minor"], seconds, stops))
+        for choices in (measured, [m for m in measured if m[3] == 0]):
+            if choices:
+                cheapest = min(choices, key=lambda m: (m[1], m[3], m[2]))
+                fastest = min(choices, key=lambda m: (m[2], m[1], m[3]))
+                wanted.update((id(cheapest[0]), id(fastest[0])))
+    for o in ordered:
+        if len(wanted) >= 8:
+            break
+        wanted.add(id(o))
+    first = {id(o) for o in head}
+    return head + [o for o in ordered if id(o) in wanted and id(o) not in first]
+
+
+def calendar_matches(store, offers):
+    from .calendar_fit import check_itineraries
+
+    trips = [
+        [{"segments": segments} for segments in (o["outbound"], o["inbound"]) if segments]
+        for o in offers
+    ]
+    with store.connection() as db:
+        fit = iter(check_itineraries(store, db, [part for trip in trips for part in trip]))
+    # Consume both directions even when the first conflicts.
+    matches = [tuple(next(fit) for _ in trip) for trip in trips]
+    return [
+        offer
+        for offer, states in zip(offers, matches, strict=True)
+        if states and all(s == "clear" for s in states)
+    ]
+
+
 def poll(service, principal, row):
     request = MarketFlightRequest.model_validate(row["market"])
     routes = [dict(part) for part in row["route_searches"]]
@@ -271,21 +360,18 @@ def poll(service, principal, row):
         )
         offers = result.get("offers", [])
         if request.max_hkd is not None:
-            offers = [o for o in offers if o["fare_minor"] <= minor(request.max_hkd)]
+            offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
         if request.avoid_calendar_conflicts:
-            offers = [o for o in offers if calendar_clear(service.store, o)]
-        route["offers"] = offers
+            offers = calendar_matches(service.store, offers)
+        route["matched_count"] = len(offers)
+        route["offers"] = shortlist(offers)
         if route["state"] == "offers" and not offers:
             route.update(state="no_verified_offer", reason="no_matching_itinerary")
     # Give every successful airport a place even when all its fares are more expensive.
     groups = [route.get("offers", []) for route in routes]
-    offers = sorted(
-        (group[0] for group in groups if group), key=lambda o: (not o["ready"], o["fare_minor"])
+    offers = shortlist(
+        (o for group in groups for o in group), [group[0] for group in groups if group]
     )
-    remaining = sorted(
-        (o for group in groups for o in group[1:]), key=lambda o: (not o["ready"], o["fare_minor"])
-    )
-    offers.extend(remaining[: 8 - len(offers)])
     pending = any(r["state"] == "searching" for r in routes)
     state = "searching" if pending else ("offers" if offers else "market_empty")
     if service._sync_source(principal, row):

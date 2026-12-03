@@ -253,3 +253,123 @@ def test_parallel_searches_cannot_drop_different_bag_or_budget_constraints():
             combine(left, right | extra)
         with pytest.raises(DomainError, match="FLIGHT_DIFFERENT_SEARCH_TERMS"):
             combine(left | extra, right)
+
+def test_airport_reply_in_daily_chat_keeps_the_requested_classroom_supplier(desk, monkeypatch):
+    client, runtime, model, real_seller = desk
+    checkout = runtime.live_flight_checkouts
+    checkout.agency_card = object()  # This test stops after price discovery.
+    monkeypatch.setattr(checkout.nuitee, "account", lambda: {"connected": True, "version": "classroom"})
+    seen = []
+    def search(query, *, principal, search_id=None):
+        seen.append((query.origin, query.destination, query.checked_bag_kg, query.adults))
+        return {"state":"unavailable", "offers":[]}
+    monkeypatch.setattr(checkout.nuitee, "search", search)
+    model.final = QUESTION
+    first = send(client, "用课堂沙盒找明天台北去东京的机票，一个人十八公斤托运。", "start-classroom")
+    assert not seen and not real_seller.searches
+    model.next_calls = [("live_flight_search", {**REQUEST, "destination": ["NRT"]})]
+    result = send(client, "两个机场都可以。", "answer-airports", first["conversation_id"])
+    view = result["live_flight_checkout"]
+    assert view["provider"] == "nuitee_sandbox" and view["settlement"] == "agency_sandbox"
+    assert seen == [("TPE","NRT",18,1), ("TPE","HND",18,1)] and not real_seller.searches
+
+@pytest.mark.parametrize("words, matches", [
+    ("最快的，是刚才哪班？", True),
+    ("帮我选刚才含行李总价最低的那班", True),
+    ("Which of those flights was cheapest?", True),
+    ("帮我选去伦敦最快的航班", False),
+    ("请选总价最低的商务舱", False),
+    ("Choose the fastest British Airways flight", False),
+    ("不要最便宜的，选最快的", False),
+])
+def test_an_existing_comparison_cannot_swallow_new_trip_constraints(words, matches):
+    from desk.flight_booking.preferences import existing_preference
+    assert existing_preference(words) is matches
+
+
+def test_lowest_total_does_not_select_for_an_information_question_and_checks_price_shifts(desk):
+    c,r,model,lane=desk
+    lane.bag_proven=True
+    model.next_calls=[("live_flight_search",REQUEST)]
+    first=send(c,"比较台北飞东京两个机场的票","compare-original")
+    card,chat=first["live_flight_checkout"],first["conversation_id"]
+    reads=list(lane.gets)
+    question=send(c,"刚才哪班航班总价最低？","rank-information",chat)["live_flight_checkout"]
+    assert question["state"]=="offers" and question["selected"] is None
+    advice=question["fare_comparison"]
+    assert advice["eligible"]==2 and advice["choices"][0]["amount_minor"]==82000 and lane.gets==reads
+    lane.price["HND"]=1500
+    selected=send(c,"帮我选刚才含行李总价最低的那班","rank-select",chat)["live_flight_checkout"]
+    assert selected["state"]=="review"
+    winner=selected["choices"][selected["selected"]-1]
+    assert winner["outbound"][-1]["destination"]=="NRT" and winner["total_minor"]==101000
+    assert selected["fare_comparison"]["selected"]==winner["number"]
+    assert lane.gets[len(reads):]==["HND","NRT"] and not selected["receipt"] and len(lane.searches)==2
+
+
+def test_fastest_eligible_airport_fare_survives_more_than_eight_cheaper_candidates(desk):
+    c,r,model,lane=desk
+    lane.bag_proven=True
+    def inventory(req):
+        response=lane.handle(req)
+        if req.method!="GET" or not req.url.path.endswith("ws_NRT"):
+            return response
+        data=response.json()
+        template=data["offers"][0]
+        options=[{**template,"id":f"slow{i}","price":900+i,"arrival_time":DAY+"T20:00:00"}
+                 for i in range(14)]
+        options.append({**template,"id":"fasteligible","price":1250,"arrival_time":DAY+"T14:30:00"})
+        options.append({**template,"id":"overbudget","price":1800,"arrival_time":DAY+"T14:00:00"})
+        return httpx.Response(200,json={**data,"offers":options})
+
+    r.live_flight_provider.transport=httpx.MockTransport(inventory)
+    model.next_calls=[("live_flight_search",{**REQUEST,"max_hkd":1300})]
+    answer=send(c,"查两个机场，预算一千三百港币，行李十八公斤。","many-fares")
+    card=answer["live_flight_checkout"]
+    assert len(card["choices"])==8 and {o["outbound"][-1]["destination"] for o in card["choices"]}=={"NRT","HND"}
+    path="/api/assistant/flight-checkouts/"+card["id"]+"/actions"
+    response=c.post(path,json={"conversation_id":answer["conversation_id"],"action":"fare_duration",
+                               "version":card["version"],"preference_pick":True})
+    assert response.is_success,response.text
+    chosen=response.json()
+    comparison=chosen["fare_comparison"]
+    assert comparison["eligible"]==8 and comparison["supplier_matches"]==16
+    fastest=comparison["choices"][0]
+    assert fastest["criterion"]=="duration" and fastest["amount_minor"]==125000
+    assert fastest["seconds"]==90*60 and chosen["state"]=="review" and chosen["selected"]==fastest["number"]
+    assert not chosen["receipt"]
+
+
+def test_a_second_reprice_that_changes_the_best_offer_releases_the_stale_selection(desk):
+    c,_,model,lane=desk;lane.bag_proven=True;model.next_calls=[("live_flight_search",REQUEST)]
+    first=send(c,"台北到东京成田或羽田的航班","volatile-original")
+    card,chat=first["live_flight_checkout"],first["conversation_id"]
+    lane.price.update(HND=1400,NRT=1500)
+    result=c.post("/api/assistant/flight-checkouts/"+card["id"]+"/actions",
+                  json={"conversation_id":chat,"version":card["version"],"action":"fare_price","preference_pick":True})
+    result.raise_for_status();view=result.json()
+    assert view["state"]=="offers" and view["selected"] is None and view["fare_comparison"]["changed"]
+    assert not view["receipt"] and len(lane.gets)==4
+
+
+def test_party_budget_filters_by_supplier_total_even_if_the_base_fare_is_cheaper(desk,monkeypatch):
+    c,r,model,lane=desk;lane.bag_proven=True
+    search=r.live_flight_provider.search
+    def fees(query,**kwargs):
+        res=search(query,**kwargs)
+        for offer in res.get("offers",[]):
+            offer["fare_minor"]=70000
+            offer["total_minor"]=95000 if query.destination=="HND" else 85000
+        return res
+    monkeypatch.setattr(r.live_flight_provider,"search",fees)
+    model.next_calls=[("live_flight_search",{**REQUEST,"max_hkd":900})]
+    view=send(c,"两座东京机场都可以，含行李最多九百港元","total-budget")["live_flight_checkout"]
+    assert [(o["outbound"][-1]["destination"],o["total_minor"]) for o in view["choices"]]==[("NRT",85000)]
+
+
+def test_travel_time_includes_connections_and_excludes_the_stay_at_destination():
+    from desk.flight_booking.preferences import moments
+    def leg(a,b,start,end):return {"origin":a,"destination":b,"departs":start,"arrives":end}
+    assert moments({"outbound":[leg("HKG","NRT","2030-04-19T20:00","2030-04-20T01:00")],
+                    "inbound":[leg("NRT","KIX","2030-04-25T12:00","2030-04-25T13:00"),
+                               leg("KIX","HKG","2030-04-25T15:00","2030-04-25T18:00")]}) == (11*3600,1)

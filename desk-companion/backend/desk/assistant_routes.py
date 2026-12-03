@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
+from . import purchase_history
 from .assistant import AssistantMessage, ProposalDecision
 from .mailbox import proposal_kind, visible_proposals
 from .offline_calendar import visible_proposals as visible_calendar_proposals
@@ -89,6 +90,20 @@ def assistant_routes(runtime, authenticated, operation_id):
                 *[dict(row, kind="shop") for row in runtime.shop_orders.listing(who,conversation_id)],
             ],
         }
+
+    @router.get("/purchases")
+    def purchases(request: Request, kind: str = "all", cursor: str | None = None, task_id: str | None = None,
+                  principal=Depends(authenticated)):
+        who = {**principal, "session": request.cookies.get("desk_companion_session")}
+        data = purchase_history.listing(runtime, who, task_id, kind, cursor)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
+
+    @router.get("/purchases/{source}/{ident}")
+    def purchase(source: str, ident: str, request: Request, task_id: str | None = None,
+                 verify: bool = False, principal=Depends(authenticated)):
+        who = {**principal, "session": request.cookies.get("desk_companion_session")}
+        data = purchase_history.detail(runtime, who, task_id, source, ident, verify)
+        return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
     @router.get("/tool-calls")
     def tool_calls(limit: int = 50, principal=Depends(authenticated)):

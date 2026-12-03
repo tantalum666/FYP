@@ -54,6 +54,58 @@ def render(row):
     return json.loads(result.stdout)
 
 
+def test_two_everyday_names_offer_one_complete_basket_for_selection(desk):
+    client, _, woo, session = desk
+    woo.catalog[43]["variation"] = "Color: Blue"
+    request = {"items": [{"product": "tissues", "quantity": 2},
+                         {"product": "Blue", "quantity": 1, "required_attributes": {"Color": "Blue"}}],
+               "currency": "HKD", "budget_minor": 3300}
+    session.next_calls = [("sandbox_shop_quote", request)]
+    _, choice = start(client, "Two tissues and one blue pen, up to HK$33 delivered.")
+    assert choice["state"] == "choosing" and choice["review_minor"] is None
+    option, = choice["alternatives"]
+    assert option["total_minor"] == 3300
+    assert [(i["sku"], i["quantity"]) for i in option["basket_items"]] == [(TISSUES, 2), (PEN, 1)]
+    assert not woo.orders
+
+
+def test_classroom_quote_stays_with_its_original_merchant_after_rotation(tmp_path):
+    import json
+    from desk.shop_checkout.provider import WooSandbox
+
+    keys = tmp_path / "test-keys.json"
+    keys.write_text(json.dumps({"test_secret_key": "rkcs_test_fixture", "test_publishable_key": "pk_test_fixture"}))
+    keys.chmod(0o600)
+    path = tmp_path / "shop.json"
+    config = {"stripe_account": "acct_first", "review_key": "r" * 40, "stripe_keys_path": str(keys)}
+    path.write_text(json.dumps(config))
+    path.chmod(0o600)
+    normal = WooSandbox(path)
+    shop = WooSandbox(path, classroom=True)
+    assert shop.enrolment() != normal.enrolment()
+    approved = shop.pinned(shop.enrolment())
+    assert approved.config()[0]["stripe_account"] == "acct_first"
+    path.write_text(json.dumps({**config, "stripe_account": "acct_second"}))
+    with pytest.raises(DomainError) as changed:
+        approved.config()
+    assert changed.value.code == "SHOP_TEST_CONFIG"
+
+
+def test_expired_test_merchant_is_reported_before_order_submission(desk, monkeypatch):
+    client, runtime, woo, _ = desk
+    chat, row = start(client)
+    def expired(*_):
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+    monkeypatch.setattr(woo, "checkout", expired)
+    principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    result = runtime.shop_orders.decide(
+        ReviewDecision(id=row["id"], version=row["version"], amount_minor=row["review_minor"], action="confirm"),
+        principal, chat,
+    )
+    assert result["state"] == "unavailable" and result["unavailable_reason"] == "SHOP_TEST_ENROLMENT_EXPIRED"
+    assert not result["receipt"] and not woo.orders
+
+
 def test_one_cart_one_review_then_original_full_refund(desk):
     client, _, woo, session = desk
     chat, row = start(client)

@@ -2,6 +2,11 @@ import freshQuote from "../../../backend/desk/data/fresh-flight-quote.json" with
 import { useEffect, useRef, useState } from "react";
 import "./live-flight-checkout.css";
 import { NuiteeSandboxCard } from "./NuiteeSandboxCard";
+import { fareRule, IssuedTestTicket } from "./IssuedTestTicket";
+import { FareComparison, type ComparedFares, type FareMetric } from "./FareComparison";
+import { FlightCancellation, type Cancellation, type CalendarCleanup } from "./FlightCancellation";
+import { MarketFareOption } from "./MarketFareOption";
+import type { ItineraryCalendar } from "./TicketCalendar";
 import { LiveFlightPassengerForm } from "./LiveFlightPassengerForm";
 import { ApiError, request } from "../api";
 import type { Translate } from "../types";
@@ -45,6 +50,7 @@ type Option = {
   currency: string;
   checked_bags: number | null;
   checked_bag_kg: number | null;
+  passenger_count?: number;
   payable: boolean;
   reason?: string;
   booking_url?: string;
@@ -65,6 +71,14 @@ export type LiveCheckout = {
   version?: number;
   state: string;
   provider?: "letsfg" | "nuitee_sandbox";
+  settlement?: "agency_sandbox";
+  test_travellers?: string[];
+  itinerary_calendar?: ItineraryCalendar;
+  fare_comparison?: ComparedFares;
+  cancellation?: Cancellation;
+  calendar_cleanup?: CalendarCleanup;
+  refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null; destination?:string;
+    as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
   source?: Source;
   market?: Omit<Trip, "origin" | "destination"> & { origin: string[]; destination: string[] };
@@ -87,7 +101,9 @@ export type LiveCheckout = {
   receipt?: {
     pnr?: string;
     ticket_numbers?: string[];
+    ticket_holders?: {name: string; ticket_number: string}[];
     processor_status?: string;
+    last_verified?: boolean;
     held_minor?: number;
     charged_minor?: number;
     currency?: string;
@@ -132,6 +148,7 @@ function action(
   chat: string,
   name: string,
   number?: number,
+  preference?: { preference_pick: boolean; nonstop_only: boolean },
 ) {
   return request<LiveCheckout>(`${root}/${view.id}/actions`, {
     method: "POST",
@@ -139,6 +156,7 @@ function action(
       conversation_id: chat,
       version: view.version,
       action: name,
+      ...preference,
       ...(["verify_seller", "verify_original"].includes(name)
         ? { share_seller_page: true }
         : {}),
@@ -153,12 +171,16 @@ export function LiveFlightCheckout({
   t,
   onUpdate,
   onSource,
+  onOpenCalendar,
+  onPriceWatch,
 }: {
   view: LiveCheckout;
   chat: string;
   t: Translate;
   onUpdate: (chat: string, view: LiveCheckout) => void;
-  onSource: (id: string) => Promise<void>;
+  onSource?: (id: string) => Promise<void>;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
+  onPriceWatch?: (id:string)=>void;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -193,6 +215,8 @@ export function LiveFlightCheckout({
                 "Check the passenger and contact fields.",
                 "请核对乘客和联系方式。",
               )
+            : code === "PRICE_WATCH_PURCHASE_STARTED"
+              ? t("A booking from this price alert was already submitted. Check the original receipt.","这次到价提醒已提交过一笔预订，请在购买记录查看原单。")
             : code === "FLIGHT_LIVE_REVIEW_CHANGED"
               ? t(
                   "The review changed. Check the current terms.",
@@ -210,6 +234,10 @@ export function LiveFlightCheckout({
       if (alive.current) setBusy(false);
     }
   }
+  const compare = (metric: FareMetric, pick: boolean, nonstop: boolean) => run(async () => {
+    const next=await action(view,chat,"fare_"+metric,undefined,{preference_pick:pick,nonstop_only:nonstop});
+    if (alive.current) onUpdate(chat,next);
+  });
   const act = (name: string, n?: number) =>
     run(async () => {
       const next = await action(view, chat, name, n);
@@ -224,24 +252,29 @@ export function LiveFlightCheckout({
       pending = true;
       const prior = current.current;
       try {
-        const next = ["searching", "held", "processing", "card_pending", "paid_pending_ticket", "ticketed_payment_pending", "uncertain"].includes(prior.state)
+        const observeAgency = prior.settlement === "agency_sandbox" && prior.state !== "searching";
+        const next = !observeAgency && ["searching", "held", "processing", "card_pending", "paid_pending_ticket", "ticketed_payment_pending", "uncertain"].includes(prior.state)
           ? await action(prior, chat, "status")
           : await getFlightCheckout(chat, prior.id!);
-        if (valid && current.current === prior) onUpdate(chat, next);
+        if (valid && current.current === prior &&
+            (next.version !== prior.version || next.state !== prior.state || next.connected !== prior.connected ||
+             next.refund_estimate?.expired !== prior.refund_estimate?.expired ||
+             JSON.stringify(next.itinerary_calendar) !== JSON.stringify(prior.itinerary_calendar))) onUpdate(chat, next);
       } catch {
         /* A manual status check remains available. */
       } finally {
         pending = false;
       }
     };
-    const timer = [
+    const agencyPending = view.settlement === "agency_sandbox" && ["processing","uncertain","ticketed_payment_pending","paid_pending_ticket","air_cancel_pending","air_refund_pending"].includes(view.state);
+    const timer = agencyPending || [
       "waiting_source",
       "seller_verification",
       "searching",
       "held",
       "processing",
     ].includes(view.state)
-      ? window.setInterval(() => void refresh(), 5000)
+      ? window.setInterval(() => void refresh(), agencyPending ? 2000 : 5000)
       : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -251,18 +284,20 @@ export function LiveFlightCheckout({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [chat, view.id, view.state, onUpdate]);
+  }, [chat, view.id, view.state, view.settlement, onUpdate]);
   const src = view.source,
     selected = view.choices?.find((o) => o.number === view.selected),
     receipt = view.receipt;
   const isNuitee = view.provider === "nuitee_sandbox";
+  const agency = isNuitee && view.settlement === "agency_sandbox";
   const displayFare = view.revised_terms ?? selected;
   const choices = view.choices ?? [];
   const visibleChoices = view.market ? Math.max(3, view.routes?.filter(r => r.state === "offers").length ?? 0) : choices.length;
-  const optionButton = (o: Option) => (
+  const optionButton = (o: Option) => view.market ? (
+    <MarketFareOption key={o.number} offer={o} price={quoteLabel(o,t)} t={t} disabled={busy} select={() => void act("select",o.number)} />
+  ) : (
     <button className="secondary" type="button" key={o.number} disabled={busy}
       onClick={() => void act("select", o.number)}>
-      {view.market && `${o.number}. ${o.outbound[0]?.origin} → ${o.outbound.at(-1)?.destination} · ${o.outbound[0]?.departs?.slice(11, 16) ?? ""} · `}
       {flights(o.outbound)}{o.inbound.length ? ` / ${flights(o.inbound)}` : ""} · {quoteLabel(o, t)}
     </button>
   );
@@ -303,6 +338,33 @@ export function LiveFlightCheckout({
       {view.market ? t("Open LetsFG offer", "打开 LetsFG 报价") : t("Open original Kiwi offer", "打开 Kiwi 原报价")}
     </a>
   );
+  if (view.cancellation) return <FlightCancellation value={view.cancellation} t={t} charge={receipt?.charged_minor}
+    currency={receipt?.currency ?? "HKD"} count={receipt?.ticket_numbers?.length ?? 0}
+    busy={busy} error={error} check={()=>void act("status")} calendar={view.calendar_cleanup}
+    removeCalendar={token=>void run(async()=>{
+      const next=await request<LiveCheckout>(`${root}/${view.id}/cancelled-calendar`,{method:"POST",
+        body:JSON.stringify({conversation_id:chat,version:view.version,token})});
+      if(alive.current)onUpdate(chat,next);
+    })}/>;
+  if (agency && view.state === "completed" && selected && receipt?.ticket_numbers?.length &&
+      receipt.pnr && receipt.charged_minor != null && !receipt.last_verified) {
+    return <IssuedTestTicket fare={selected} receipt={receipt} estimate={view.refund_estimate} t={t} busy={busy}
+      check={() => void act("status")} quoteRefund={() => void act("refund_quote")} error={error}
+      cancelTickets={()=>void run(async()=>{
+        const estimate=view.refund_estimate;
+        if(!estimate || estimate.expired || estimate.refund_minor==null || estimate.penalty_minor==null)return;
+        const next=await request<LiveCheckout>(`${root}/${view.id}/agency-test-cancellation`,{method:"POST",
+          body:JSON.stringify({conversation_id:chat,version:view.version,expires:estimate.expires,currency:estimate.currency,
+            refund_minor:estimate.refund_minor,penalty_minor:estimate.penalty_minor,
+            confirm_cancel_all_test_tickets:true,accept_possible_zero_refund:true})});
+        if(alive.current){
+          onUpdate(chat,next);
+          if(!next.cancellation)setError(t("The cancellation estimate changed. Review the updated terms.","退票估价已更新，请核对最新条款。"));
+        }
+      })}
+      calendar={view.itinerary_calendar} previewCalendar={() => void act("calendar_preview")}
+      saveCalendar={() => void act("calendar_save")} onOpenCalendar={onOpenCalendar} />;
+  }
   return (
     <section
       className="commerce-order live-flight-checkout"
@@ -317,6 +379,7 @@ export function LiveFlightCheckout({
           <strong>{view.market.origin.join(" / ")} → {view.market.destination.join(" / ")}</strong>
           <p>{[view.market.departure, view.market.return_date].filter(Boolean).join(" / ")} · {t(`${view.market.adults} adult(s)`, `${view.market.adults} 名成人`)}
             {view.market.checked_bag_kg > 0 && t(` · requested: ${view.market.checked_bag_kg} kg checked per adult`, ` · 要求每人托运 ${view.market.checked_bag_kg} 公斤`)}</p>
+          {view.state === "offers" && <small>{t("Departure and arrival times are local to each airport.", "起降时间均为机场当地时间。")}</small>}
         </header>
       )}
       {src && !view.market && (
@@ -368,9 +431,9 @@ export function LiveFlightCheckout({
           <button
             type="button"
             className="secondary"
-            disabled={busy}
             key={s.proposal_id}
-            onClick={() => void run(() => onSource(s.proposal_id))}
+            disabled={!onSource || busy}
+            onClick={() => { if (onSource) void run(() => onSource(s.proposal_id)); }}
           >
             {s.label} · {dates(s.request)} ·{" "}
             {currency(s.listed_minor, s.currency)}
@@ -452,7 +515,7 @@ export function LiveFlightCheckout({
       {view.market && view.routes?.filter(r => !["queued", "searching", "offers"].includes(r.state)).map(r =>
         <small key={r.origin + r.destination}>{r.origin} → {r.destination} · {
           r.state === "no_verified_offer" ? t("No matching fare", "暂无符合条件的报价") :
-          r.reason === "FLIGHT_NUITEE_TEST_PARTY" ? t("The card sandbox uses one test adult", "此沙盒使用一位虚构成人") :
+          r.reason === "FLIGHT_NUITEE_TEST_PARTY" ? t("Choose one or two test adults", "可选择一位或两位测试成人") :
           r.reason === "LETSFG_CONNECT_REQUIRED" ? t("Reconnect LetsFG", "需要重新连接 LetsFG") :
           t("Fare unavailable", "未能核实票价")}</small>)}
       {view.state === "market_empty" && (
@@ -467,6 +530,10 @@ export function LiveFlightCheckout({
           {choices.slice(visibleChoices).map(optionButton)}
         </details>}
       </>}
+      {view.id && agency && view.market && onPriceWatch && ["offers","review","seller_only","market_empty"].includes(view.state) && <button
+        type="button" className="text-button" disabled={busy} onClick={()=>view.id&&onPriceWatch(view.id)}>{t("Watch the whole-trip fare","航班到价提醒")}</button>}
+      {view.market && (view.fare_comparison || (view.state === "offers" && choices.length > 1)) &&
+        <FareComparison value={view.fare_comparison} t={t} busy={busy} compare={compare}/>}
       {displayFare && (["review", "seller_only", "card_pending", "reconfirm_original"].includes(view.state) || view.revised_terms || (isNuitee && receipt?.pnr)) && (
         <div>
           <p>
@@ -489,20 +556,31 @@ export function LiveFlightCheckout({
       {displayFare?.fare_conditions?.refundable && (
         <p>
           {t("Refund terms", "退票条款")} ·{" "}
-          {displayFare.fare_conditions.refundable}
+          {fareRule(displayFare.fare_conditions.refundable, t)}
         </p>
       )}
       {displayFare?.fare_conditions?.changeable && (
         <p>
           {t("Change terms", "改签条款")} ·{" "}
-          {displayFare.fare_conditions.changeable}
+          {fareRule(displayFare.fare_conditions.changeable, t)}
         </p>
       )}
       {isNuitee && ["review", "card_pending", "reconfirm_original"].includes(view.state) && selected?.payable && selected.total_minor != null && (
         <>
           {view.reason === "terms_changed" && <p role="status">{t("Review the changed fare before confirming.", "票价或条款有变，请核对后重新确认。")}</p>}
           {view.state === "reconfirm_original" && <p role="status">{t("The original terms are available again. Reconfirm to book with the original test payment.", "原票价和行李条件已恢复。再次确认后将使用原测试付款出票。")}</p>}
-          <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} />
+          {agency ? <>
+            <p>{t("Test travellers", "测试旅客")} {(view.test_travellers ?? ["John Doe"]).join(t(", ", "、"))} · {t("Visa ending 4242", "Visa 尾号 4242")}</p>
+            <p>{t("FYP collects the test payment after Nuitée Air issues your test ticket.", "Nuitée Air 签发测试客票后，由 FYP 演示商户收取这笔测试票款。")}</p>
+            <p>{t("Alice will finish this order if you close the page.", "确认后可以关闭页面，Alice 会继续办理这笔订单。")}</p>
+            <button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
+              const next = await request<LiveCheckout>(`${root}/${view.id}/agency-test-purchase`, {
+                method: "POST", headers: { Prefer: "respond-async" }, body: JSON.stringify({ conversation_id: chat, version: view.version,
+                  amount_minor: selected.total_minor, currency: selected.currency, confirm_purchase: true }),
+              });
+              if (alive.current) onUpdate(chat, next);
+            })}>{busy ? t("Rechecking your fare…", "正在核对最终票价…") : t("Confirm test purchase", "确认测试付款并出票")} · {currency(selected.total_minor, selected.currency)}</button>
+          </> : <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} />}
         </>
       )}
       {!isNuitee && view.state === "review" &&
@@ -680,6 +758,7 @@ export function LiveFlightCheckout({
       )}
       {view.revised_terms && <p role="status">{t("Terms changed. Ticketing is paused.", "卖方已更改条件，出票已暂停。")}</p>}
       {view.reason === "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED" && <p role="status">{t("The original payment amount changed. Ticketing is paused.", "原付款金额与确认价不符，出票已暂停。")}</p>}
+      {view.reason === "SHOP_TEST_ENROLMENT_EXPIRED" && <p role="status">{t("The FYP test merchant’s Stripe enrolment expired.", "FYP 演示商户的 Stripe 付款授权已到期。")}</p>}
       {!view.revised_terms && view.reason !== "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED" && ["uncertain", "needs_attention"].includes(view.state) && (
         <p role="status">
           {t(
@@ -689,8 +768,12 @@ export function LiveFlightCheckout({
         </p>
       )}
       {view.state === "ticketed_payment_pending" && <p role="status">{t("Test ticket issued. Card capture pending.", "测试票已出票，实扣待核实。")}</p>}
+      {agency && view.state === "processing" && <p role="status">{receipt?.held_minor != null
+        ? t("Test Visa authorized. Alice is checking ticket issuance with Nuitée.", "测试 Visa 已预授权，Alice 正在向 Nuitée 核对出票结果。")
+        : t("Purchase approved. Alice is checking the test payment.", "已收到购票确认，Alice 正在核对测试付款。")}</p>}
       {view.state === "paid_pending_ticket" && <p role="status">{t("Test card charged. Ticket issuance pending.", "测试卡已扣款，等待票号。")}</p>}
       {receipt?.ticket_numbers?.map(number => <p key={number}>{t("Test e-ticket", "测试电子客票号")} <b>{number}</b></p>)}
+      {receipt?.last_verified && <p role="status">{t("Showing the last verified receipt while the original order is being checked.", "正在重查原订单，以下金额来自上次核实。")}</p>}
       {receipt?.pnr && (
         <p>
           <b>
@@ -700,7 +783,8 @@ export function LiveFlightCheckout({
       )}
       {receipt?.charged_minor != null && (
         <p>
-          {t("Verified charge", "已核实扣款")}{" "}
+          {agency && <><b>{t("FYP test merchant", "FYP 演示商户")}</b> · Visa 4242 · </>}
+          {receipt.last_verified ? t("Last verified charge", "上次核实扣款") : t("Verified charge", "已核实扣款")}{" "}
           {currency(receipt.charged_minor, receipt.currency ?? "HKD")}
         </p>
       )}

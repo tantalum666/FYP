@@ -50,7 +50,7 @@ class ShoppingNotices:
             self._deliver(Notice(**json.loads(row["payload"])), quiet=False)
 
 
-def validate_holds(rows, connections: dict) -> list[dict]:
+def validate_holds(rows, connections: dict, task_ids: set[str]) -> list[dict]:
     if not isinstance(rows, list) or len(rows) > 500:
         raise ValueError("Invalid shopping notice backup")
     result, seen = [], set()
@@ -65,13 +65,18 @@ def validate_holds(rows, connections: dict) -> list[dict]:
             or not 1 <= len(eid) <= 64
         ):
             raise ValueError("Invalid shopping notice backup")
-        if not isinstance(payload, dict) or set(payload) != set(Notice.__dataclass_fields__):
+        fields = set(Notice.__dataclass_fields__)
+        required = fields - {"task_id"}
+        if not isinstance(payload, dict) or not required <= payload.keys() <= fields:
             raise ValueError("Invalid shopping notice backup")
         if any(
             not isinstance(value, str) or not value or len(value) > 2000
-            for value in payload.values()
+            for value in (payload[key] for key in required)
         ):
             raise ValueError("Invalid shopping notice backup")
+        task = payload.get("task_id")
+        if task is not None and (not isinstance(task, str) or task not in task_ids):
+            raise ValueError("Invalid shopping notice task")
         if (
             payload["id"] != notice_id(cid, eid)
             or payload["kind"] != "shopping"

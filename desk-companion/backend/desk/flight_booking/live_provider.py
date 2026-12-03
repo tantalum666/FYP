@@ -240,7 +240,7 @@ class LiveFlightProvider:
         candidates = sorted(
             (o for k, o in seen.items() if k not in duplicate),
             key=lambda o: (not o["ready"], o["fare_minor"], o["offer_id"]),
-        )[:8]
+        )
         if not candidates:
             return {
                 **result,

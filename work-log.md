@@ -1479,3 +1479,49 @@ On 3 December at 00:00 the real A3 session used both calendar_query and task_que
 Traced the legacy browser timer through the October workspace integration and November Live adoption. Reproduced the disconnection after a resumed utterance. Updated the ordinary Live wait and idle handover to one minute. Bounded reads, draft cancellation, output verification and the charge envelope retain their own checks. The interim turn-handling release was `d6a1a06e`; microphone pacing followed in `f9ee6622`; `e16b8242` handles a sustained low-bandwidth interval; the final `410f073d` also resolves conversational recall being mistaken for calendar access. [Release and behavior evidence](output/qa/2026-12-03-conversation-pauses/verification.md).
 
 The final normal call used one keyword and one real A3 connection. It retained the itinerary after 55.44 seconds of microphone silence, answered the departure-city follow-up at 129.92 seconds, and completed all five playbacks. Financial and travel tools recorded zero calls. The existing owner Chrome page resumed its selected local microphone after refresh.
+
+## 2026-12-03 · Classroom commerce
+
+课堂版完成真实 WooCommerce 与 Stripe 测试购物及退款。Nuitée Air 双程沙盒出票后，FYP 测试商户捕获同一个旅客卡付款。完成中文 Web 连续演示、重启查回和独立 iPhone Safari 验收。[验收记录](output/qa/2026-12-03-classroom-commerce/verification.md) · [PR #201](https://github.com/tantalum666/FYP/pull/201)。
+
+**同日第二轮。** 真实 A3 连续语音分别打开购物和机票卡，沿原卡查回 HK$16 购物扣款与 HK$5,306.35 票款。另一次测试在出票回执丢失后关页，后台恢复出同一张票、同一笔扣款。修复了同一对话刷新时购物卡和机票卡互相遮蔽的问题。技术构建 `f747f1f7` 已在课堂入口运行。[第二轮验收](output/qa/2026-12-03-classroom-commerce/verification.md#voice-closed-tab-recovery-and-aftercare)
+
+日常 Mac、原 iPhone 模拟器及课堂服务均已部署 `232ca4d6`。原生机票卡在健康请求稍迟时保持可见；实测普通对话、一次确认、HTTP 202、23 公斤托运、票号与 HK$5,306.35 测试实扣。[验收](output/qa/2026-12-03-classroom-commerce/verification.md#native-mobile-checkout-and-release)
+
+## 2026-12-03 · Guided cart and single-approval airfare
+
+课堂版 课堂服务运行 `d3524c6a`。实测逛店比价、原清单调量与预算、一次审批出票。课堂操作无需调用语言模型。 同一对话的收据分别为 HK$33 和 HK$5,306.35。回执核实了原购物订单、两件纸巾、一份文具包、去返航段及同笔扣款。录屏可在日常目录演示指南打开。日常 Mac 与原 iPhone 模拟器此时运行 `232ca4d6`。[验收](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · Receipt history and native process restart
+
+日常 Mac、原 iPhone 模拟器和课堂服务分别读回 `20983da1`。新标签页找回购物与机票收据。实际结束并重启原生 App 后，从原商户核验了同一笔 HK$16 测试购物。测试用 13 位票号与供应商原单匹配，查询历史没有产生新交易。原 Pi 的中继及局域网名称本次未连通，Mac 未发现配对的 USB 网段。[验收记录](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · A5 notebook repricing and the bilingual offline demo
+
+在独立课堂商店添加三款文具，实际比较含运费总价、复购前重新核价。第一单 HK$32，调价后的第二单 HK$34，退回 HK$34 后原单未变。两人往返出票和一笔 HK$10,612.68 扣款经航空及支付回执核对。107.84 秒的连续中文字幕录像、单文件中英文章节播放器、实操指南在日常演示目录。已在完全断网的浏览器里验证单独拷贝的 HTML。[匿名回执](output/qa/2026-12-03-classroom-commerce/classroom-receipts.json) · [验证](output/qa/2026-12-03-classroom-commerce/verification.md)。
+
+## 2026-12-03 · 课堂购物复购、公开商家和经核实的机票比较
+
+日常 Mac、原 iPhone 模拟器与课堂服务已切换到 `997c2e06`。新登录下的原生购买记录可区分原已支付订单与新的未付款复购报价。实际课堂流程查回了首单 HK$32、复购 HK$34、只退第二单，以及两位测试旅客各自的 13 位票号和一笔 HK$10,612.68 的实扣。107.84 秒连续录像已有可离线使用的中英文章节播放器。本机还通过 Shopify 自有目录核对了五个真实商家选项及原变体的来源链接，并用原航段时刻独立复算两个机场的最短旅程和整单最低价。[验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 原商户结账明细与机票售后
+
+在真实 Shopify 商家免费结账草稿上实测数量、两项金额、四条提示和六项商家条款，页面重开能够查回原单。日常 Mac、原 iPhone 模拟器与独立课堂服务已核为 `491cf5ed`。在单独的新测试客票上，实际向 Nuitée 申请退票并从原测试卡核实唯一 HK$663.34 退款。航空公司、收款方和新标签页购买记录分别核验。教师主示例的双人票保留。[验收及金额](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 全部候选及退票后的日历
+
+两个东京机场返回的 20 个候选逐个参与整单价及在途用时核对，屏幕保留八个可操作的选项。由原生 iPhone 模拟器另行购买并退还双人测试票。已取消的客票仅可移除由该客票生成且仍未经修改的本地日历条目。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 关页后的整单到价提醒
+
+实际购物车从含运费 HK$34 降至 HK$32，阈值 HK$33。浏览器关闭 311 秒后，桌面后台独立核价，并且只在通知中心生成一条提醒。由买家重新核价并单独确认后，才产生一笔 HK$32 的 WooCommerce 原单和 Stripe 测试扣款。机票原始整单价已在目标内的场景没有立刻弹出提醒。原生模拟器的退票日历也经过核验，只移除原去程并保留修改过的回程。[课堂证据](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 讲课当天的核价与离线回执
+
+讲课前可以直接向沙盒查回当前笔记本到手价及含托运往返机票，不改变课堂数据库。原始 107.84 秒录屏与四个真实回执画面已嵌入单个离线 HTML，中英文、章节定位、窄屏和断网环境均已核验。购买记录在同一拥有者重新连接时重新读取原票据及管理视图。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+## 2026-12-03 · 最终购物和双人出票课堂版本
+
+日常 Mac、原 iPhone 17 Pro 模拟器和独立课堂服务都读回 `d0d7030f`。全量后端 3,314 项通过、4 项跳过，前端 450 项通过，类型检查及生产构建通过。在这份安装包上用新的虚构买家实走 15 步。从 WooCommerce 原订单和 Stripe 原扣款确认，首单 HK$32，重新核价及确认的复购 HK$34 完整退回。两个测试旅客各获一张独立 13 位往返客票及 23 公斤托运，共有一笔 HK$10,612.68 的原测试卡实扣。保存去回程后能重新核验原单。移动端两份同源 HK$12 报价只产生一次实扣，较早的报价可打开已购记录。
+
+最终课堂录像为 95.16 秒，取代上午的 107.84 秒录像。离线 HTML 包含八个章节、十五段中英文说明和四张可选回执，在独立目录断网播放通过。原 Pi 仍缺本轮设备回执。供应商自有托管旅客卡截至香港时间中午仍为预授权，原工单仍在分流。测试商户登记至 12 月 9 日。[课堂验证](output/qa/2026-12-03-classroom-commerce/verification.md) · [金额与测试范围](output/qa/2026-12-03-classroom-commerce/classroom-receipts.json) · [软件集成](https://github.com/tantalum666/FYP/pull/201)

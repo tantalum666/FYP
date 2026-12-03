@@ -216,7 +216,11 @@ def test_slow_tool_withholds_ungrounded_audio_but_never_blocks_interruption(tmp_
                 }
             )
             assert await asyncio.to_thread(entered.wait, 2)
-            assert (await asyncio.wait_for(socket.outgoing.get(), 1))["type"] == "turn_waiting"
+            waiting = await asyncio.wait_for(socket.outgoing.get(), 1)
+            assert waiting["type"] == "turn_waiting"
+            work = await asyncio.wait_for(socket.outgoing.get(), 1)
+            assert work["type"] == "turn_work_wait" and work["turn_id"] == waiting["turn_id"]
+            assert 0 < work["remaining_ms"] <= 30000
             await provider.queue.put({"type": "response.audio.delta", "delta": "AAA="})
             # Pre-tool speech must not be presented as a completed business answer.
             # The following interrupt still has to pass the pending tool immediately.

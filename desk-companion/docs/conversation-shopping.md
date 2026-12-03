@@ -2,6 +2,8 @@
 
 An owner can ask for a basket in Alice’s regular composer, for example “two packs of pocket tissues and one stationery pack.” The linked WooCommerce test shop quotes in HKD for its synthetic Hong Kong customer. A virtual cart can have zero shipping. A request for real public prices continues through the existing research tools. [Single-product Simulator acceptance](../../output/qa/2026-11-19-alice-shopping-conversation/verification.md).
 
+Everyday multi-item names can produce an explicit whole-cart match. The dedicated classroom shop uses a separate loopback deployment and Stripe test merchant. New carts bind to the account and store that issued the quote. Historical orders retain their original lookup. [Classroom exercise and receipts](classroom-commerce.md).
+
 ## Quote, confirmation and receipt
 
 - The existing Session calls `sandbox_shop_quote` once with `{"items":[{"product":"FYP-QA-POCKET-TISSUES","quantity":2},{"product":"FYP-QA-DELIVERY-PACK","quantity":1}]}`. The original `{"product":"FYP-QA-DELIVERY-PACK","quantity":1}` form also works. Up to eight entries can share one review. Names and SKUs resolving to the same product or concrete variation combine, with a maximum of 99 selling units per SKU. A variable parent requires a specific variation SKU. Any ambiguous, missing or unavailable entry stops the whole quote.
@@ -30,3 +32,6 @@ Set `DESK_WOO_SANDBOX_CONFIG` on the authorized backend to an owner-only regular
 The shipped example SKU is `FYP-QA-DELIVERY-PACK`. The sandbox’s HK delivery fixture is back at HK$8 after acceptance. The older virtual SKU and its previous guest order remain available. A re-read of a paid order uses its historical amounts.
 
 The local basket fixture quotes two HK$4 tissue packs and a HK$17 stationery variation with HK$8 delivery, then verifies the HK$33 capture and full refund. A pending pre-basket quote gets a fresh review of its itemized terms before payment. Run `.venv/bin/pytest -q tests/test_shop_basket.py` from the desk directory. The direct merchant terms fixture also runs when a local PHP CLI is available. [Basket tests](../tests/test_shop_basket.py)
+
+
+The owner's **Purchase history** menu can retrieve submitted baskets after the original tab closes. The current login and task determine the visible orders. A quote still awaiting its buyer's decision stays in its original chat. **Verify original purchase** rereads the original Woo and Stripe records, including settled and pending refunds.

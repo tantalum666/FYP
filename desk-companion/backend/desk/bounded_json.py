@@ -3,6 +3,7 @@
 import json
 import time
 from contextvars import ContextVar
+import httpx
 from .store import DomainError
 
 TEXT_RESPONSE_BYTES = 128 * 1024
@@ -57,7 +58,9 @@ def bounded_json_request(
         json=json_body,
         params=params,
     ) as response:
-        response.raise_for_status()
+        if not response.is_success:
+            max_bytes = min(max_bytes, 4096)
+            deadline = min(deadline, clock() + 3)
         if response.headers.get("content-encoding", "identity").lower() != "identity":
             raise ValueError("Compressed provider response is not admitted")
         length = response.headers.get("content-length")
@@ -78,6 +81,11 @@ def bounded_json_request(
             body.extend(chunk)
         if clock() > deadline:
             raise ValueError("Provider response deadline exceeded")
+        if not response.is_success:
+            # Preserve just the bounded error payload. Session admission needs the
+            # provider's spend_control rejection even for a chunked HTTP 400.
+            httpx.Response(response.status_code, content=bytes(body), headers=response.headers,
+                           request=response.request, extensions=response.extensions).raise_for_status()
     if not body and allow_empty:
         return {}
     try:

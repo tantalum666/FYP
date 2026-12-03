@@ -1,0 +1,521 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { request } from "../api";
+import type { Translate } from "../types";
+import { formatCurrencyMinor, hkd } from "./commercePresentation";
+import { cancellationStage, type Cancellation } from "./FlightCancellation";
+import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
+
+export type PurchaseFilter = "all" | "shop" | "flights";
+export type PurchaseFocus = {source:"shop"|"air"|"flight_sandbox"; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
+interface Purchase {
+  id: string;
+  source: "shop" | "air" | "flight_sandbox";
+  provider: string;
+  status: string;
+  currency: string;
+  approved_minor: number | null;
+  charged_minor: number | null;
+  held_minor: number | null;
+  net_minor?: number | null;
+  refund_minor?: number | null;
+  at: string | null;
+  can_verify: boolean;
+  can_repeat?: boolean;
+  products?: string[];
+  product_count?: number;
+  origin?: string;
+  destination?: string;
+  departure?: string;
+  return_date?: string;
+  adults?: number;
+  tickets?: number;
+}
+type Leg = {
+  origin: string;
+  destination: string;
+  flight: string;
+  departs: string;
+  arrives: string;
+};
+interface Detail extends Purchase {
+  merchant_order?: number;
+  shipping_minor?: number;
+  pending_refund_minor?: number;
+  items?: { name: string; sku: string; quantity: number }[];
+  pnr?: string;
+  ticket_numbers?: string[];
+  ticket_holders?: { name: string; ticket_number: string }[];
+  outbound?: Leg[];
+  inbound?: Leg[];
+  baggage_kg?: number;
+  bags?: number;
+  verified_at: string | null;
+  review_conversation?:string;
+  airline_cancel_stage?: string;
+  airline_cancel_final?: Cancellation["final"];
+}
+interface Page {
+  purchases: Purchase[];
+  next: string | null;
+}
+const statuses: Record<string, [string, string]> = {
+  air_cancel_pending: ["Cancellation requested", "已申请退票"],
+  air_refund_pending: ["Tickets cancelled · Refund pending", "客票已取消，原卡退款处理中"],
+  air_cancelled: ["Tickets cancelled", "客票已取消"],
+  air_cancel_attention: ["Cancellation needs checking", "退票进度待核实"],
+  paid: ["Paid", "已扣款"],
+  ticketed: ["Ticket issued and paid", "已出票并扣款"],
+  booked: ["Booking confirmed", "预订已确认"],
+  ticketed_held: ["Ticket issued · Card authorized", "已出票 · 卡款仍为预授权"],
+  held: ["Card authorized", "银行卡预授权"],
+  paid_pending_ticket: ["Paid · Awaiting ticket", "已扣款 · 等待出票"],
+  refunded: ["Refunded", "已全额退款"],
+  partially_refunded: ["Partly refunded", "已部分退款"],
+  refund_pending: ["Refund pending", "退款处理中"],
+  refund_review: ["Refund needs checking", "退款待核实"],
+  refund_retry: ["Refund needs checking", "退款待核实"],
+  failed: ["Payment failed", "付款失败"],
+  last_verified: ["Last verified record", "上次核实的记录"],
+  needs_attention: ["Needs checking", "待核实"],
+  checking: ["Processing", "处理中"],
+};
+const providers: Record<string, [string, string]> = {
+  woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
+  nuitee_agency: [
+    "Nuitée Air · FYP test merchant",
+    "Nuitée Air · FYP 测试商户",
+  ],
+  nuitee_sandbox: ["Nuitée hosted sandbox", "Nuitée 托管沙盒"],
+  letsfg_test: ["LetsFG sandbox", "LetsFG 沙盒"],
+  letsfg: ["LetsFG", "LetsFG"],
+};
+function title(p: Purchase, t: Translate) {
+  if (p.source !== "shop")
+    return p.origin && p.destination
+      ? `${p.origin} → ${p.destination}`
+      : t("Flight booking", "航班订单");
+  const products = p.products ?? [];
+  if (!products.length) return t("Shopping order", "购物订单");
+  return (
+    products.join(" + ") +
+    ((p.product_count ?? 0) > products.length ? " …" : "")
+  );
+}
+function money(value: number | null | undefined, currency: string) {
+  return value == null
+    ? undefined
+    : currency === "HKD"
+      ? hkd(value)
+      : formatCurrencyMinor(value, currency);
+}
+function status(p: Purchase, t: Translate) {
+  return t(...(statuses[p.status] ?? statuses.needs_attention));
+}
+function Receipt({
+  purchase: p,
+  t,
+  verify,
+  busy,
+  startManaged,
+  rememberManaged,
+}: {
+  purchase: Detail;
+  t: Translate;
+  verify: () => void;
+  busy: boolean;
+  startManaged:boolean;
+  rememberManaged:(value:boolean)=>void;
+}) {
+  const [manage,setManage]=useState(startManaged);
+  const [order,setOrder]=useState<LiveCheckout|null>(null);
+  const [unavailable,setUnavailable]=useState(false);
+  useEffect(()=>{
+    if (!manage || !p.review_conversation) return;
+    let active=true;
+    setUnavailable(false);
+    void getFlightCheckout(p.review_conversation,p.id).then(result=>{
+      if(active && result.id===p.id && result.settlement==="agency_sandbox")setOrder(result);
+    }).catch(()=>{if(active)setUnavailable(true);});
+    return ()=>{active=false;};
+  },[manage,p.review_conversation,p.id]);
+  if(manage && p.review_conversation){
+    return <article className="purchase-detail">
+      <button className="text-button" type="button" onClick={()=>{rememberManaged(false);setManage(false);setOrder(null);verify();}}>
+        {t("Back to receipt","返回购买收据")}</button>
+      {order?<LiveFlightCheckout view={order} chat={p.review_conversation} t={t}
+        onUpdate={(chat,latest)=>{if(chat===p.review_conversation && latest.id===p.id)setOrder(latest);}}/>:
+        <p role="status">{unavailable?t("The original booking could not be verified.","暂未核实原预订。"):t("Opening the original booking…","正在打开原预订…")}</p>}
+    </article>;
+  }
+  const holders = new Map(
+    p.ticket_holders?.map((h) => [h.ticket_number, h.name]),
+  );
+  const fields: [string, string | undefined][] = [
+    [
+      t("Merchant", "商户"),
+      t(...(providers[p.provider] ?? [p.provider, p.provider])),
+    ],
+    [
+      t("Order number", "商家订单号"),
+      p.merchant_order ? "#" + p.merchant_order : undefined,
+    ],
+    [t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
+    [t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
+    [t("Delivery", "运费"), money(p.shipping_minor, p.currency)],
+    [t("Settled refund", "已退金额"), money(p.refund_minor, p.currency)],
+    [
+      t("Pending refund", "待结算退款"),
+      p.pending_refund_minor
+        ? money(p.pending_refund_minor, p.currency)
+        : undefined,
+    ],
+    [t("Net paid", "净扣款"), money(p.net_minor, p.currency)],
+    [t("Booking reference", "订座编号"), p.pnr],
+    [
+      t("Checked baggage", "托运行李"),
+      p.bags && p.baggage_kg ? `${p.bags} × ${p.baggage_kg} kg` : undefined,
+    ],
+  ];
+  return (
+    <article
+      className="purchase-detail"
+      aria-label={t("Purchase receipt", "购买收据")}
+    >
+      <h4>{title(p, t)}</h4>
+      <p>{p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}</p>
+      {p.items?.length ? (
+        <ul>
+          {p.items.map((item) => (
+            <li key={item.sku}>
+              {item.name} × {item.quantity}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <dl>
+        {fields.map(([label, value]) =>
+          value === undefined ? null : (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ),
+        )}
+      </dl>
+      {!!p.ticket_numbers?.length && (
+        <div className="purchase-ticket-numbers">
+          <b>{p.airline_cancel_stage?t("Original e-ticket numbers", "原电子客票号"):t("E-ticket numbers", "电子客票号")}</b>
+          {p.ticket_numbers.map((n) => (
+            <span key={n}>
+              {holders.get(n) ? holders.get(n) + " · " : ""}
+              {n}
+            </span>
+          ))}
+        </div>
+      )}
+      {(
+        [
+          ["Outbound", "去程", p.outbound],
+          ["Return", "回程", p.inbound],
+        ] as const
+      ).map(([en, zh, legs]) =>
+        legs?.length ? (
+          <details key={en}>
+            <summary>
+              {t(en, zh)} · {legs[0].departs.slice(0, 10)}
+            </summary>
+            {legs.map((leg) => (
+              <p key={leg.departs + leg.flight}>
+                {leg.flight} · {leg.origin} → {leg.destination}
+                <br />
+                {leg.departs.slice(0, 16).replace("T", " ")} →{" "}
+                {leg.arrives.slice(0, 16).replace("T", " ")}
+              </p>
+            ))}
+          </details>
+        ) : null,
+      )}
+      {p.can_verify && (
+        <button
+          className="secondary"
+          type="button"
+          disabled={busy}
+          onClick={verify}
+        >
+          {t("Verify original purchase", "核验原单")}
+        </button>
+      )}
+      {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>{rememberManaged(true);setManage(true);}}>
+        {t("Manage this test booking","管理这张测试机票")}</button>}
+      <small>
+        {p.verified_at
+          ? t("Verified with the original providers", "已从原商户核验")
+          : t("Saved purchase record", "已保存的交易记录")}
+      </small>
+    </article>
+  );
+}
+
+export function PurchaseHistory({
+  t,
+  task,
+  initial,
+  onRepeat,
+  focus,
+}: {
+  t: Translate;
+  task?: string;
+  initial: PurchaseFilter;
+  onRepeat: (id:string) => void;
+  focus:RefObject<PurchaseFocus|null>;
+}) {
+  const [filter, setFilter] = useState(initial);
+  const [page, setPage] = useState<Page>({ purchases: [], next: null });
+  const [selected, setSelected] = useState<Detail | null>(null);
+  const [busy, setBusy] = useState(true),
+    [error, setError] = useState("");
+  const [reload, setReload] = useState(0);
+  const last = useRef<AbortController | null>(null);
+  function start() {
+    last.current?.abort();
+    const next = new AbortController();
+    last.current = next;
+    setBusy(true);
+    setError("");
+    return next;
+  }
+  const query = (params: Record<string, string>) =>
+    new URLSearchParams({
+      ...params,
+      ...(task ? { task_id: task } : {}),
+    }).toString();
+  const load = async (cursor?: string) => {
+    const ctl = start();
+    try {
+      const next = await request<Page>(
+        "/assistant/purchases?" +
+          query({ kind: filter, ...(cursor ? { cursor } : {}) }),
+        { signal: ctl.signal },
+      );
+      if (!ctl.signal.aborted)
+        setPage((old) =>
+          cursor
+            ? {
+                next: next.next,
+                purchases: [
+                  ...old.purchases,
+                  ...next.purchases.filter(
+                    (p) =>
+                      !old.purchases.some(
+                        (o) => o.source === p.source && o.id === p.id,
+                      ),
+                  ),
+                ],
+              }
+            : next,
+        );
+    } catch {
+      if (!ctl.signal.aborted)
+        setError(
+          t("Purchase records could not be loaded.", "暂时无法读取购买记录。"),
+        );
+    } finally {
+      if (!ctl.signal.aborted) setBusy(false);
+    }
+  };
+  useEffect(() => {
+    let active=true;
+    setSelected(null);
+    setPage({ purchases: [], next: null });
+    const saved=focus.current;
+    void load().then(()=>{
+      if(active && saved && saved===focus.current && saved.task===task && saved.filter===filter)void open(saved,false,true);
+    });
+    const invalidate = (event:Event) => {
+      if(event.type!=="desk:session" || (event as CustomEvent).detail?.reason!=="connected") focus.current=null;
+      last.current?.abort();
+      setSelected(null);
+      setPage({ purchases: [], next: null });
+      setReload((n) => n + 1);
+    };
+    const events = [
+      "desk:session",
+      "desk:auth-required",
+      "desk:personal-context",
+    ];
+    events.forEach((event) => window.addEventListener(event, invalidate));
+    return () => {
+      active=false;
+      last.current?.abort();
+      events.forEach((event) => window.removeEventListener(event, invalidate));
+    };
+  }, [filter, task, reload]);
+  async function open(p: Pick<Purchase,"source"|"id">, verify = false, restoring=false) {
+    if(!verify&&!restoring)focus.current={source:p.source,id:p.id,task,filter,manage:false};
+    const ctl = start();
+    if (!verify) setSelected(null);
+    try {
+      const detail = await request<Detail>(
+        "/assistant/purchases/" +
+          p.source +
+          "/" +
+          encodeURIComponent(p.id) +
+          "?" +
+          query(verify ? { verify: "true" } : {}),
+        { signal: ctl.signal },
+      );
+      if (!ctl.signal.aborted) {
+        setSelected(detail);
+        if (verify)
+          setPage((old) => ({
+            ...old,
+            purchases: old.purchases.map((item) =>
+              item.source === detail.source && item.id === detail.id
+                ? detail
+                : item,
+            ),
+          }));
+      }
+    } catch {
+      if (!ctl.signal.aborted)
+        setError(
+          verify
+            ? t(
+                "The original provider could not verify this record yet.",
+                "暂未取得原商户的最新回执。",
+              )
+            : t(
+                "This purchase is no longer available.",
+                "这条购买记录暂时不可用。",
+              ),
+        );
+    } finally {
+      if (!ctl.signal.aborted) setBusy(false);
+    }
+  }
+  return (
+    <section
+      className="purchase-history"
+      aria-label={t("Purchase history", "购买记录")}
+    >
+      <h3>{t("Purchase history", "购买记录")}</h3>
+      {selected ? (
+        <>
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => {
+              focus.current=null;
+              last.current?.abort();
+              setBusy(false);
+              setError("");
+              setSelected(null);
+            }}
+          >
+            {t("Back to purchases", "返回订单列表")}
+          </button>
+          <Receipt
+            key={selected.source + "/" + selected.id}
+            purchase={selected}
+            t={t}
+            startManaged={focus.current?.id===selected.id && focus.current.manage}
+            rememberManaged={value=>{if(focus.current?.id===selected.id)focus.current.manage=value;}}
+            verify={() => void open(selected, true)}
+            busy={busy}
+          />
+          {selected.can_repeat && <button className="secondary" type="button" disabled={busy}
+            onClick={()=>onRepeat(selected.id)}>
+            {t("Price this basket again", "按原清单重新核价")}
+          </button>}
+        </>
+      ) : (
+        <>
+          <div
+            className="purchase-filters"
+            role="group"
+            aria-label={t("Purchase type", "订单类型")}
+          >
+            {(
+              [
+                ["all", "All", "全部"],
+                ["shop", "Shopping", "购物"],
+                ["flights", "Flights", "机票"],
+              ] as const
+            ).map(([value, en, zh]) => (
+              <button
+                type="button"
+                aria-pressed={filter === value}
+                key={value}
+                onClick={() => setFilter(value)}
+              >
+                {t(en, zh)}
+              </button>
+            ))}
+          </div>
+          <ul className="purchase-list">
+            {page.purchases.map((item) => {
+              const paid =
+                item.net_minor ??
+                item.charged_minor ??
+                item.held_minor ??
+                item.approved_minor;
+              return (
+                <li key={item.source + item.id}>
+                  <button type="button" onClick={() => void open(item)}>
+                    <strong>{title(item, t)}</strong>
+                    <span>
+                      {status(item, t)}
+                      {item.departure
+                        ? " · " + item.departure
+                        : item.at
+                          ? " · " +
+                            new Date(item.at).toLocaleDateString(
+                              t("en-HK", "zh-HK"),
+                            )
+                          : ""}
+                    </span>
+                    <b>{money(paid, item.currency)}</b>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {page.next && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => void load(page.next!)}
+            >
+              {t("Earlier purchases", "更早的订单")}
+            </button>
+          )}
+          {!busy && !error && !page.purchases.length && (
+            <p>
+              {t(
+                "No submitted purchases in this view.",
+                "这里还没有已提交的订单。",
+              )}
+            </p>
+          )}
+        </>
+      )}
+      {busy && <p role="status">{t("Checking…", "正在核对…")}</p>}
+      {error && (
+        <p role="alert">
+          {error}{" "}
+          <button
+            className="text-button"
+            type="button"
+            onClick={() =>
+              selected ? void open(selected, true) : setReload((n) => n + 1)
+            }
+          >
+            {t("Retry", "重试")}
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}

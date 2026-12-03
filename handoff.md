@@ -1,10 +1,16 @@
 # Group 2 · Current handoff
 
-2 December 2026, Hong Kong. The source baseline is the public `main` branch. The [mainline review](output/qa/2026-11-24-mainline-review/verification.md) combines the software integration, Pi RTC helper and standalone ArUco delivery. [Product](product.md) · [decisions](decision-log.md) · [work history](work-log.md).
+## 3 December 2026 · Classroom and everyday Alice
+
+The normal Mac Web, original iPhone 17 Pro Simulator and separate teacher desk run `d0d7030f`. The full release passed 3,314 backend tests with four skips, and 450 frontend tests. The original Pi was last verified at `949d76df` on 26 November. The enrolled relay and local routes did not return a new device receipt. [Source and review](https://github.com/tantalum666/FYP/pull/201) · [Product](product.md) · [Decisions](decision-log.md) · [Work log](work-log.md).
+
+The classroom starts in one Alice conversation. A new test buyer paid HK$32 for a notebook, repurchased it at the revised HK$34 delivered price and refunded just the repurchase. Two fictional travellers then received separate 13-digit e-tickets for a Hong Kong–Narita return and a single HK$10,612.68 test-card charge. Both held 23 kg each and the buyer saved each flight direction to the private calendar. The teacher kit includes a 95-second recording, a bilingual single-file offline player and a read-only rehearsal check. The classroom test merchant registration expires on 9 December. [Open classroom Alice](http://127.0.0.1:8841/?page=assistant&conversation=open) · [Classroom guide](desk-companion/docs/classroom-commerce.md) · [Release evidence](output/qa/2026-12-03-classroom-commerce/verification.md).
+
+A price watch checked its original basket with the buyer’s tab closed. When the delivered price fell from HK$34 to HK$32, it generated one notification for the HK$33 target. The user reviewed a fresh quote before purchase. A genuine Shopify guest checkout can reach the seller’s payment page. Production traveller-card capture and commercial ticketing still need provider enablement. The historical Nuitée-hosted test payment remained authorized at the noon check.
 
 ## 3 December · One-minute speech pauses
 
-The normal Mac Web and existing iPhone Simulator run `410f073d`. Continuous Live voice treats acoustic pauses as provisional and uses a one-minute wait. The same connection can take corrections and follow-up speech. A real 145.7-second A3 v9 call played five answers, including a recall question after 129.92 seconds. The normal desk retains its spending and approval settings. [Acceptance and prior implementation](output/qa/2026-12-03-conversation-pauses/verification.md).
+The preceding normal Mac and Simulator release was `410f073d`. Continuous Live voice treats acoustic pauses as provisional and uses a one-minute wait. The same connection can take corrections and follow-up speech. A real 145.7-second A3 v9 call played five answers, including a recall question after 129.92 seconds. The normal desk retains its spending and approval settings. [Acceptance and prior implementation](output/qa/2026-12-03-conversation-pauses/verification.md).
 
 ## 2 December · Wake, reply timing and the Home controls
 

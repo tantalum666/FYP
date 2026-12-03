@@ -1,0 +1,326 @@
+"""Read current offers from the official Shopify Global Catalog MCP endpoint."""
+
+from urllib.parse import urlsplit
+import ipaddress
+import re
+import time
+import unicodedata
+
+import httpx
+from pydantic import Field, field_validator
+
+from .bounded_json import bounded_json_request
+from .schemas import StrictModel
+from .store import DomainError
+
+
+ENDPOINT = "https://catalog.shopify.com/api/ucp/mcp"
+PROFILE = "https://cdn.jsdelivr.net/gh/tantalum666/FYP@07ad3b77b73210cefd6db269b493ce7b2d1d4a1a/desk-companion/integrations/shopify/agent-profile.json"
+VERSION = "2026-08-25"
+PUBLIC_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
+CURRENCIES = {
+    "HKD",
+    "USD",
+    "GBP",
+    "EUR",
+    "CNY",
+    "JPY",
+    "CAD",
+    "AUD",
+    "NZD",
+    "SGD",
+    "TWD",
+    "KRW",
+    "CHF",
+    "MYR",
+    "THB",
+}
+DENIED = re.compile(
+    r"https?://|@[\w.-]+|(?:\d[ -]?){13,19}|身份证|身份證|护照号|護照號|证件号|"
+    r"(?:送[到至往]|收[货貨]地址|[电電][话話](?:号[码碼])?|手机[号號]|手機[号號]|收件人|聯絡方式|联系方式)|"
+    r"\b(?:ship(?:ping)? to|deliver to|my (?:address|phone)|passport (?:no|number)|"
+    r"(?:tel(?:ephone)?|mobile)\s*[:+\d]|\d{1,6}\s+[\w .'-]+\s+(?:street|road|avenue|lane|drive)\b)|"
+    r"[+]\d{1,3}[ ()-]*\d{3,4}[ -]?\d{4,8}",
+    re.I,
+)
+
+
+class CatalogQuery(StrictModel):
+    query: str = Field(
+        min_length=1, max_length=150, description="Only product keywords supplied by the buyer."
+    )
+    country: str = Field(default="HK", pattern=r"^[A-Z]{2}$")
+    currency: str = Field(default="HKD", pattern=r"^[A-Z]{3}$")
+    max_unit_minor: int | None = Field(default=None, strict=True, gt=0, le=10**9)
+
+    @field_validator("query")
+    @classmethod
+    def product_only(cls, value):
+        text = " ".join(value.split())
+        if (
+            not text
+            or DENIED.search(text)
+            or any(unicodedata.category(c).startswith("C") for c in text)
+        ):
+            raise ValueError("Use product keywords and leave out personal or payment details.")
+        return text
+
+    @field_validator("currency")
+    @classmethod
+    def known_currency(cls, value):
+        if value not in CURRENCIES:
+            raise ValueError("Unsupported catalogue display currency")
+        return value
+
+
+TOOL = {
+    "name": "public_shop_search",
+    "description": "Find real retail product offers in the official Shopify Global Catalog for a buyer who asks for public or real products. Send only product keywords and the requested market and currency. A unit-price ceiling applies to the item, delivery and tax remain to be quoted. The owner reviews the original seller. This tool never creates a cart or places an order.",
+    "parameters": CatalogQuery.model_json_schema(),
+}
+
+
+def public_link(value):
+    if (
+        not isinstance(value, str)
+        or len(value) > 5000
+        or "\\" in value
+        or any(ord(c) < 33 or ord(c) == 127 for c in value)
+    ):
+        return None
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        if (
+            url.scheme != "https"
+            or not host
+            or url.username is not None
+            or url.password is not None
+            or url.port not in {None, 443}
+            or not PUBLIC_HOST.fullmatch(host)
+            or host.split(".")[-1]
+            in {"test", "invalid", "local", "localhost", "internal", "onion", "arpa"}
+        ):
+            return None
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return (
+                value  # Keep original Shopify product, checkout and attribution parameters intact.
+            )
+    except ValueError:
+        return None
+    return None
+
+
+def label(value):
+    if (
+        not isinstance(value, str)
+        or not value.strip()
+        or len(value) > 300
+        or any(unicodedata.category(c).startswith("C") for c in value)
+    ):
+        return None
+    return value.strip()
+
+
+def seller_link(value, product_url, merchant_host=None):
+    link = public_link(value)
+    if not link:
+        return None
+    destination = urlsplit(link).hostname
+    if destination in {urlsplit(product_url).hostname, merchant_host} or any(
+        destination == base or destination.endswith("." + base)
+        for base in ("shopify.com", "myshopify.com", "shop.app", "shop.com")
+    ):
+        return link
+    return None
+
+
+def merchant_variant(product, raw):
+    if not isinstance(product, dict) or not isinstance(raw, dict):
+        return None
+    seller, price = raw.get("seller"), raw.get("price")
+    if not isinstance(seller, dict) or not isinstance(price, dict):
+        return None
+    title, name, merchant = (
+        label(product.get("title")),
+        label(raw.get("title")),
+        label(seller.get("name")),
+    )
+    keys = [label(obj.get("id")) for obj in (product, raw, seller)]
+    product_url = public_link(raw.get("url"))
+    value = price.get("amount")
+    currency = price.get("currency")
+    availability = raw.get("availability")
+    stock = availability.get("available") if isinstance(availability, dict) else None
+    if (
+        not title
+        or not merchant
+        or not all(keys)
+        or not product_url
+        or type(value) is not int
+        or not 0 <= value <= 10**12
+        or not isinstance(currency, str)
+        or currency not in CURRENCIES
+    ):
+        return None
+    shop_url = public_link(seller.get("url"))
+    checkout = seller_link(
+        raw.get("checkout_url"), product_url, urlsplit(shop_url).hostname if shop_url else None
+    )
+    domain = seller.get("domain")
+    if not isinstance(domain, str) or not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com", domain
+    ):
+        domain = None
+    candidate = {
+        "title": title,
+        "variant": name or title,
+        "seller": merchant,
+        "product_url": product_url,
+        "amount_minor": value,
+        "currency": currency,
+        "available": stock if type(stock) is bool else None,
+    }
+    media = product.get("media") if isinstance(product.get("media"), list) else []
+    image = next(
+        (
+            public_link(m.get("url"))
+            for m in media
+            if isinstance(m, dict)
+            and m.get("type") == "image"
+            and public_link(m.get("url"))
+            and urlsplit(m["url"]).hostname == "cdn.shopify.com"
+        ),
+        None,
+    )
+    if image:
+        candidate["image"] = image
+    # The checkout URL is released to the buyer only following a current lookup of this exact seller and variant.
+    return {"ids": tuple(keys), "offer": candidate, "checkout": checkout, "domain": domain}
+
+
+class GlobalCatalog:
+    def __init__(self, transport=None):
+        self.transport = transport
+
+    def call(self, name, payload):
+        if name not in {"search_catalog", "get_product"}:
+            raise DomainError("SHOPIFY_READ_ONLY", 403)
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": name,
+                "arguments": {"meta": {"ucp-agent": {"profile": PROFILE}}, "catalog": payload},
+            },
+        }
+        try:
+            with httpx.Client(
+                trust_env=False,
+                follow_redirects=False,
+                transport=self.transport,
+                headers={"Accept-Encoding": "identity"},
+            ) as client:
+                result = bounded_json_request(
+                    client,
+                    "POST",
+                    ENDPOINT,
+                    headers={
+                        "Accept": "application/json, text/event-stream",
+                        "User-Agent": "FYP-Alice-Catalog/1",
+                    },
+                    json_body=request,
+                    max_bytes=1_000_000,
+                    deadline=time.monotonic() + 20,
+                )
+        except httpx.HTTPStatusError as error:
+            if error.response.status_code == 429:
+                raise DomainError("SHOPIFY_RATE_LIMIT", 429) from None
+            raise DomainError("SHOPIFY_CATALOG_UNAVAILABLE", 502) from None
+        except (httpx.HTTPError, ValueError, TimeoutError):
+            raise DomainError("SHOPIFY_CATALOG_UNAVAILABLE", 502) from None
+        envelope = result.get("result") if isinstance(result, dict) else None
+        data = envelope.get("structuredContent") if isinstance(envelope, dict) else None
+        protocol = data.get("ucp") if isinstance(data, dict) else None
+        if (
+            not isinstance(protocol, dict)
+            or result.get("jsonrpc") != "2.0"
+            or result.get("id") != 1
+            or result.get("error")
+            or envelope.get("isError") is True
+            or protocol.get("status") != "success"
+            or protocol.get("version") != VERSION
+        ):
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        return data
+
+    @staticmethod
+    def context(query, language):
+        return {
+            "address_country": query.country,
+            "currency": query.currency,
+            "language": "zh" if language == "zh" else "en",
+        }
+
+    def search(self, query, language):
+        filters = {"available": True, "ships_to": {"country": query.country}}
+        if query.max_unit_minor is not None:
+            filters["price"] = {"max": query.max_unit_minor}
+        data = self.call(
+            "search_catalog",
+            {
+                "query": query.query,
+                "context": self.context(query, language),
+                "filters": filters,
+                "view": "compact",
+                "pagination": {"limit": 5},
+            },
+        )
+        products = data.get("products")
+        if not isinstance(products, list):
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        seen = set()
+        result = []
+        for product in products[:5]:
+            variants = product.get("variants") if isinstance(product, dict) else None
+            if not isinstance(variants, list):
+                continue
+            for raw in variants:
+                candidate = merchant_variant(product, raw)
+                if not candidate or candidate["ids"][1:] in seen:
+                    continue
+                offer = candidate["offer"]
+                if offer["available"] is not True:
+                    continue
+                if query.max_unit_minor is not None and (
+                    offer["currency"] != query.currency
+                    or offer["amount_minor"] > query.max_unit_minor
+                ):
+                    continue
+                seen.add(candidate["ids"][1:])
+                result.append(candidate)
+                break
+        return result
+
+    def inspect(self, selected, query, language):
+        _, variant_id, seller_id = selected["ids"]
+        data = self.call(
+            "get_product",
+            {
+                "id": variant_id,
+                "context": self.context(query, language),
+                "filters": {"shops": [seller_id]},
+                "view": "compact",
+            },
+        )
+        product = data.get("product")
+        if not isinstance(product, dict) or not isinstance(product.get("variants"), list):
+            return None
+        for raw in product["variants"]:
+            item = merchant_variant(product, raw)
+            if item and item["ids"][1:] == (variant_id, seller_id):
+                return item
+        return None

@@ -12,6 +12,8 @@ import * as transcript from "../../src/workspace/conversationTranscript.ts";
 import * as presentation from "../../src/workspace/commercePresentation.ts";
 import { personalContextVisible } from "../../src/workspace/personal/types.ts";
 import { quietChatIntent } from "../../src/workspace/quietChat.ts";
+import * as purchaseLanguage from "../../src/workspace/purchaseLanguage.ts";
+import * as catalogueResume from "../../src/workspace/catalogueResume.ts";
 
 const cookie = readFileSync(0, "utf8");
 const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
@@ -57,13 +59,18 @@ const commerce = {
   tracked: {}, hasShortlist: { current: false }, rows: [], refresh: async () => [], restore: async () => null, clear: noop,
 };
 const mocks = {
-  react: { ...hooks.react, useLayoutEffect: hooks.react.useEffect },
+  react: { ...hooks.react, useLayoutEffect: hooks.react.useEffect,
+    // The ordinary composer declares an on-demand camera surface. This case never opens it.
+    lazy: () => () => { throw new Error("Unexpected camera surface in the calendar status case"); },
+  },
   "../api": api,
   "./WorkspaceContext": { useWorkspace: () => view },
   "./conversationTranscript": transcript,
   "./commercePresentation": presentation,
   "./personal/types": { personalContextVisible },
   "./quietChat": { quietChatIntent },
+  "./purchaseLanguage": purchaseLanguage,
+  "./catalogueResume": catalogueResume,
   "./personal/responseFence": { ResponseFence },
   "./useLiveFlightReview": { useLiveFlightReview: () => ({ current: null, receive: noop, update: noop }) },
   "./LiveFlightCheckout": { startsFlightCheckout: () => false },

@@ -1,0 +1,126 @@
+{
+  "shopping": [
+    {
+      "total_minor": 3200,
+      "refund_minor": 0,
+      "net_minor": 3200,
+      "delivery_minor": 800,
+      "sku": "FYP-CLASS-A5-DOT",
+      "quantity": 1,
+      "captured": true,
+      "live": false
+    },
+    {
+      "total_minor": 3400,
+      "refund_minor": 3400,
+      "net_minor": 0,
+      "delivery_minor": 800,
+      "sku": "FYP-CLASS-A5-DOT",
+      "quantity": 1,
+      "captured": true,
+      "live": false
+    }
+  ],
+  "flight": {
+    "supplier": "Nuitée Air test",
+    "issued_13_digits": true,
+    "ticket_count": 2,
+    "unique_ticket_for_each_traveller": true,
+    "traveller_merchant": "FYP Stripe sandbox",
+    "stripe_intent": "succeeded",
+    "charge_captured": true,
+    "one_bound_intent": true,
+    "live": false,
+    "amount_minor": 1061268,
+    "currency": "HKD",
+    "bag_kg": 23,
+    "return_verified": true,
+    "outbound_segments": 2,
+    "return_segments": 2
+  },
+  "calendar_days": [
+    "2026-12-17",
+    "2026-12-22"
+  ],
+  "refund_did_not_change_original": true,
+  "classroom_product_restored_minor": 2400,
+  "recorded_ui_steps": 15,
+  "film": {
+    "seconds": 95.16,
+    "resolution": "1280x904",
+    "h264_full_decode": true,
+    "unchanged_original_screen_height": 824,
+    "bytes": 2367422,
+    "navigation_chapters": 8,
+    "captioned_scenes": 15,
+    "optional_evidence_screens": 4,
+    "sha256": "3331c262f463e84af91db7d0a6b681e942a4de3544d965cc3965fa154266bc16",
+    "chromium_offline": true,
+    "macos_webkit_offline": true
+  },
+  "separate_cancelled_test_booking": {
+    "fixture": "separate disposable classroom traveller",
+    "airline_booking_status": "CANCELLED_WITH_CHARGES",
+    "supplier_final_refund_minor": 66334,
+    "supplier_final_penalty_minor": 464309,
+    "supplier_destination": "original_payment",
+    "currency": "HKD",
+    "original_test_charge_minor": 530635,
+    "original_test_charge_refunded_minor": 66334,
+    "single_verified_refund": true,
+    "test_card_net_minor": 464301,
+    "processor_refund_status": "succeeded",
+    "test_only": true
+  },
+  "background_price_alert": {
+    "initial_delivered_minor": 3400,
+    "threshold_minor": 3300,
+    "later_delivered_minor": 3200,
+    "actual_background_seconds": 311,
+    "buyer_browser_closed": true,
+    "one_inbox_alert": true,
+    "no_purchase_by_worker": true,
+    "fresh_user_review_bound_to_target": true,
+    "single_customer_approval_charged_minor": 3200,
+    "woocommerce_order_paid": true,
+    "original_stripe_test_charge_captured": true,
+    "currency": "HKD"
+  },
+  "original_mobile_aftercare": {
+    "tickets": 2,
+    "charged_minor": 1061268,
+    "refund_minor": 132659,
+    "net_minor": 928609,
+    "original_source_status": "CANCELLED_WITH_CHARGES",
+    "two_saved_directions": true,
+    "original_outbound_removed": true,
+    "user_edited_return_preserved": true
+  },
+  "final_software": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+  "native_same_purchase_in_two_quotes": {
+    "two_distinct_fresh_quotes": true,
+    "current_budget_displayed": true,
+    "one_authorized_order": true,
+    "woo_merchant_total_minor": 1200,
+    "delivery_minor": 800,
+    "one_bound_stripe_charge": true,
+    "previous_quote_opened_existing_purchase_history": true,
+    "watch_shows_purchased": true,
+    "no_second_payment": true,
+    "native_release": "d0d7030f1ec159558bd7dce1cada448f51e13bbf"
+  },
+  "tests": {
+    "backend_passed": 3314,
+    "backend_skipped": 4,
+    "frontend_passed": 450,
+    "typecheck": true,
+    "web_build": true
+  },
+  "devices": {
+    "everyday_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "original_ios_simulator": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "classroom_web": "d0d7030f1ec159558bd7dce1cada448f51e13bbf",
+    "pi_last_verified": "949d76df",
+    "pi_verified_this_run": false
+  }
+}

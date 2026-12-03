@@ -15,7 +15,7 @@ _FLIGHT = re.compile(r"(?:([A-Z]{3}|[A-Z][A-Z0-9]|[0-9][A-Z])[ -]?)?([0-9]{1,4}[
 _LOST_FRACTION = re.compile(r"[.,][0-9]{6}[0-9]*[1-9]")
 
 
-def _checked_leg_label(leg, pnr):
+def _checked_leg_label(leg, pnr, *, number_only=False):
     if not isinstance(leg, dict):
         raise ValueError("Invalid segment")
     # datetime.fromisoformat would silently discard these sub-microsecond digits.
@@ -29,7 +29,7 @@ def _checked_leg_label(leg, pnr):
     if pnr in flight:
         # A public designator can coincide with the private six-character locator.
         flight = " ".join(number.groups(""))
-    return f"{flight} {origin} → {destination}"
+    return flight if number_only else f"{flight} {origin} → {destination}"
 
 
 def _verified_itinerary(row):
@@ -78,19 +78,36 @@ def _draft_in_zone(title, window, zone):
     return CreateEvents(event=event)
 
 
+def in_calendar_zone(title, window, calendar_zone):
+    if not isinstance(calendar_zone, str):
+        raise ValueError("Invalid desk timezone")
+    zone = ZoneInfo(calendar_zone)
+    try:
+        return _draft_in_zone(title, window, zone)
+    except (ValueError, OverflowError):
+        # The desk walls may not encode these instants during a DST fold.
+        if calendar_zone == "UTC":
+            raise
+        return _draft_in_zone(title, window, ZoneInfo("UTC"))
+
+
 def build_calendar_event(row: dict, calendar_zone: str) -> CreateEvents:
     """Draft one private itinerary event without changing the booking or the calendar."""
     try:
         title, window = _verified_itinerary(row)
-        if not isinstance(calendar_zone, str):
-            raise ValueError("Invalid desk timezone")
-        zone = ZoneInfo(calendar_zone)  # An unknown preference is not a fallback case.
-        try:
-            return _draft_in_zone(title, window, zone)
-        except (ValueError, OverflowError):
-            # The desk walls may not encode this pair of instants (e.g. a DST fold).
-            if calendar_zone == "UTC":
-                raise
-            return _draft_in_zone(title, window, ZoneInfo("UTC"))
+        return in_calendar_zone(title, window, calendar_zone)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        raise DomainError("FLIGHT_CALENDAR_UNVERIFIED", 409) from None
+
+
+def direction_event(segments, pnr, calendar_zone):
+    """Use the airport instants for one direction of an independently verified ticket."""
+    try:
+        window = flight_window(segments)
+        numbers = [_checked_leg_label(leg, pnr, number_only=True) for leg in segments]
+        if not window or not numbers:
+            raise ValueError("Missing direction")
+        title = f"{segments[0]['origin']} → {segments[-1]['destination']}"
+        return in_calendar_zone(title + " · " + " / ".join(numbers), window, calendar_zone)
+    except (IndexError, KeyError, TypeError, ValueError, OverflowError, OSError):
         raise DomainError("FLIGHT_CALENDAR_UNVERIFIED", 409) from None

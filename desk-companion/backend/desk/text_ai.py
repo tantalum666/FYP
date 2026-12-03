@@ -437,10 +437,14 @@ class TextAssistant:
     def message(self, payload, key, *, allow_memory=True, on_event=None, principal=None):
         # Capture the version requested by this turn before a concurrent message
         # can finish a different step under the conversation lock.
+        selected_form = commerce_chat.form_input(payload)
+        if selected_form:
+            commerce_chat.validate_form(self.runtime, payload, principal)
         resume = (
-            self.runtime.conversation_work.prepare_resume(payload, principal) if principal else None
+            self.runtime.conversation_work.prepare_resume(payload, principal)
+            if principal and not selected_form else None
         )
-        google_read = resume is None and google_refresh_chat.asks_last_refresh(payload.message)
+        google_read = not selected_form and resume is None and google_refresh_chat.asks_last_refresh(payload.message)
         # Owner actions serialize their receipts. A local Google read must let a concurrent
         # forget finish before the readback rechecks its chat and current permission.
         with measure_turn() as activity, nullcontext() if google_read else self.lock:
@@ -454,13 +458,16 @@ class TextAssistant:
                 google_read=google_read,
                 activity=activity,
             )
-            if (
-                not activity.replayed
-                and allow_memory
-                and principal
-                and self.runtime.personal_context.visible(principal)
-            ):
-                reply = {**reply, "turn_work": reply.get("turn_work") or activity.snapshot()}
+            if allow_memory and principal and self.runtime.personal_context.visible(principal):
+                work = reply.get("turn_work")
+                if work is None and not activity.replayed:
+                    work = activity.snapshot()
+                chats = self.runtime.voice.conversations
+                current = chats.entries.get(reply.get("conversation_id"))
+                if current and current.owner == chats.owner(principal):
+                    work = current.turn_work(key, work)
+                if work is not None:
+                    reply = {**reply, "turn_work": work}
             return reply
 
     def _scoped_message(
@@ -483,9 +490,10 @@ class TextAssistant:
             self.runtime.home_history.stamp(principal)
             if allow_memory and not (payload.task_id or payload.attachment_ids or payload.voice_steer) else None
         )
-        live_purchase = live_chat.purchase_intent(payload.message)
-        status_ask = approval_status.asks_approval_status(payload.message) and not payload.voice_steer
-        catch_up = quiet_chat.intent(payload)
+        selected_form = commerce_chat.form_input(payload)
+        live_purchase = not selected_form and live_chat.purchase_intent(payload.message)
+        status_ask = not selected_form and approval_status.asks_approval_status(payload.message) and not payload.voice_steer
+        catch_up = None if selected_form else quiet_chat.intent(payload)
         if catch_up and (not principal or principal.get("kind") != "owner"):
             raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
         grant = (
@@ -507,11 +515,12 @@ class TextAssistant:
                     cached = self._lookup_reply(db, key, fingerprint, payload.language)
                     activity.replayed = cached is not None
                     return quiet_chat.turn(
-                        self.runtime, db, payload, principal, revision, catch_up, cached, key, fingerprint
+                        self.runtime, db, payload, principal, revision, catch_up, cached, key, fingerprint,
+                        elapsed=activity.elapsed,
                     )
             cached = self._cached_reply(payload, key, allow_memory)
             activity.replayed = cached is not None
-            live_scope = live_chat.replay_scope(self.runtime, cached, principal, payload)
+            live_scope = commerce_chat.replay_scope(self.runtime, cached, principal, payload)
             shortlist_chat = cached.get("flight_shortlist_chat") if cached else None
             if shortlist_chat and not self.runtime.flight_bookings.can_resume(
                 principal, shortlist_chat, None, payload.task_id
@@ -588,10 +597,16 @@ class TextAssistant:
             if cached is None and principal is not None:
                 work.check_other_continue(key, payload)
             reply = approval_status.answer(self.runtime, payload, principal, conversation)
+            marker = cached or {}
+            visible_work = allow_memory and principal and self.runtime.personal_context.visible(principal)
             if cached is None:
                 # Reserve the operation ID, but never replay a private price or an expired decision.
                 fingerprint = self._fingerprint(payload, allow_memory)
                 marker = approval_status.receipt(conversation if reply.get("approval_summary") else None)
+                if visible_work:
+                    # Only the duration of the original local read belongs in this
+                    # marker. Prices and pending decisions are reread on every call.
+                    marker["elapsed_ms"] = activity.snapshot()["elapsed_ms"]
                 with self.store.connection(write=True) as conn:
                     inserted = conn.execute(
                         "INSERT OR IGNORE INTO assistant_replies VALUES(?,?,?)",
@@ -600,6 +615,9 @@ class TextAssistant:
                     if not inserted:
                         current = self._lookup_reply(conn, key, fingerprint, payload.language)
                         approval_status.cached_chat(current, principal, payload)
+                        marker = current
+            if visible_work and type(marker.get("elapsed_ms")) is int:
+                reply["turn_work"] = {"elapsed_ms": marker["elapsed_ms"], "steps": []}
             if summary := reply.get("approval_summary"):
                 remember_exchange(self.runtime, key, payload.message, summary, conversation=conversation)
             if conversation is not None:
@@ -633,21 +651,22 @@ class TextAssistant:
                 raise DomainError("AMBIGUOUS_COMMERCE_REVIEW", 409)
             if resume is None:
                 work.check_other_continue(key, payload)
-                admitted = approval_status.clarify_decision(self.runtime, payload, principal, conversation)
+                admitted = (None if selected_form else
+                            approval_status.clarify_decision(self.runtime, payload, principal, conversation))
                 if admitted is None:
-                    admitted = commerce_chat.turn(self.runtime, payload, principal, conversation)
-                if admitted is None and allow_memory and not payload.attachment_ids and hkd.asks_fare_amount(payload.message):
+                    admitted = commerce_chat.turn(self.runtime, payload, principal, conversation, key=key)
+                if admitted is None and not payload.basket_edit_target and allow_memory and not payload.attachment_ids and hkd.asks_fare_amount(payload.message):
                     from .browser_research import current_chat_quote
                     from .commerce_quotes import kiwi_fare_reply
 
                     current = current_chat_quote(self.runtime, conversation)
                     if current and current.get("record_verified"):
                         admitted = kiwi_fare_reply(current.get("quote"))
-            if admitted is None:
+            if admitted is None and not payload.basket_edit_target:
                 admitted = work.turn(
                     payload, key, principal, conversation=conversation, resume=resume,
                 )
-            if admitted is None and not (conversation and conversation.attachment_ids):
+            if admitted is None and not payload.basket_edit_target and not (conversation and conversation.attachment_ids):
                 admitted = routine_chat.turn(self.runtime, payload, key, principal)
         stepped = None
         public_weather = None
@@ -655,6 +674,7 @@ class TextAssistant:
         if (
             cached is None
             and admitted is None
+            and not payload.basket_edit_target
             and not (conversation and conversation.attachment_ids)
         ):
             # A direct question is answered from local records and never reaches a provider.
@@ -704,7 +724,7 @@ class TextAssistant:
             with self.store.connection(write=True) as conn:
                 inserted = conn.execute(
                     "INSERT OR IGNORE INTO assistant_replies VALUES(?,?,?)",
-                    (key, self._fingerprint(payload, allow_memory), encode(live_chat.receipt(reply, conversation))),
+                    (key, self._fingerprint(payload, allow_memory), encode(commerce_chat.receipt(reply, conversation))),
                 ).rowcount
                 if inserted:
                     work.saved.remember(conn, conversation, key, reply)
@@ -752,7 +772,7 @@ class TextAssistant:
                     else self.runtime.permissions.refresh_reply(reply, language=payload.language)
                 )
             with self.store.connection(write=True) as conn:
-                conn.execute("UPDATE assistant_replies SET result=? WHERE id=?", (encode(live_chat.receipt(reply, conversation)), key))
+                conn.execute("UPDATE assistant_replies SET result=? WHERE id=?", (encode(commerce_chat.receipt(reply, conversation)), key))
         with self.store.connection() as conn:
             hidden = self.store.settings(conn)["hide_private"]
         if isinstance(reply.get("message"), str):
@@ -986,6 +1006,7 @@ class TextAssistant:
                 system += commerce_chat.context_instructions(
                     self.runtime, principal, conversation, context,
                     test_selection=bool(payload.calendar_flight_choice),
+                    edit_target=payload.basket_edit_target,
                 )
             if files:
                 context["attachments"] = files

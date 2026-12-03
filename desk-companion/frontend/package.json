@@ -19,6 +19,7 @@
     "@pixiv/three-vrm": "3.5.5",
     "lucide-react": "1.48.0",
     "luxon": "3.7.2",
+    "markdown-to-jsx": "9.11.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "three": "0.186.1"

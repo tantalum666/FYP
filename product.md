@@ -4,6 +4,16 @@
 
 用户指定日常 GPT-Live 对话可等一分钟。用户停顿、改口或补充之前半句话时，在原通话继续，从最近一次说完重新计时。答复准备好就播放，真正静默一分钟后回到本地唤醒。业务工具继续按自己的执行时间与批准规则工作。[验收](output/qa/2026-12-03-conversation-pauses/verification.md)
 
+课堂版使用同一对话和独立测试资料。购物从清单、核价和确认走到商家订单及实扣，机票从往返和托运行李走到一次确认、票号、订座编号和同单扣款。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+### 12 月 3 日 · 查价与买下后的去向
+
+在已有购物回执上可按原清单和原商家重新核价。新价格、配送费和新付款各自核对。公开商家的单件价、课堂商店的整单应付金额以及航班的全体旅客含行李价在界面上明确标识。机票可比较整单总价和实际在途时间，重新核价后由用户确认。购后可查回商品、实扣或退款，核实名下客票，并从票据保存去程和回程到私人日历。[课堂验收](output/qa/2026-12-03-classroom-commerce/verification.md)
+
+真实商品可在原款式上索取访客结账明细，查看商家币种、各项金额、全部提示和条款，在同一结账单继续。 整单到价提醒使用原商店或原航班条件。用户设定目标和期限，到价后自行决定是否按现价购买。
+
+同一笔购买可在多个页面重新核价。用户确认其中一份后，再打开旧报价可查回原订单。到价提醒关联这笔已完成购买。只有另行发起复购、重新核价并确认，才产生新的支付或出票。[验收与回执](output/qa/2026-12-03-classroom-commerce/verification.md)
+
 ## 2 December 2026 · 叫名、接话与语音恢复
 
 开启本地唤醒后，准备监听时说出的名字也应被本地识别。Alice 播放答复时要区分环境音和用户真正开口打断。一次云端答复超时后，已开启的本地唤醒自动恢复，下次叫名才发起新的付费连接。首页的字幕、等待和播放提示切换时保持操作区稳定。[验收](output/qa/2026-12-02-voice-stability/verification.md)
@@ -356,3 +366,5 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 ## 30 November 2026 · PostureMonitor K
 
 Li Wenhua's webcam monitor provides a local single-reference geometric comparison alongside the existing three-pose daily coaching engine. The maintained CLI and labelled replay evaluator share the desk observation format. The measured signals, public-clip inference and human-validation boundary are recorded in the [contribution verification](output/qa/2026-11-30-li-posture-monitor/verification.md).
+
+Classroom attendees can browse real test-store choices by delivered price and adjust an unpaid basket before confirmation. The same chat also offers a structured flight search when model access is limited. [Classroom checkout evidence](output/qa/2026-12-03-classroom-commerce/verification.md).

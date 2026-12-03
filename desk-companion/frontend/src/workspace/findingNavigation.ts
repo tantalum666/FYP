@@ -4,6 +4,8 @@ type Target = { page: ReviewPage; itemId?: string; en: string; zh: string };
 
 export function noticeTarget(item: { id: string; kind?: string; task_id?: string | null }): Target | undefined {
   switch (item.kind) {
+    case "commerce_price_watch": return item.task_id ? {page:"tasks",itemId:item.task_id,en:"Open related task",zh:"打开相关待办"} :
+      {page:"assistant",itemId:item.id,en:"Review price alert",zh:"查看到价提醒"};
     case "initiative": return {page:"assistant",itemId:item.id,en:"View in conversation",zh:"在对话中查看"};
     case "morning_brief": return {page:"today",en:"View today",zh:"查看今天"};
     case "evening_check": return {page:"tasks",en:"View tasks",zh:"查看待办"};

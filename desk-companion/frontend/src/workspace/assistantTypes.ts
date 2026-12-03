@@ -114,6 +114,9 @@ export interface ProposalDecisionReply {
   job?: { id: string };
 }
 export interface Reply {
+  catalog_handle?: import("./RealShopResults").CatalogHandle;
+  purchase_filter?: "all" | "flights" | "shop";
+  watch_draft?: {ceiling_minor?:number;kind?:"shop"|"air"};
   turn_work?: import("./TurnWork").TurnWork;
   desk_vision?: "choose_source";
   history_ids?: [string, string];

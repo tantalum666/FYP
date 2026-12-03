@@ -2,7 +2,7 @@
 
 import ipaddress
 from typing import Annotated, Literal
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from . import nuitee_checkout
 from pydantic import Field
@@ -23,9 +23,12 @@ class Action(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
     action: Literal[
-        "search", "select", "status", "verify_seller", "verify_original", "other_offers"
+        "search", "select", "status", "verify_seller", "verify_original", "other_offers", "refund_quote",
+        "calendar_preview", "calendar_save", "fare_price", "fare_duration", "fare_both"
     ]
     share_seller_page: bool = Field(default=False, strict=True)
+    preference_pick: bool = Field(default=False, strict=True)
+    nonstop_only: bool = Field(default=False, strict=True)
     number: int | None = Field(default=None, strict=True, ge=1, le=8)
 
 
@@ -35,6 +38,23 @@ class CardApproval(StrictModel):
     amount_minor: int = Field(strict=True, gt=0)
     currency: Literal["HKD"]
     confirm_purchase: Literal[True]
+
+
+class CalendarCleanup(StrictModel):
+    conversation_id: str = Field(min_length=1,max_length=128)
+    version: int = Field(strict=True,ge=1)
+    token: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class CancellationApproval(StrictModel):
+    conversation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(strict=True, ge=1)
+    expires: str = Field(min_length=10,max_length=64)
+    currency: Literal["HKD"]
+    refund_minor: int = Field(strict=True,ge=0)
+    penalty_minor: int = Field(strict=True,ge=0)
+    confirm_cancel_all_test_tickets: Literal[True]
+    accept_possible_zero_refund: Literal[True]
 
 
 class Confirm(CardApproval):
@@ -111,6 +131,8 @@ def routes(runtime, authenticated):
 
     @router.post("/{ident}/actions")
     def act(ident: str, req: Action, principal=Depends(who)):
+        if (req.preference_pick or req.nonstop_only) and req.action not in {"fare_price","fare_duration","fare_both"}:
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED",409)
         return service.action(
             principal,
             req.conversation_id,
@@ -119,6 +141,7 @@ def routes(runtime, authenticated):
             req.version,
             req.number,
             req.share_seller_page,
+            **({"preference_pick":req.preference_pick,"nonstop_only":req.nonstop_only} if req.action.startswith("fare_") else {}),
         )
 
     @router.post("/{ident}/test-card")
@@ -127,6 +150,31 @@ def routes(runtime, authenticated):
         result = nuitee_checkout.start(service, principal, req.conversation_id, ident, req.version,
                                        req.amount_minor, req.currency)
         return JSONResponse(result, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+    @router.post("/{ident}/agency-test-purchase")
+    def confirm_agency_purchase(ident: str, req: CardApproval, request: Request, background: BackgroundTasks, principal=Depends(who)):
+        require_secure_form(request)
+        defer = "respond-async" in {v.strip().lower() for v in request.headers.get("prefer","").split(",")}
+        result = nuitee_checkout.start(service, principal, req.conversation_id, ident, req.version,
+                                       req.amount_minor, req.currency, agency=True, defer=defer)
+        if defer and result["view"]["state"] in service.follow_states:
+            background.add_task(service.finish_approved, ident, service.owner(principal), req.conversation_id)
+            return JSONResponse(result["view"], status_code=202, background=background, headers={
+                "Cache-Control": "no-store", "Preference-Applied": "respond-async",
+            })
+        return JSONResponse(result["view"], headers={"Cache-Control": "no-store"})
+
+    @router.post("/{ident}/agency-test-cancellation")
+    def cancel_agency(ident: str, req: CancellationApproval, request: Request, principal=Depends(who)):
+        from . import agency_cancellation
+        require_secure_form(request)
+        view = agency_cancellation.confirm(service,principal,req.conversation_id,ident,req)
+        return JSONResponse(view,headers={"Cache-Control":"no-store"})
+
+    @router.post("/{ident}/cancelled-calendar")
+    def remove_cancelled_events(ident:str, req:CalendarCleanup, principal=Depends(who)):
+        from . import cancelled_calendar
+        return cancelled_calendar.remove(service,principal,req.conversation_id,ident,req.version,req.token)
 
     @router.post("/{ident}/confirm")
     def pay(ident: str, req: Confirm, request: Request, principal=Depends(who)):

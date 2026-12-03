@@ -1,0 +1,18 @@
+{
+  "all": "(?:(?:请|請|帮我|幫我|请帮我|請幫我)?(?:查看|看看|显示|顯示|打开|打開|查一下)?(?:我|我的)?(?:最近的|之前的|所有的)?(?:购买记录|購買記錄|購買紀錄|购买历史|購買歷史|历史订单|歷史訂單|所有订单|所有訂單)|我的[订訂][单單]|我(?:最近|之前)(?:都)?[买買][过過](?:什么|什麼|咩)|最近买了啥|(?:(?:show|open|view)(?: me)? )?(?:my |our )?(?:recent |past )?(?:purchases|orders|purchase history|order history)|what did i buy)",
+  "flights": "(?:(?:请|請|帮我|幫我)?(?:查看|看看|打开|打開)?(?:我|我的)?(?:已买的|已買的|买过的|買過的|已订的|已訂的|之前的)(?:机票|機票|航班订单|航班訂單)|我(?:最近|之前)[买買][过過](?:哪些|邊啲)[机機]票|(?:(?:show|view)(?: me)? )?(?:my )?(?:booked flights|flight receipts|past flight bookings))",
+  "shop": "(?:(?:请|請|帮我|幫我)?(?:查看|看看|打开|打開)?(?:我的)?(?:购物记录|購物記錄|購物紀錄|购物订单|購物訂單)|(?:(?:show|view)(?: me)? )?(?:my )?(?:shopping orders|shop receipts|shopping history))",
+  "browse": [
+    "逛逛测试商店",
+    "看看测试商店",
+    "浏览测试商店",
+    "打开测试商店",
+    "比较测试商店的商品",
+    "逛逛測試商店",
+    "瀏覽測試商店",
+    "browse the test shop",
+    "open the test shop",
+    "compare products in the test shop"
+  ],
+  "repeat": "(?:(?:请|請|帮我|幫我)?(?:照|按|按照)?(?:我)?(?:上一[张張]?(?:购物单|購物單|购物订单|購物訂單)|上次(?:的)?(?:购物清单|購物清單|购物订单|購物訂單))(?:再[买買]一次|再[买買]一份|再[买買]一[单單]|重新核[价價])|(?:reorder|repeat|reprice) (?:my |the )?last (?:shopping order|shop order|basket))"
+}

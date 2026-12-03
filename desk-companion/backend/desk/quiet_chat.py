@@ -134,7 +134,7 @@ def _ack(db, chat, receipt, snapshot, ref, zh):
     return {"message": message, "acknowledged": count, "saved": bool(count)}
 
 
-def turn(runtime, db, payload, principal, revision, action, cached, key, fingerprint):
+def turn(runtime, db, payload, principal, revision, action, cached, key, fingerprint, *, elapsed=None):
     """Called under the same write transaction as the owner check and receipt lookup."""
     ref = payload.catch_up_ref
     snapshot = _snapshot(db, ref) if ref and cached is None else None
@@ -147,8 +147,11 @@ def turn(runtime, db, payload, principal, revision, action, cached, key, fingerp
     else:
         result = _ack(db, chat, receipt, snapshot, ref, zh)
     if cached is None:
+        if elapsed is not None:
+            receipt["elapsed_ms"] = elapsed()
         db.execute("INSERT INTO assistant_replies VALUES(?,?,?)", (key, fingerprint, encode(receipt)))
     return {
         "mode": "local_rules", "kind": "quiet_catch_up", "conversation_id": chat.id,
         "saved": False, **result,
+        **({"turn_work": {"elapsed_ms": receipt["elapsed_ms"], "steps": []}} if type(receipt.get("elapsed_ms")) is int else {}),
     }

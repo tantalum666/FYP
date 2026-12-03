@@ -5,9 +5,10 @@ import re
 
 from ..calendar import iso
 from ..store import DomainError
-from . import nuitee_fares
+from . import agency_checkout, nuitee_fares
 from .live_fares import minor_amount
-from .nuitee_sandbox import CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
+from .nuitee_travellers import assigned_tickets, checked_manifest
+from .nuitee_sandbox import AGENCY_SETTLEMENT, CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
 
 CARD_STATES = {
     "card_pending",
@@ -83,11 +84,16 @@ def _check_original_terms(
         return False
 
 
-def start(service, principal, chat, ident, version, amount, currency):
+def start(service, principal, chat, ident, version, amount, currency, *, agency=False, defer=False):
     with service.lock:
         row = service._get(ident, service.owner(principal), chat)
         if row.get("provider") != NAME or not row.get("active"):
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        if agency != (row.get("settlement") == AGENCY_SETTLEMENT) or (agency and not service.agency_card):
+            raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
+        if agency:
+            with service.store.connection() as db:
+                service.runtime.price_watches.claim_purchase(db,"air",row,read_only=True)
         provider = service.provider_for(row)
         if row["version"] != version or row["state"] not in {
             "review",
@@ -146,7 +152,8 @@ def start(service, principal, chat, ident, version, amount, currency):
             # A prebook cannot charge a card. The compare-and-swap below commits the
             # original session before the browser receives its test payment material.
             try:
-                session = provider.prebook(service._offer_query(row, offer), offer)
+                query = service._offer_query(row, offer)
+                session = provider.prebook(query, offer, agency=True) if agency else provider.prebook(query, offer)
             except RevisedSandboxFare as changed:
                 choices = list(row["offers"])
                 choices[row["selected"] - 1] = changed.offer
@@ -165,6 +172,8 @@ def start(service, principal, chat, ident, version, amount, currency):
             except DomainError as exc:
                 # No payment material has been issued to the browser and only a prebook was attempted.
                 return {"view": _restart(service, principal, row, exc.code)}
+            if agency:
+                return {"view": agency_checkout.approve(service, principal, row, session, offer, defer=defer)}
             service._write(
                 principal,
                 row,
@@ -220,6 +229,11 @@ def _ticket_receipt(book, session, offer, query):
         and isinstance(t.get("ticketNumber"), str)
         and re.fullmatch(r"[0-9]{13}", t["ticketNumber"])
     ]
+    holders = []
+    if query.adults > 1:
+        people = checked_manifest(book.get("passengers"), query.adults)
+        holders = assigned_tickets(ticket_data.get("tickets") or [], people)
+        tickets = [holder["ticket_number"] for holder in holders]
     references = [
         r["airlinePnr"]
         for r in (book.get("airlineLocators") or [])
@@ -231,10 +245,11 @@ def _ticket_receipt(book, session, offer, query):
     if (
         book.get("status") == "CONFIRMED"
         and ticket_data.get("ticketedAt")
-        and len(tickets) == 1
+        and len(tickets) == query.adults
         and references
     ):
-        return {"pnr": references[0], "ticket_numbers": tickets}
+        return {"pnr": references[0], "ticket_numbers": tickets,
+                **({"ticket_holders": holders} if holders else {})}
     return {}
 
 

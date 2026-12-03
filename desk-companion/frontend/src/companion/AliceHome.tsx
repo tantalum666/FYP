@@ -54,7 +54,7 @@ export function AliceHome({
   onClearTask: () => void;
   onOpenTask?: (taskId: string) => void;
   onOpenMemory?: (memoryId: string) => void;
-  onOpenCalendar?: (ref: string) => void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
   focusNoticeId?: string;
   onFocusNoticeConsumed?: () => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
@@ -92,6 +92,7 @@ export function AliceHome({
         voiceState={data?.voice.state ?? "idle"}
         listening={localWaiting}
         obscured={obscured}
+        classroom={data?.classroom_commerce === true}
         connection={connection}
         onPlan={onPlan}
         onMore={onMore}

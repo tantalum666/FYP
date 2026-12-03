@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from .live_fares import direction, minor_amount
+from .nuitee_travellers import FIXTURES
 from .timetable import flight_window
 
 
@@ -42,9 +43,9 @@ def legs(journey, query):
     return outbound, inbound
 
 
-def _included_bag(offer, currency):
-    # This sandbox books one documented adult. Only a whole-offer, free allowance
-    # establishes the checked weight. Never combine a paid option with a base fare.
+def included_bag(offer, currency, adults=1):
+    # The supplier scopes each whole-itinerary allowance to a passenger type.
+    # All enrolled passengers are adults. Weight is per piece, pieces are for the whole party.
     bag = offer.get("baggage") or {}
     if (
         bag.get("hasCheckedBag") is not True
@@ -67,18 +68,18 @@ def _included_bag(offer, currency):
         ):
             choices.append((kg, pieces))
     kg, pieces = max(choices, default=(0, 0))
-    return pieces, kg
+    return pieces * adults, kg
 
 
 def normalize(journey, offer, query, search_id, offer_id, account_version, now):
     """Return only a verified route/party, retaining an explicit missing-bag state."""
     try:
-        if query.adults != 1 or query.children or query.infants:
+        if not 1 <= query.adults <= len(FIXTURES) or query.children or query.infants:
             return None
         if "passengers" in journey:
             party = journey["passengers"]
             if (party.get("adults"), party.get("children", 0), party.get("infants", 0)) != (
-                1,
+                query.adults,
                 0,
                 0,
             ):
@@ -101,7 +102,7 @@ def normalize(journey, offer, query, search_id, offer_id, account_version, now):
         ends = datetime.fromisoformat(expiration)
         if not ends.tzinfo or ends <= now:
             return None
-        pieces, kg = _included_bag(offer, query.currency)
+        pieces, kg = included_bag(offer, query.currency, query.adults)
         ready = pieces >= query.checked_bags and kg >= (query.checked_bag_kg or 0)
         terms = offer.get("terms") or {}
         conditions = {}
@@ -122,7 +123,7 @@ def normalize(journey, offer, query, search_id, offer_id, account_version, now):
             "total_minor": fare if ready else None,
             "ready": ready,
             "reason": None if ready else "checked_baggage_unverified",
-            "passenger_count": 1,
+            "passenger_count": query.adults,
             "checked_bags": pieces,
             "checked_bag_kg": kg or None,
             "baggage_evidence": f"{pieces} × {kg} kg" if pieces else None,

@@ -1,0 +1,15 @@
+# Shop for real products
+
+In an owner conversation, ask “查真实商品 A5 dotted notebook” or “Search Shopify for A5 dotted notebooks”. Choose a delivery market and an optional unit-price limit. Alice queries the Shopify Global Catalog with product keywords, country and currency. The buyer can see the merchant, variant, current unit price and the source link. Stock and the unit price do not establish shipping cost, taxes or arrival time.
+
+Opening an option looks up the same variant and seller again. The app preserves the full product and checkout URLs Shopify supplies, including their attribution parameters. Unavailable, over-budget or mismatched variants cannot supply a checkout handoff. The merchant determines its delivery charges, taxes, checkout currency and payment options. [Shopify Global Catalog](https://shopify.dev/docs/agents/catalog/global-catalog).
+
+A catalogue result belongs to the current login, workspace and conversation. Offers live for up to nine minutes in process memory. Chat history retains the search request, observation time and an expiring handle. A backgrounded page releases its displayed offers. The buyer can request new prices after expiry. A fixed, public, read-only agent profile identifies FYP to the catalogue. [Agent profile](../integrations/shopify/agent-profile.json).
+
+The classroom desk uses a separate WooCommerce test shop for its complete purchase, repeat order and refund. Its test Visa is enrolled only with the FYP sandbox merchant. The optional Shop account and Shop Pay require their own application registration, shopper sign-in and payment confirmation. [Classroom checkout](classroom-commerce.md) · [Shop authentication](https://shop.dev/docs/authentication) · [Shop checkout](https://shop.dev/docs/checkout).
+
+## Read a merchant checkout in Alice
+
+After checking one variant, choose a quantity and **Get merchant checkout details**. The separate Shop MCP guest connection asks that seller for an unpaid checkout using the exact variant and delivery country. The buyer sees the merchant’s own currency, item, quantity, total components, disclosures and policy links. A merchant may require an address, tax calculation or other interaction on its own page. Alice passes the full continuation link back to this buyer. **Check this checkout again** reads the same, private merchant checkout.
+
+Creating a checkout carries a single UUID for that purchase draft. An uncertain acknowledgement can repeat the original arguments and UUID. A known checkout is only reread. The app retains the merchant checkout key in the same short-lived, owner-scoped memory as its quote. The logged-in shopper wallet and the Shop operation that completes a production payment are outside this guest adapter. [Shop checkout](https://shop.dev/docs/checkout) · [Receipt from the ordinary Web entry](../../output/qa/2026-12-03-classroom-commerce/verification.md).

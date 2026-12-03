@@ -149,6 +149,8 @@ class Runtime:
         self.live_flight_provider = LiveFlightProvider(self)
         from .shop_checkout.service import ShopOrders
         self.shop_orders = ShopOrders(self)
+        from .shopify_catalogue import ShopCatalogue
+        self.shop_catalogue = ShopCatalogue(self)
         self.store.operation_guard = self.agent_runs.guard_operation
         self.mailbox = MailboxService(self)
         self.mail_followups = MailFollowups(self)
@@ -160,6 +162,8 @@ class Runtime:
         self.purchase_cards = PurchaseCardService(self)
         from .flight_booking.live_checkout import LiveFlightCheckouts
         self.live_flight_checkouts = LiveFlightCheckouts(self)
+        from .price_watches import PriceWatches
+        self.price_watches=PriceWatches(self)
         self.posture.on_prompt = self.on_posture_prompt
 
     def on_posture_prompt(self, event):
@@ -178,6 +182,7 @@ class Runtime:
 
     def snapshot(self, principal, *, owner_session=None):
         result = {
+            **({"classroom_commerce": True} if self.live_flight_checkouts.classroom else {}),
             "personal_context_visible": self.personal_context.visible(principal),
             "computer": self.jobs.capabilities(),
             "workers": dict(self.worker_health),

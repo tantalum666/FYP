@@ -50,3 +50,62 @@
   max-width: 100%;
   min-width: 0;
 }
+
+.assistant-conversation .issued-test-ticket {
+  display: grid;
+  gap: .9rem;
+  padding: 1rem;
+  color: inherit;
+  background: var(--assistant-surface, var(--device-panel, Canvas));
+  border: 1px solid var(--device-line, #90a5ac55);
+  border-radius: .85rem;
+}
+.issued-test-ticket header, .issued-test-ticket header > *, .ticket-payment, .issued-test-ticket footer,
+.issued-test-ticket button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.issued-test-ticket header, .ticket-payment, .issued-test-ticket footer {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.issued-test-ticket header strong { color: var(--accent, currentColor); }
+.ticket-direction { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .85rem; }
+.ticket-segment + .ticket-segment { margin-top: .45rem; }
+.ticket-segment small, .ticket-payment small { display: block; color: var(--assistant-muted, var(--device-muted, currentColor)); }
+.issued-test-ticket dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .6rem 1rem;
+  margin: 0;
+  padding-block: .75rem;
+  border-block: 1px dashed var(--device-line, #90a5ac66);
+}
+.issued-test-ticket dt { font-size: .85em; color: var(--assistant-muted, var(--device-muted, currentColor)); }
+.issued-test-ticket dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ticket-payment strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.ticket-estimate { border-top: 1px solid var(--device-line, #90a5ac55); padding-top: .7rem; }
+.ticket-estimate small { color: var(--assistant-muted, currentColor); }
+.flight-cancellation h4, .flight-cancellation > p { margin: 0; }
+.flight-cancellation dl { grid-template-columns: repeat(auto-fit, minmax(min(8rem,100%),1fr)); }
+.live-flight-checkout .market-fare-option {
+  display: grid; width: 100%; gap: .25rem; padding: .65rem .8rem;
+}
+.market-fare-heading { display: flex; gap: .3rem .9rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.market-fare-option small, .issued-test-ticket > small { color: var(--assistant-muted, var(--device-muted, currentColor)); }
+
+.ticket-calendar {
+  display: grid;
+  gap: .55rem;
+  border-top: 1px solid var(--device-line, #90a5ac55);
+  padding-top: .7rem;
+}
+.ticket-calendar-leg { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .6rem; }
+.ticket-calendar-leg > span { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.ticket-calendar .primary, .ticket-calendar .secondary { justify-self: start; }
+
+.fare-comparison {display:grid;gap:.5rem;margin-block:.5rem;}
+.fare-comparison-row {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.45rem .8rem;border-top:1px solid var(--device-line,#90a5ac55);padding-top:.5rem;}
+.fare-comparison-row p {margin:.2rem 0;}
+.fare-comparison small {overflow-wrap:anywhere;}
