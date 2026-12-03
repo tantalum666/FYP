@@ -79,7 +79,10 @@ class Runtime:
             ).fetchone():
                 raise DomainError("PERSONAL_MEMORY_MIGRATION_REQUIRED")
         self.store = store
-        self.openai_spend = DailySpend(os.environ.get("DESK_OPENAI_DAILY_LEDGER"),store.clock)
+        self.openai_spend = DailySpend(
+            os.environ.get("DESK_OPENAI_DAILY_LEDGER"), store.clock,
+            owner_testing=os.environ.get("DESK_OPENAI_OWNER_TESTING") == "meter_only",
+        )
         self.allow_replay = allow_replay
         self.access = AccessService(store)
         self.posture = PostureService(store)
@@ -179,6 +182,12 @@ class Runtime:
                 )
             except DomainError:
                 pass  # Screen feedback remains available when an output cannot execute.
+
+    def owner_spend_scope(self, principal):
+        spend = self.openai_spend
+        authenticated = (spend.owner_testing and principal and principal.get("kind") == "owner"
+                         and self.store.session_valid(principal.get("session")))
+        return spend.owner_request(authenticated)
 
     def snapshot(self, principal, *, owner_session=None):
         private = self.personal_context.visible(principal)

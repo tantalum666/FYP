@@ -6,6 +6,7 @@ when admission expires. A missing receipt retains its original reservation.
 """
 
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import date, datetime, time, timedelta
 import math
 import os
@@ -26,6 +27,7 @@ TEXT_STAGE = 80_000
 TEXT_SESSION = 250_000
 HOSTED_BROWSER = 2_000_000
 VOICE = 2_500_000
+_OWNER_TEST = ContextVar("desk_owner_test_spend", default=None)
 
 
 def token_estimate(usage):
@@ -134,9 +136,30 @@ def provision(path, *, start, through, share, opening=0):
 
 
 class DailySpend:
-    def __init__(self, path, clock):
+    def __init__(self, path, clock, *, owner_testing=False):
         self.path = Path(path).absolute() if path else None
         self.clock = clock
+        self.owner_testing = bool(owner_testing and self.path)
+
+    @property
+    def owner_test_request(self):
+        return self.owner_testing and _OWNER_TEST.get() is self
+
+    @contextmanager
+    def owner_request(self, authenticated):
+        """Only host-authenticated, interactive work may use this desk's opt-in policy."""
+        token = _OWNER_TEST.set(self if authenticated and self.owner_testing else None)
+        try:
+            yield
+        finally:
+            _OWNER_TEST.reset(token)
+
+    @staticmethod
+    def _test_attempt_count(db, ids):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='owner_test_attempts'").fetchone():
+            return 0
+        params = ",".join("?" for _ in ids)
+        return db.execute(f"SELECT COUNT(*) FROM owner_test_attempts WHERE charge_id IN ({params})", ids).fetchone()[0]
 
     @contextmanager
     def _db(self, write=False):
@@ -212,7 +235,8 @@ class DailySpend:
         with self._db(True) as db:
             now, day, rule = self._period(db, record=True)
             midnight = datetime.combine(now.date() + timedelta(days=1), time.min, HONG_KONG)
-            if (midnight - now).total_seconds() <= seconds:
+            testing = self.owner_test_request
+            if (not testing or day == rule["through"]) and (midnight - now).total_seconds() <= seconds:
                 raise DomainError("OPENAI_BUDGET_DAY_END", 429)
             prior = db.execute(
                 "SELECT day,kind,scope,held FROM charges WHERE id=?", (ident,)
@@ -220,38 +244,42 @@ class DailySpend:
             if prior:
                 # Billing admission is not an idempotency grant to send again.
                 raise DomainError("OPENAI_BUDGET_ATTEMPT_REUSED", 409)
-            used = db.execute(
-                "SELECT COALESCE(SUM(accounted),0) FROM charges WHERE day=?", (day,)
-            ).fetchone()[0]
-            share = self._daily_share(db, day, rule["share"])
-            calendar = calendar_room(db, day, rule)
-            if calendar:
-                share = min(share, calendar["daily_limit"])
-                used += calendar["day_opening"]
-                if kind == "flight_mcp":
-                    amount = min(amount, calendar["remaining"])
-                if amount > calendar["remaining"] or (kind == "flight_mcp" and amount < 2 * TEXT_STAGE):
-                    raise DomainError("OPENAI_MONTHLY_BUDGET_REACHED", 429)
-            if kind == "flight_mcp":
-                # One fixed search without a hosted computer may use a smaller
-                # reservation. Admit at least two text stages and fence against
-                # the actual amount held, within this same SQLite transaction.
-                amount = min(amount, share - used)
-                if amount < 2 * TEXT_STAGE:
-                    raise DomainError("OPENAI_DAILY_BUDGET_REACHED", 429)
-            if used + amount > share:
-                raise DomainError("OPENAI_DAILY_BUDGET_REACHED", 429)
-            if scope:
-                used = db.execute(
-                    "SELECT COALESCE(SUM(accounted),0) FROM charges WHERE scope=?", (scope,)
-                ).fetchone()[0]
-                if used + amount > TEXT_SESSION:
-                    raise DomainError("OPENAI_SESSION_BUDGET_REACHED", 429)
+            if not testing:
+                amount = self._bounded_amount(db, day, rule, kind, amount, scope)
             db.execute(
                 "INSERT INTO charges(id,day,kind,scope,held,accounted) VALUES(?,?,?,?,?,?)",
                 (ident, day, kind, scope, amount, amount),
             )
+            if testing:
+                # Keep the prior estimate for unfinished accounting. Stamp the actual
+                # attempt so late receipts can honor its admission mode after a restart.
+                db.execute("CREATE TABLE IF NOT EXISTS owner_test_attempts("
+                           "charge_id TEXT PRIMARY KEY REFERENCES charges(id))")
+                db.execute("INSERT INTO owner_test_attempts VALUES(?)", (ident,))
             db.execute("UPDATE allowance SET latest_day=? WHERE id=1", (day,))
+
+    def _bounded_amount(self, db, day, rule, kind, amount, scope):
+        used = db.execute("SELECT COALESCE(SUM(accounted),0) FROM charges WHERE day=?", (day,)).fetchone()[0]
+        share = self._daily_share(db, day, rule["share"])
+        calendar = calendar_room(db, day, rule)
+        if calendar:
+            share = min(share, calendar["daily_limit"])
+            used += calendar["day_opening"]
+            if kind == "flight_mcp":
+                amount = min(amount, calendar["remaining"])
+            if amount > calendar["remaining"] or (kind == "flight_mcp" and amount < 2 * TEXT_STAGE):
+                raise DomainError("OPENAI_MONTHLY_BUDGET_REACHED", 429)
+        if kind == "flight_mcp":
+            amount = min(amount, share - used)
+            if amount < 2 * TEXT_STAGE:
+                raise DomainError("OPENAI_DAILY_BUDGET_REACHED", 429)
+        if used + amount > share:
+            raise DomainError("OPENAI_DAILY_BUDGET_REACHED", 429)
+        if scope:
+            scoped = db.execute("SELECT COALESCE(SUM(accounted),0) FROM charges WHERE scope=?", (scope,)).fetchone()[0]
+            if scoped + amount > TEXT_SESSION:
+                raise DomainError("OPENAI_SESSION_BUDGET_REACHED", 429)
+        return amount
 
     def active(self, ident):
         if not self.path:
@@ -259,7 +287,9 @@ class DailySpend:
         with self._db() as db:
             _, day, _ = self._period(db)
             row = db.execute("SELECT day,settled FROM charges WHERE id=?", (ident,)).fetchone()
-            if not row or row["day"] != day or row["settled"]:
+            if not row or row["settled"] or row["day"] > day:
+                raise DomainError("OPENAI_BUDGET_PERIOD_CLOSED", 429)
+            if row["day"] != day and not self._test_attempt_count(db, (ident,)):
                 raise DomainError("OPENAI_BUDGET_PERIOD_CLOSED", 429)
 
     def usage(self, ids, amount, *, final=False, retain=False):
@@ -277,7 +307,11 @@ class DailySpend:
             rows = db.execute(f"SELECT * FROM charges WHERE id IN ({params})", ids).fetchall()
             if len(rows) != len(ids):
                 raise DomainError("OPENAI_BUDGET_UNAVAILABLE", 503)
-            if len(rows) > 1 and (rows[0]["scope"] is None or len({(r["day"], r["scope"]) for r in rows}) != 1):
+            test_count = self._test_attempt_count(db, ids)
+            if test_count not in (0, len(rows)):
+                raise DomainError("OPENAI_BUDGET_UNAVAILABLE", 503)
+            if len(rows) > 1 and (rows[0]["scope"] is None or len({r["scope"] for r in rows}) != 1
+                                  or (not test_count and len({r["day"] for r in rows}) != 1)):
                 raise DomainError("OPENAI_BUDGET_UNAVAILABLE", 503)
             observed = max(amount, max(r["observed"] for r in rows))
             held = sum(r["held"] for r in rows)
@@ -297,7 +331,7 @@ class DailySpend:
                     "UPDATE charges SET observed=?,accounted=held+? WHERE id=?",
                     (observed, max(0, observed - held), ids[0]),
                 )
-                stop = observed * 10 >= held * 9
+                stop = not test_count and observed * 10 >= held * 9
         if stop:
             raise DomainError("OPENAI_BUDGET_EARLY_STOP", 429)
 
@@ -329,6 +363,7 @@ class DailySpend:
                 available = min(available, calendar["remaining"])
             return {
                 "configured": True,
+                "owner_tests_uncapped": self.owner_testing,
                 "day": day,
                 "timezone": "Asia/Hong_Kong",
                 "through": rule["through"],

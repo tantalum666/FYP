@@ -328,6 +328,7 @@ class VoiceService:
             spend.path and self.config.provider in {"openai_live", "openai_realtime"}
         )
         voice_reserved = False
+        owner_test_call = False
         provider_connected = False
         failure = None
         tool_failures = {}
@@ -495,8 +496,10 @@ class VoiceService:
                         message = {**message, "content": [{"type": "output_text", "text": text}]}
                     protocol.initial_items.insert(0, message)
             if budget_voice:
-                spend.reserve(session_id, "voice", VOICE, seconds=625)
-                voice_reserved=True
+                with self.runtime.owner_spend_scope(principal):
+                    owner_test_call = spend.owner_test_request
+                    spend.reserve(session_id, "voice", VOICE, seconds=625)
+                voice_reserved = True
             async with self.connector(
                 endpoint,
                 additional_headers=headers,
@@ -1264,7 +1267,7 @@ class VoiceService:
                                     ),
                                 )
                                 if (
-                                    len(
+                                    not owner_test_call and len(
                                         protocol.started_responses - protocol.received_backend_usage
                                     )
                                     > 2
