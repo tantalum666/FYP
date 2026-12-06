@@ -1,5 +1,9 @@
 # Group 2 Project Contract
 
+## 12 月 6 日晚 · 航旅服务
+
+日常 Mac 的新航班查询走 Nuitée Connect，旧 LetsFG 查询和订单保留为本地历史。查实时票价用开通 Flights 的生产密钥和供应商核价接口。明确要求测试时可继续使用 Nuitée 沙盒和 FYP 的 Stripe 测试付款。正式支付应以供应商报价、适用的 Stripe 收银流程和单笔确认绑定。酒店接口及当前 Link 资格见[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。
+
 ## 12 月 6 日晚 · 选票和测试卡
 
 从日常 Alice 对话说「选第一个」或点航班行，都按当前列表重新核对选项。实时报价卡显示原卖方以及所需托运行李的总价能否核实。明确要求「帮我用测试卡购买这个航班」时，保留当前行程、人数与行李，在 Nuitée Connect 沙盒查独立测试报价。测试卡显示票源与测试付款，核对总价后由用户点一次确认。[验收](output/qa/2026-12-06-flight-selection/verification.md)。

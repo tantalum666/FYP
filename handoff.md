@@ -1,8 +1,12 @@
 # Group 2 · Current handoff
 
+## 12 月 6 日晚 · 航旅切换
+
+日常 Mac `7785458e` 已切到 Nuitée。原 Chrome 回读到已归档的 LetsFG 航班卡、对话与本地唤醒。新航班生产查询和核价已接入应用，等待本机接入已开通 Flights 的生产密钥。Nuitée 沙盒酒店目录、房价与 FYP 测试商户的 Link 设置已实读。下一步核对 Connect 后台的 Go Live、生产密钥和 Flights 开通状态。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open)。
+
 ## 12 月 6 日晚 · 语音选票与测试付款
 
-日常 Mac 已安装 `f684c576`。原 Chrome 已重新打开原话题，回读了选择后的 LetsFG 卡，并确认输入及本地唤醒就绪。原单选中 UO622，票源尚未核实含每人 20 公斤托运的总价。语音现在可选当前班次或切换到 Nuitée 的同程测试库存。原条件请求 Nuitée 沙盒有 7 条测试报价，5 条符合托运，另复核了一条 23 公斤的报价。冻结包在隔离 Chrome 从原选择走到一次模拟测试出票和扣款回执。下一步按小组流程评审。[验收](output/qa/2026-12-06-flight-selection/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open)。
+原选票更新先前安装于 `f684c576`。原 Chrome 已重新打开原话题，回读了选择后的 LetsFG 卡，并确认输入及本地唤醒就绪。原单选中 UO622，票源尚未核实含每人 20 公斤托运的总价。语音现在可选当前班次或切换到 Nuitée 的同程测试库存。原条件请求 Nuitée 沙盒有 7 条测试报价，5 条符合托运，另复核了一条 23 公斤的报价。冻结包在隔离 Chrome 从原选择走到一次模拟测试出票和扣款回执。下一步按小组流程评审。[验收](output/qa/2026-12-06-flight-selection/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open)。
 
 ## 12 月 6 日晚 · 日常 Mac 首页
 

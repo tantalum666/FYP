@@ -1,5 +1,11 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+## 6 December · Nuitée selected on the everyday Mac
+
+When `DESK_TRAVEL_SUPPLIER=nuitee`, the everyday conversation's real-flight searches and verification use the separate Nuitée Connect production profile. A missing key or denied Flights entitlement has its own state. A verified real fare is a quote while production payment is pending. The new profile is an operator-owned Vault directory containing an encrypted `account.sealed` with the production private key, selected by `DESK_NUITEE_PRODUCTION_PROFILE`. Sandbox credentials use the prior sandbox profile. Explicit test requests still open the Nuitée sandbox; the enrolled FYP Stripe merchant handles test payments.
+
+The daily service archives previous LetsFG reviews and leaves their local receipts available. The old seller's connection and transaction requests are blocked with this mode. The remainder of this document describes the original integrations for historical context and separately configured installations. [Provider comparison and acceptance](../../output/qa/2026-12-06-nuitee-travel/verification.md).
+
 ## 6 December · Spoken selection and explicit test card
 
 In the everyday owner conversation, selecting “the first one” by voice checks the same market card as selecting its row. The selected supplier still supplies the conditions and total, including the requested checked baggage. If its settled offer lacks a verified total, the card identifies the missing condition. An explicit request to use a test card on the current trip opens separate Nuitée Connect sandbox inventory with the same dates, party and baggage request. A selected airport pair stays selected for the new search. The separate test fare and payment method appear in the review before the owner's on-screen confirmation. [Normal route verification](../../output/qa/2026-12-06-flight-selection/verification.md).

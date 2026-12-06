@@ -1267,3 +1267,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-06 · 选现有航班与显式测试付款
 
 用户反馈语音选第一班要求手选，点选后总价仍无法核实，并询问 LetsFG 和 Nuitée Connect 的分工。工程实现复用当次航班卡核价。明确说测试卡时，沿用行程条件，从独立的 Nuitée 沙盒查价。付款环节按同一卖方、报价、币种和用户对卡片的确认处理。[验收](output/qa/2026-12-06-flight-selection/verification.md)。
+
+## 2026-12-06 · 启用 Nuitée 航旅，停止接入 LetsFG
+
+用户要求在可用范围内使用 Nuitée 与 Stripe／Link，停止 LetsFG。日常 Mac 切换文字和语音查航班、原报价及应用连接路由。Nuitée 航班沙盒和生产报价绑定各自环境。实际付款仍依据相关商户意图及确认。Link 测试设置已读回，生产收银需要供应商和商户共同验证。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。

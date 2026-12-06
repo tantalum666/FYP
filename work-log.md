@@ -1566,3 +1566,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-06 · 购票语音指代与支付来源
 
 复核 22:13 至 22:19 的日常记录，确认初始 LetsFG 有 8 条报价，原第一班后来被选中，仍缺含每人 20 公斤托运的总价。语音「用测试卡购买这个航班」旧版继续查原 LetsFG，未建测试报价。修复后，两种语音工具路线以及文字均能沿用行程切换。真实 Nuitée 沙盒只读核价确认 23 公斤测试票。Chrome 隔离环境核验一张测试客票与一笔模拟扣款。178 项后端、450 项前端及构建和 Ruff 通过。日常 Mac 已运行 `f684c576`。[验收](output/qa/2026-12-06-flight-selection/verification.md)。
+
+## 2026-12-06 · Nuitée 航班、酒店和 Stripe Link
+
+核对 Nuitée 官方生产流程、酒店接口和 Stripe Link 接入条件。现有 Nuitée 沙盒读取香港酒店目录 8 条，5 家酒店返回 447 组房价。FYP Stripe 测试商户实际读回 Link 可用且开启。实现生产航班查询和核价的独立适配，并停止日常 Mac 的 LetsFG 业务及重连入口。发布 `7785458e`，原 Chrome 恢复对话和唤醒。164 项后端、450 项前端、Ruff、生产构建和冻结 Chrome 的隔离测试出票通过。实际生产凭据及付款仍待接入。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。
