@@ -205,9 +205,38 @@ def _restart(service, principal, row, reason):
     return service._view(row)
 
 
+def _supplier_settlement(book, session, offer):
+    """Bind a converted agency settlement separately from the traveller's approved fare."""
+    approved, currency = offer["total_minor"], offer["currency"]
+    payment = book.get("payment") or {}
+    paid = minor_amount(payment.get("amount"))
+    if paid is None or payment.get("currency") != currency:
+        raise ValueError("Unverified supplier payment currency or amount")
+    if paid == approved:
+        return {}
+    # Nuitée can round converted base fare and taxes separately in the agency
+    # order. The customer is charged exactly the whole-journey fare on the review.
+    order = book.get("order") or {}
+    price = order.get("price") or {}
+    pricing = (book.get("journey") or {}).get("pricing") or {}
+    display = pricing.get("display") or {}
+    if (session.get("settlement") != AGENCY_SETTLEMENT or abs(paid - approved) != 1
+            or pricing.get("converted") is not True or book.get("paymentStatus") != "completed"
+            or order.get("currency") != currency or price.get("currency") != currency
+            or display.get("currency") != currency or minor_amount(display.get("total")) != approved
+            or minor_amount(price.get("total")) != paid):
+        raise ValueError("Unverified difference between supplier and approved amounts")
+    for breakdown in (price, display):
+        parts = [minor_amount(breakdown.get("base")), minor_amount(breakdown.get("taxes")),
+                 minor_amount(breakdown.get("fees", 0))]
+        if None in parts or sum(parts) != paid:
+            raise ValueError("The original converted fare components do not reconcile")
+    return {"supplier_settled_minor": paid}
+
+
 def _ticket_receipt(book, session, offer, query):
     price = book.get("pricing") or {}
-    payment = book.get("payment") or {}
+    supplier_amount = _supplier_settlement(book, session, offer)
     outbound, inbound = nuitee_fares.legs(book["journey"], query)
     if (
         book.get("bookingId") != session["booking_id"]
@@ -215,8 +244,6 @@ def _ticket_receipt(book, session, offer, query):
         or outbound != offer["outbound"]
         or inbound != offer["inbound"]
         or (minor_amount(price.get("totalAmount")), price.get("currency"))
-        != (offer["total_minor"], offer["currency"])
-        or (minor_amount(payment.get("amount")), payment.get("currency"))
         != (offer["total_minor"], offer["currency"])
     ):
         raise ValueError("receipt does not belong to the approved itinerary")
@@ -248,7 +275,7 @@ def _ticket_receipt(book, session, offer, query):
         and len(tickets) == query.adults
         and references
     ):
-        return {"pnr": references[0], "ticket_numbers": tickets,
+        return {"pnr": references[0], "ticket_numbers": tickets, **supplier_amount,
                 **({"ticket_holders": holders} if holders else {})}
     return {}
 

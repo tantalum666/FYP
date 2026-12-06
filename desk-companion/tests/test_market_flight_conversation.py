@@ -389,3 +389,92 @@ def test_travel_time_includes_connections_and_excludes_the_stay_at_destination()
     assert moments({"outbound":[leg("HKG","NRT","2030-04-19T20:00","2030-04-20T01:00")],
                     "inbound":[leg("NRT","KIX","2030-04-25T12:00","2030-04-25T13:00"),
                                leg("KIX","HKG","2030-04-25T15:00","2030-04-25T18:00")]}) == (11*3600,1)
+
+
+def test_typed_trip_continues_without_model_and_retries_original_search(desk, monkeypatch):
+    from desk.openai_sessions import SessionAPI
+
+    c, runtime, _, lane = desk
+    def no_model(*args, **kwargs):
+        pytest.fail("An explicit flight itinerary should go straight to the supplier")
+    monkeypatch.setattr(SessionAPI, "request", no_model)
+    intro = send(c, "帮我买机票", "ask-flight")
+    chat = intro["conversation_id"]
+    assert intro["live_flight_checkout"]["state"] == "no_source"
+    words = "香港去羽田，10号出发，单程"
+    found = send(c, words, "haneda", chat)["live_flight_checkout"]
+    data = found["market"]
+    assert (data["origin"], data["destination"], data["departure"], data["return_date"], data["adults"]) == (
+        ["HKG"], ["HND"], "2030-05-10", None, 1)
+    assert found["state"] == "offers" and found["provider"] == "letsfg"
+    assert found["choices"][0]["outbound"][-1]["destination"] == "HND"
+    assert send(c, words, "haneda", chat)["live_flight_checkout"]["id"] == found["id"]
+    assert len(lane.searches) == 1
+    # Without an enrolled card, asking for a test must not start a second live search.
+    switch = send(c, "用测试卡", "test-haneda", chat)
+    assert switch["error"] == "FLIGHT_TEST_SELLER_UNAVAILABLE"
+    assert len(lane.searches) == 1
+
+
+def test_remembers_only_the_missing_return_date(desk, monkeypatch):
+    from desk.openai_sessions import SessionAPI
+
+    c, _, _, lane = desk
+    monkeypatch.setattr(SessionAPI, "request", lambda *args, **kwargs: pytest.fail("unexpected model call"))
+    chat = send(c, "帮我买机票", "round-intro")["conversation_id"]
+    first = send(c, "往返，从香港飞往成田，19号出发，两个人，15公斤行李", "round-start", chat)
+    assert first["kind"] == "clarify" and "回来" in first["message"] and not lane.searches
+    market = send(c, "23号", "round-return", chat)["live_flight_checkout"]["market"]
+    assert market["origin"] == ["HKG"] and market["destination"] == ["NRT"]
+    assert (market["departure"], market["return_date"], market["adults"], market["checked_bag_kg"]) == (
+        "2030-04-19", "2030-04-23", 2, 15)
+
+
+@pytest.mark.parametrize("words", [
+    "香港去羽田，10号出发，单程，商务舱", "别买香港去羽田的机票，10号出发",
+    "香港去羽田，10号出发，单程，转去札幌", "提醒我10号香港去羽田，单程",
+    "香港去羽田，2月30日，单程", "东京天气", "香港去羽田，10号，9号，单程",
+])
+def test_local_route_never_discards_unhandled_terms(words):
+    from desk.flight_booking.itinerary_text import interpret
+    now = datetime(2026, 12, 6, tzinfo=timezone.utc)
+    assert interpret(words, None, now) is None
+
+
+@pytest.mark.parametrize("words,expected", [
+    ("10号出发，单程，香港去羽田", (["HKG"], ["HND"], "2026-12-10")),
+    ("请查单程机票，HND 到 HKG，2026-12-10", (["HND"], ["HKG"], "2026-12-10")),
+    ("單程，香港飛往東京，明天", (["HKG"], ["HND", "NRT"], "2026-12-07")),
+    ("香港去成田，下个月三号，单程", (["HKG"], ["NRT"], "2027-01-03")),
+])
+def test_local_route_order_and_local_dates(words, expected):
+    from desk.flight_booking.itinerary_text import interpret
+    market, missing, _ = interpret(words, None, datetime(2026, 12, 6, tzinfo=timezone.utc))
+    assert not missing
+    assert (market["origin"], market["destination"], market["departure"]) == expected
+
+def test_dates_can_be_given_in_reverse_order_without_swapping_legs():
+    from desk.flight_booking.itinerary_text import interpret
+
+    m, _, _ = interpret("往返，香港去羽田，15号回程，10号出发", None,
+                        datetime(2026, 12, 6, tzinfo=timezone.utc))
+    assert (m["departure"], m["return_date"]) == ("2026-12-10", "2026-12-15")
+
+
+def test_buyer_can_start_by_typing_the_test_inventory_name(desk, monkeypatch):
+    c, runtime, _, lane = desk
+    monkeypatch.setattr(runtime.flight_bookings, "enabled", False)
+    first = send(c, "帮我查测试机票", "test-only-intro")
+    assert first["live_flight_checkout"]["state"] == "no_source"
+    result = send(c, "香港去羽田，10号出发，单程", "test-only-terms", first["conversation_id"])
+    assert result["error"] == "FLIGHT_TEST_SELLER_UNAVAILABLE" and not lane.searches
+
+def test_one_message_with_particles_bags_and_a_preceding_no_search_instruction():
+    from desk.flight_booking.itinerary_text import interpret, recent_search_declined
+
+    words = "帮我买一张机票，10号，香港飞羽田，一个人呢，20kg行李"
+    draft, _, _ = interpret(words, None, datetime(2026, 12, 6, tzinfo=timezone.utc))
+    assert (draft["departure"], draft["checked_bag_kg"]) == ("2026-12-10", 20)
+    practice = [{"role": "user", "text": "我在练习描述行程，请不要查票、预订或者付款。"}]
+    assert recent_search_declined(practice, "香港去羽田，10号出发，单程")
+    assert not recent_search_declined(practice, words)

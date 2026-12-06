@@ -105,7 +105,7 @@ export type LiveCheckout = {
     processor_status?: string;
     last_verified?: boolean;
     held_minor?: number;
-    charged_minor?: number;
+    supplier_settled_minor?: number; charged_minor?: number;
     currency?: string;
     reason?: string;
     action_url?: string;
@@ -173,6 +173,7 @@ export function LiveFlightCheckout({
   onSource,
   onOpenCalendar,
   onPriceWatch,
+  canTestPayment,
 }: {
   view: LiveCheckout;
   chat: string;
@@ -181,6 +182,7 @@ export function LiveFlightCheckout({
   onSource?: (id: string) => Promise<void>;
   onOpenCalendar?: (ref: string, dateHint?: string) => void;
   onPriceWatch?: (id:string)=>void;
+  canTestPayment?: boolean;
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
@@ -381,6 +383,9 @@ export function LiveFlightCheckout({
             {view.market.checked_bag_kg > 0 && t(` · requested: ${view.market.checked_bag_kg} kg checked per adult`, ` · 要求每人托运 ${view.market.checked_bag_kg} 公斤`)}</p>
           {view.state === "offers" && <small>{t("Departure and arrival times are local to each airport.", "起降时间均为机场当地时间。")}</small>}
         </header>
+      )}
+      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","seller_only"].includes(view.state) && (
+        <p>{t('To try ticketing for this itinerary, type “use a test card”.', '想试这趟的出票流程，可以说「用测试卡」。')}</p>
       )}
       {src && !view.market && (
         <>

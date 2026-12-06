@@ -337,7 +337,7 @@ def test_enrolled_daily_shop_reuses_auth_and_scope_without_a_language_model(desk
         off.setattr(runtime.shop_orders, "enabled", False)
         assert submit("unenrolled-shop", browse).status_code == 403
         assert not client.get("/api/workspace").json()["test_purchases"]["shop"]
-    ordinary = submit("ordinary-test-store", {"message": "逛逛测试商店", "language": "zh"})
+    ordinary = submit("ordinary-test-store", {"message": "逛测试商店", "language": "zh"})
     assert ordinary.json()["shopping_order"]["state"] == "choosing" and not model.requests
     response = submit("guided-browse", browse)
     response.raise_for_status()

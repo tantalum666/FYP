@@ -1,6 +1,8 @@
 """Ordinary OpenAI chat. The hosted Sessions harness reasons; the desk answers its Functions."""
 
 import time
+import socket
+from urllib.parse import urlsplit
 from dataclasses import dataclass
 
 import httpx
@@ -28,6 +30,21 @@ from .tool_policy import (
 
 
 SESSION_SPEND_LIMIT_CENTS = 25
+
+
+def _configured_proxy_refused(config, error):
+    if not isinstance(error, (httpx.ConnectError, httpx.ProxyError)) or not getattr(config, "proxy_url", None):
+        return False
+    proxy = urlsplit(config.proxy_url)
+    if proxy.hostname != "127.0.0.1" or not proxy.port:
+        return False
+    try:
+        with socket.create_connection((proxy.hostname, proxy.port), timeout=0.25):
+            return False
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
 
 
 def interrupted(language):
@@ -398,13 +415,19 @@ class TextSessions:
             AttributeError,
             IndexError,
             TimeoutError,
-        ):
+        ) as error:
             if responder.local_reply:
                 return responder.local_reply
             if responder.reusable and responder.weather_result:
                 check()
                 label = "本轮已查到的天气" if payload.language == "zh" else "Weather retrieved this turn"
                 return {**fallback, "message": f"{label}\n{responder.weather_result}"}
+            if not sid and not responder.calls and self.assistant.transport is None and _configured_proxy_refused(config, error):
+                return {**fallback, "error": "TEXT_PROXY_OFFLINE", "message": (
+                    "这台桌面的模型代理没有运行。启动已配置的代理后，可以继续这段对话。"
+                    if payload.language == "zh" else
+                    "The configured local model proxy is offline. Start it to continue this conversation."
+                )}
             return fallback
         finally:
             observer.close()

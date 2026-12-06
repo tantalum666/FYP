@@ -48,6 +48,7 @@ PUBLIC_RECEIPT = (
     "state",
     "held_minor",
     "charged_minor",
+    "supplier_settled_minor",
     "currency",
     "pnr",
     "action_url",

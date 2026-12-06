@@ -193,7 +193,7 @@ def turn(runtime, payload, principal, chat, *, key=None):
         return result
     if result := preferences.chat_turn(runtime, payload, principal, chat):
         return result
-    if result := live_chat.turn(runtime, payload, principal, chat):
+    if result := live_chat.turn(runtime, payload, principal, chat, key=key):
         return result
     if result := commerce_aftercare.turn(runtime, payload, principal, chat):
         return result
@@ -301,7 +301,9 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
     if request := reply.get("market_flight_request"):
         try:
             provider, agency = market_search.checkout_seller(
-                payload.message, chat, test_only=runtime.live_flight_checkouts.classroom,
+                reply.get("itinerary_seller", payload.message),
+                None if "itinerary_seller" in reply else chat,
+                test_only=runtime.live_flight_checkouts.classroom,
                 enrolled=runtime.live_flight_checkouts.test_purchase_available,
             )
             request = market_search.accepted_airports(request, payload.message, chat)
@@ -318,6 +320,9 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
             return {"kind": "clarify", "saved": False, "message": ("这台设备尚未连接课堂测试商户。" if zh else
                     "The classroom test merchant is not connected on this desk.")}
         view = runtime.live_flight_checkouts.start_market(principal, chat, request, key, provider=provider, agency=agency)
+        if "itinerary_seller" in reply:
+            from .turn_activity import note_tool
+            note_tool("live_flight_search", view["state"])
         return live_chat.reply(view, chat, payload.message, payload.language)
     if proposal := reply.get('proposal'):
         if not cached:

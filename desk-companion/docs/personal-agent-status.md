@@ -1,15 +1,19 @@
 # Group 2 · Personal agent delivery status
 
+## 6 December 2026
+
+The everyday Mac runs `db048c3b`. A typed Hong Kong–Haneda trip returned eight live alternatives. On the same itinerary the buyer requested a test card, chose a fare and approved HK$2,425.23 once. Nuitée returned one issued test ticket and Stripe confirmed the test capture at the approved amount. [Original-provider verification](../../output/qa/2026-12-06-haneda-chat/verification.md).
+
 ## 3 December 2026
 
-The everyday Mac runs `0d982938`. The buying demonstration, live seller queries and purchase history use its regular conversation on port 8831. The previous dedicated classroom service has been retired. The original iPhone Simulator was last verified on `8b2ae611`. The original Pi was last verified on 26 November. [Everyday Mac acceptance](../../output/qa/2026-12-03-everyday-purchases/verification.md).
+The earlier everyday Mac release was `0d982938`. The buying demonstration, live seller queries and purchase history use its regular conversation on port 8831. The previous dedicated classroom service has been retired. The original iPhone Simulator was last verified on `8b2ae611`. The original Pi was last verified on 26 November. [Everyday Mac acceptance](../../output/qa/2026-12-03-everyday-purchases/verification.md).
 
 | Journey | Observed result | Open production dependency |
 | --- | --- | --- |
 | Buy goods | WooCommerce and the FYP Stripe test merchant returned matching original captures for HK$32 and HK$34. Rebuying repriced the product. Only the second order was refunded. Authenticated history recovered the original purchase after a Simulator app restart. | Production checkout requires a participating merchant and a buyer-authorized payment method. Real Shopify catalogue discovery and unpaid Shop guest checkout run in the conversation. The seller handles the final production payment on its own page. |
 | Buy air travel | The original Nuitée Air sandbox booking returned separate issued tickets for two fictional adults. One HK$10,612.68 FYP Stripe test charge covered both. Each had 23 kg checked baggage. The owner could save both flight directions separately. | Original supplier-hosted traveller card is still authorized pending capture. The FYP test merchant uses separate settlement. A live traveller purchase still needs provider and payment access. |
 | Set a price target | With the page closed for 311 seconds, the desk verified a notebook basket fell from HK$34 to HK$32, then sent one notice for the HK$33 target. The buyer chose a fresh review and explicitly approved the purchase. The mobile app also recovered an existing purchase when a second quote was opened. | Incoming prices depend on the source store or airline and an active desk worker. |
-| Talk or demonstrate locally | Enrolled GPT-Live 1.1 and A3 v9 reached a shopping quote and a flight quote by voice. Financial approval happens on the visible, priced review. The guided classroom controls can run without language-model spend. | The registered classroom Stripe test merchant expires on 9 December. One portable offline player contains the shopping and flight demonstration and a separate three-turn booking recording. |
+| Talk or demonstrate locally | Enrolled GPT-Live 1.1 and A3 v9 reached a shopping quote and a flight quote by voice. Financial approval happens on the visible, priced review. Explicit text itineraries and the signed-in buyer’s test-card selection can reach the supplier while the model is offline. | The registered classroom Stripe test merchant expires on 9 December. One portable offline player contains the shopping and flight demonstration and a separate three-turn booking recording. |
 
 [Classroom instructions](classroom-commerce.md) · [Independent checkout and ticket evidence](../../output/qa/2026-12-03-classroom-commerce/verification.md) · [Public merchant catalogue](shopify-catalog.md).
 

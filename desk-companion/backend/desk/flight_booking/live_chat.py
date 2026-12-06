@@ -262,7 +262,56 @@ def _asks_for_flight_receipt(message):
     return bool(topic and query and not new_request)
 
 
-def turn(runtime, payload, principal, chat):
+def _last_checkout(runtime, chat):
+    last = chat.items[-1] if chat.items else {}
+    if last.get("role") != "assistant" or not last.get("operation_id"):
+        return None
+    with runtime.store.connection() as db:
+        saved = db.execute("SELECT result FROM assistant_replies WHERE id=?", (last["operation_id"],)).fetchone()
+    ref = json.loads(saved[0]) if saved else {}
+    if ref.get("live_scope") == {"chat": chat.id, "task": chat.task_id, "login": chat.owner}:
+        return ref.get("live_id")
+    return None
+
+
+def _intake_turn(runtime, payload, principal, chat, key):
+    from . import itinerary_text
+
+    words = payload.message
+    last = chat.items[-1] if chat.items else {}
+    prior = None
+    if chat.flight_intake and last.get("role") == "assistant" and last.get("operation_id") == chat.flight_intake[0]:
+        prior = chat.flight_intake[1]
+    if itinerary_text.test_card_switch(words):
+        ident = _last_checkout(runtime, chat)
+        if ident:
+            view = runtime.live_flight_checkouts.view(principal, chat.id, ident)
+            if view.get("market") and view.get("state") in {"source", "searching", "offers", "market_empty", "review", "seller_only"}:
+                if view.get("settlement") == "agency_sandbox":
+                    return reply(view, chat, words, payload.language)
+                return {"market_flight_request": view["market"], "itinerary_seller": words, "saved": False}
+        if not prior:
+            return None
+        parsed = prior.get("fields", {}), prior.get("missing", "route"), words
+    else:
+        parsed = itinerary_text.interpret(words, prior, runtime.store.clock())
+    if not parsed or (not prior and itinerary_text.recent_search_declined(chat.items, words)):
+        return None
+    runtime.personal_context.require_visible(principal)
+    fields, missing, seller = parsed
+    if not missing:
+        return {"market_flight_request": fields, "itinerary_seller": seller, "saved": False}
+    chat.flight_intake = key, {"fields": fields, "missing": missing, "seller": seller}
+    prompts = {
+        "route": ("从哪里出发，飞到哪里？", "Where are you flying from and to?"),
+        "departure": ("打算哪天出发？", "What day would you like to depart?"),
+        "return": ("这趟往返打算哪天回来？", "What date would you like to return?"),
+    }
+    return {"kind": "clarify", "mode": "local", "saved": False,
+            "message": prompts[missing][0 if language_for(words, payload.language) == "zh" else 1]}
+
+
+def turn(runtime, payload, principal, chat, *, key=None):
     from .shortlist import plain_offer_selection
 
     if not chat or not principal or principal.get("kind") != "owner":
@@ -317,24 +366,33 @@ def turn(runtime, payload, principal, chat):
             return reply(view, chat, payload.message, payload.language)
     selector = plain_offer_selection(payload)
     if selector is not None and chat.items and chat.items[-1]["role"] == "assistant":
-        with runtime.store.connection() as db:
-            saved = db.execute("SELECT result FROM assistant_replies WHERE id=?",
-                               (chat.items[-1].get("operation_id"),)).fetchone()
-        ref = json.loads(saved[0]) if saved else {}
-        if ref.get("live_id") and (ref.get("live_scope") or {}).get("chat") == chat.id:
+        ident = _last_checkout(runtime, chat)
+        if ident:
             service = runtime.live_flight_checkouts
-            view = service.view(principal, chat.id, ref["live_id"])
+            view = service.view(principal, chat.id, ident)
             if view.get("market") and view["state"] in {"offers", "searching"}:
                 options = [o for o in view["choices"] if o["number"] == selector or
                            any(leg["flight"] == selector for leg in o["outbound"])]
                 if len(options) == 1:
-                    view = service.action(principal,chat.id,ref["live_id"],"select",view["version"],options[0]["number"])
+                    view = service.action(principal,chat.id,ident,"select",view["version"],options[0]["number"])
                 return reply(view,chat,payload.message,payload.language)
-    if not purchase_intent(payload.message):
-        return None
-    return reply(
-        runtime.live_flight_checkouts.start(principal, chat),
-        chat,
-        payload.message,
-        payload.language,
-    )
+    if key and not chat.attachment_ids:
+        if intake := _intake_turn(runtime, payload, principal, chat, key):
+            return intake
+    # A plain booking request can refer back to an already attached seller quote.
+    # When the desk asks for a new itinerary, bind its next reply to this operation.
+    if purchase_intent(words):
+        view = runtime.live_flight_checkouts.start(principal, chat)
+    else:
+        from .itinerary_text import asks_to_search
+        from .market_search import explicit_test
+        if not asks_to_search(words):
+            return None
+        if (runtime.flight_bookings.enabled and not runtime.live_flight_checkouts.test_purchase_available
+                and explicit_test(words, None)):
+            # Preserve the existing model tool for the buyer's enrolled LetsFG sandbox.
+            return None
+        view = {"state": "no_source", "sources": []}
+    if key and view["state"] == "no_source":
+        chat.flight_intake = key, {"fields": {}, "missing": "route", "seller": words}
+    return reply(view, chat, words, payload.language)

@@ -101,7 +101,7 @@
   font: inherit;
   cursor: pointer;
 }
-.classroom-search, .basket-edit-controls {
+.basket-edit-controls {
   margin-block: .3rem;
 }
 .commerce-draft-form {
