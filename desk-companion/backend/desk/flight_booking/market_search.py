@@ -102,7 +102,7 @@ def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
     return False
 
 
-def checkout_seller(message, chat, *, test_only=False, enrolled=False):
+def checkout_seller(message, chat, *, test_only=False, enrolled=False, live_provider="letsfg"):
     """Resolve voice and text quotes against the buyer's requested inventory."""
     if test_only and real_fare_requested(message):
         raise DomainError("FLIGHT_CLASSROOM_TEST_ONLY", 409)
@@ -111,7 +111,7 @@ def checkout_seller(message, chat, *, test_only=False, enrolled=False):
         return "nuitee_sandbox", agency
     if not real_fare_requested(message) and (explicit_test(message, chat) or _TEST_PAYMENT.search(message)):
         raise DomainError("FLIGHT_TEST_SELLER_UNAVAILABLE", 409)
-    return "letsfg", False
+    return live_provider, False
 
 
 def accepted_airports(arguments, message, chat):
@@ -278,7 +278,10 @@ def source_for(row, offer):
     }
     return {
         "provider": row.get("provider", "letsfg"),
-        "label": "Nuitée Sandbox" if row.get("provider") == "nuitee_sandbox" else "LetsFG",
+        "label": {
+            "nuitee_sandbox": "Nuitée Sandbox",
+            "nuitee_production": "Nuitée Connect",
+        }.get(row.get("provider"), "LetsFG"),
         "request": spec,
         "currency": "HKD",
         "listed_minor": offer["fare_minor"],

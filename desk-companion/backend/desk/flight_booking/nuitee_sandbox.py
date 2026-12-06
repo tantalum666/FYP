@@ -22,6 +22,7 @@ from .nuitee_fares import normalize
 from .nuitee_travellers import PASSENGER as PASSENGER, checked_manifest, travellers
 
 NAME = "nuitee_sandbox"
+PRODUCTION = "nuitee_production"
 AGENCY_SETTLEMENT = "agency_sandbox"
 CHANGED_CARD_AMOUNT = "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED"
 API = "https://api.liteapi.travel/v3.0"
@@ -48,7 +49,7 @@ def valid_keys(data):
     )
 
 
-def credentials(directory):
+def credentials(directory, *, production=False):
     if not directory:
         return None
     p = Path(directory)
@@ -60,7 +61,12 @@ def credentials(directory):
             if f.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
                 return None
         data = json.loads(Vault(p).decrypt((p / "account.sealed").read_text()))
-        if valid_keys(data):
+        if production:
+            if isinstance(data, dict) and isinstance(data.get("private"), str) and re.fullmatch(
+                r"prod_[A-Za-z0-9_-]{16,256}", data["private"]
+            ):
+                return {"private": data["private"]}
+        elif valid_keys(data):
             return data
     except (OSError, TypeError, ValueError, KeyError, InvalidToken):
         pass
@@ -94,10 +100,15 @@ def order_reference(booking):
     return _id(reference.get("orderId") if isinstance(reference, dict) else None)
 
 
-class NuiteeSandbox:
+class NuiteeFlightRates:
+    production = False
+    profile_variable = "DESK_NUITEE_SANDBOX_PROFILE"
+    missing_key = "FLIGHT_NUITEE_SANDBOX_DISCONNECTED"
+    unauthorized = "FLIGHT_NUITEE_AUTH_REQUIRED"
+
     def __init__(self, runtime, directory=None, transport=None):
         self.store = runtime.store
-        self.keys = credentials(directory or os.getenv("DESK_NUITEE_SANDBOX_PROFILE"))
+        self.keys = credentials(directory or os.getenv(self.profile_variable), production=self.production)
         self.transport = transport
 
     def account(self):
@@ -111,10 +122,14 @@ class NuiteeSandbox:
     def require_account(self, version=None):
         current = self.account().get("version")
         if not current or (version is not None and version != current):
-            raise DomainError("FLIGHT_NUITEE_SANDBOX_DISCONNECTED", 409)
+            raise DomainError(self.missing_key, 409)
         return current
 
     def _request(self, method, path, body=None, *, intent_secret=None, with_status=False):
+        if self.production and (
+            method != "POST" or path not in {"/flights/rates", "/flights/verify"} or intent_secret is not None
+        ):
+            raise DomainError("FLIGHT_NUITEE_PRODUCTION_PAYMENT_REQUIRED", 409)
         self.require_account()
         if intent_secret is None:
             url = API + path
@@ -142,7 +157,7 @@ class NuiteeSandbox:
                 try:
                     if not 200 <= response.status_code < 300:
                         if response.status_code in (401, 403):
-                            raise DomainError("FLIGHT_NUITEE_AUTH_REQUIRED", 403)
+                            raise DomainError(self.unauthorized, 403)
                         if response.status_code in (404, 410):
                             raise DomainError("FLIGHT_NUITEE_RECORD_EXPIRED", 409)
                         raise DomainError("FLIGHT_NUITEE_REQUEST_FAILED", 502)
@@ -158,13 +173,16 @@ class NuiteeSandbox:
             raise DomainError("FLIGHT_NUITEE_REQUEST_FAILED", 502) from None
         if not isinstance(parsed, dict):
             raise DomainError("FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", 502)
+        if self.production and parsed.get("sandbox") is True:
+            raise DomainError(self.unauthorized, 403)
         return (response.status_code, parsed) if with_status else parsed
 
     def search(self, query, *, principal, search_id=None):
         version = self.require_account()
         if query.children or query.infants:
             raise DomainError("FLIGHT_NUITEE_TEST_PARTY", 422)
-        travellers(query.adults)
+        if not self.production:
+            travellers(query.adults)
         legs = [{"origin": query.origin, "destination": query.destination, "date": query.departure}]
         if query.return_date:
             legs.append(
@@ -198,7 +216,8 @@ class NuiteeSandbox:
                 oid = raw.get("offerId")
                 if not isinstance(oid, str) or not 1 <= len(oid) <= 8192:
                     continue
-                offer = normalize(journey, raw, query, sid, oid, version, self.store.clock())
+                offer = normalize(journey, raw, query, sid, oid, version, self.store.clock(),
+                                  sandbox=not self.production)
                 if offer:
                     result.append(offer)
         result.sort(key=lambda o: (not o["ready"], o["fare_minor"]))
@@ -216,9 +235,21 @@ class NuiteeSandbox:
             return {"state": "unavailable", "offers": []}
         if query.adults > 1 and (journey.get("passengers") or {}).get("adults") != query.adults:
             return {"state": "unavailable", "offers": []}
-        offer = normalize(journey, journey, query, search_id, offer_id, version, self.store.clock())
+        offer = normalize(journey, journey, query, search_id, offer_id, version, self.store.clock(),
+                          sandbox=not self.production)
         return {"state": "offers" if offer else "unavailable", "offers": [offer] if offer else []}
 
+
+class NuiteeProductionRates(NuiteeFlightRates):
+    """Production key and read-only supplier calls. Sandbox payment stays separate."""
+
+    production = True
+    profile_variable = "DESK_NUITEE_PRODUCTION_PROFILE"
+    missing_key = "FLIGHT_NUITEE_PRODUCTION_KEY_REQUIRED"
+    unauthorized = "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED"
+
+
+class NuiteeSandbox(NuiteeFlightRates):
     def prebook(self, query, offer, *, agency=False):
         self.require_account(offer["account_version"])
         data = _first(

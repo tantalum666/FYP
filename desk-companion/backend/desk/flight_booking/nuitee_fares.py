@@ -1,4 +1,4 @@
-"""Translate Nuitée Air's structured sandbox fares into the existing flight review."""
+"""Translate structured Nuitée fares into the existing flight review."""
 
 from datetime import datetime
 
@@ -7,14 +7,20 @@ from .nuitee_travellers import FIXTURES
 from .timetable import flight_window
 
 
-def legs(journey, query):
+def legs(journey, query, *, sandbox=True):
     parts = {"OUTBOUND": [], "INBOUND": []}
     for raw in journey["segments"]:
         carrier = raw["carrier"]
-        # The supplier documents Nuitée Air as its synthetic end-to-end inventory.
-        if carrier["marketingName"] != "Nuitée Air" or raw.get("stopCount", 0):
-            raise ValueError("unsupported test itinerary")
-        parts[raw["direction"]].append(
+        test_carrier = carrier["marketingName"].casefold() in {"nuitée air", "nuitee air"}
+        internal_stops = raw.get("stopCount", 0)
+        if (
+            sandbox != test_carrier
+            or type(internal_stops) is not int
+            or internal_stops != 0
+        ):
+            raise ValueError("itinerary does not match supplier environment")
+        travel_direction = raw["direction"]
+        parts[travel_direction].append(
             {
                 "origin": raw["originCode"],
                 "destination": raw["destinationCode"],
@@ -25,16 +31,17 @@ def legs(journey, query):
             }
         )
 
-    def validated(items, origin, destination, day):
+    def validated(travel_direction, origin, destination, day):
+        items = parts[travel_direction]
         return direction(
             {"segments": items, "stops": len(items) - 1}, origin, destination, day, query
         )
 
-    outbound = validated(parts["OUTBOUND"], query.origin, query.destination, query.departure)
+    outbound = validated("OUTBOUND", query.origin, query.destination, query.departure)
     if bool(parts["INBOUND"]) != bool(query.return_date):
         raise ValueError("return itinerary differs")
     inbound = (
-        validated(parts["INBOUND"], query.destination, query.origin, query.return_date)
+        validated("INBOUND", query.destination, query.origin, query.return_date)
         if parts["INBOUND"]
         else []
     )
@@ -71,10 +78,10 @@ def included_bag(offer, currency, adults=1):
     return pieces * adults, kg
 
 
-def normalize(journey, offer, query, search_id, offer_id, account_version, now):
+def normalize(journey, offer, query, search_id, offer_id, account_version, now, *, sandbox=True):
     """Return only a verified route/party, retaining an explicit missing-bag state."""
     try:
-        if not 1 <= query.adults <= len(FIXTURES) or query.children or query.infants:
+        if (sandbox and not 1 <= query.adults <= len(FIXTURES)) or query.children or query.infants:
             return None
         if "passengers" in journey:
             party = journey["passengers"]
@@ -84,7 +91,7 @@ def normalize(journey, offer, query, search_id, offer_id, account_version, now):
                 0,
             ):
                 return None
-        outbound, inbound = legs(journey, query)
+        outbound, inbound = legs(journey, query, sandbox=sandbox)
         departure = flight_window(outbound)
         if not departure or departure[0] <= now:
             return None

@@ -94,8 +94,9 @@ class FlightBookings(ChatReviews):
 
     def __init__(self, runtime):
         super().__init__(runtime, "FLIGHT")
-        self.provider = LetsFG()
-        self.enabled = os.getenv("DESK_LETSFG_SANDBOX_ENABLED") == "1"
+        legacy = getattr(runtime, "letsfg_enabled", True)
+        self.provider = LetsFG(enabled=legacy)
+        self.enabled = legacy and os.getenv("DESK_LETSFG_SANDBOX_ENABLED") == "1"
 
     def prepare(self, query, *, excluding=()):
         if not self.enabled:
@@ -353,6 +354,8 @@ class FlightBookings(ChatReviews):
             row = self._read_row(ident, owner, chat, following)
             if row is None:
                 return None
+            if not getattr(self.runtime, "letsfg_enabled", True):
+                return public(row)
             now = self.store.clock()
             if row["state"] == "quoted" and row["expires"] <= iso(now):
                 self._state(row, "expired")

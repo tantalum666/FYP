@@ -22,6 +22,8 @@ def app_connections_routes(runtime, owner):
 
     def resolve(app_id):
         if app_id == "letsfg":
+            if not runtime.letsfg_enabled:
+                raise DomainError("APP_NOT_AVAILABLE", 404)
             return runtime.letsfg_auth
         if app_id == "gmail":
             return runtime.outbound_mail.auth
@@ -51,6 +53,7 @@ def app_connections_routes(runtime, owner):
                     **resolve(name).account(),
                 }
                 for name, spec in SPECS.items()
+                if name != "letsfg" or runtime.letsfg_enabled
             ],
             "mcp": [
                 {

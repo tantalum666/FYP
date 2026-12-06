@@ -210,10 +210,13 @@ def select_fare(eligible, query, fits=None):
 
 
 class LetsFG:
-    def __init__(self, transport=None):
+    def __init__(self, transport=None, *, enabled=True):
+        self.enabled = enabled
         self.transport = transport
 
     def request(self, method, path, body=None, *, timeout=None):
+        if not self.enabled:
+            raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
         try:
             with httpx.Client(
                 base_url=BASE,

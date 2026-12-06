@@ -70,7 +70,7 @@ export type LiveCheckout = {
   id?: string;
   version?: number;
   state: string;
-  provider?: "letsfg" | "nuitee_sandbox";
+  provider?: "letsfg" | "nuitee_sandbox" | "nuitee_production";
   settlement?: "agency_sandbox";
   test_travellers?: string[];
   itinerary_calendar?: ItineraryCalendar;
@@ -295,6 +295,7 @@ export function LiveFlightCheckout({
     selected = view.choices?.find((o) => o.number === view.selected),
     receipt = view.receipt;
   const isNuitee = view.provider === "nuitee_sandbox";
+  const production = view.provider === "nuitee_production";
   const agency = isNuitee && view.settlement === "agency_sandbox";
   const displayFare = view.revised_terms ?? selected;
   const choices = view.choices ?? [];
@@ -375,6 +376,16 @@ export function LiveFlightCheckout({
       calendar={view.itinerary_calendar} previewCalendar={() => void act("calendar_preview")}
       saveCalendar={() => void act("calendar_save")} onOpenCalendar={onOpenCalendar} />;
   }
+  if (view.state === "retired_supplier") {
+    const origin = view.market?.origin.join(" / ") ?? src?.request?.origin;
+    const destination = view.market?.destination.join(" / ") ?? src?.request?.destination;
+    return <section className="commerce-order live-flight-checkout" aria-label={t("Archived flight", "已归档的航班")}>
+      {origin && destination && <strong>{origin} → {destination}</strong>}
+      <p>{t("This LetsFG fare is archived. Ask for the route and dates again to search with Nuitée.",
+        "这张 LetsFG 报价已归档。告诉 Alice 出发地、目的地和日期，就可以用 Nuitée 重查。")}</p>
+      {receipt?.pnr && <p>{t("Original booking reference", "原订座编号")} {receipt.pnr}</p>}
+    </section>;
+  }
   return (
     <section
       className="commerce-order live-flight-checkout"
@@ -386,6 +397,7 @@ export function LiveFlightCheckout({
       {view.market && (
         <header>
           <span>{isNuitee ? t("Nuitée Connect · Test flights", "Nuitée Connect · 测试航班")
+            : production ? t("Nuitée Connect · Live fares", "Nuitée Connect · 实时报价")
             : t("LetsFG · Live fares", "LetsFG · 实时报价")} · </span>
           <strong>{view.market.origin.join(" / ")} → {view.market.destination.join(" / ")}</strong>
           <p>{[view.market.departure, view.market.return_date].filter(Boolean).join(" / ")} · {t(`${view.market.adults} adult(s)`, `${view.market.adults} 名成人`)}
@@ -393,7 +405,7 @@ export function LiveFlightCheckout({
           {view.state === "offers" && <small>{t("Departure and arrival times are local to each airport.", "起降时间均为机场当地时间。")}</small>}
         </header>
       )}
-      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","seller_only","seller_verification"].includes(view.state) && (
+      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","quote_verified","seller_only","seller_verification"].includes(view.state) && (
         <p>{t('Say “use a test card” to see separate Nuitée test flights for this itinerary.', '说「用测试卡」可按这个行程另查 Nuitée 的测试航班。')}</p>
       )}
       {src && !view.market && (
@@ -470,14 +482,18 @@ export function LiveFlightCheckout({
               "LetsFG 是另一家卖方，会按原行程重新核价。",
             )}
           </p>}
-          {isNuitee && !view.connected ? <p>{t("Nuitée sandbox is not connected on this desk.", "这台设备尚未连接 Nuitée 沙盒。")}</p> : view.connected ? (
+          {production && !view.connected ? <p role="status">{t(
+            "A production Nuitée key with Flights access is required for live prices.",
+            "查真实票价需要 Nuitée Connect 生产密钥和 Flights 权限。",
+          )}</p> : isNuitee && !view.connected ? <p>{t("Nuitée sandbox is not connected on this desk.", "这台设备尚未连接 Nuitée 沙盒。")}</p> : view.connected ? (
             <button
               type="button"
               className="primary"
               disabled={busy}
               onClick={() => void act("search")}
             >
-              {isNuitee ? t("Recheck sandbox fare", "重查沙盒总价") : t("Check LetsFG fare", "核对 LetsFG 总价")}
+              {isNuitee ? t("Recheck sandbox fare", "重查沙盒总价")
+                : production ? t("Check Nuitée fares", "查 Nuitée 票价") : t("Check LetsFG fare", "核对 LetsFG 总价")}
             </button>
           ) : (
             <button
@@ -515,7 +531,7 @@ export function LiveFlightCheckout({
             </button>
           </>
         )}
-      {view.state === "seller_only" && !view.connected && (
+      {view.state === "seller_only" && !view.connected && !production && !isNuitee && (
         <button
           type="button"
           className="primary"
@@ -534,6 +550,7 @@ export function LiveFlightCheckout({
         <small key={r.origin + r.destination}>{r.origin} → {r.destination} · {
           r.state === "no_verified_offer" ? t("No matching fare", "暂无符合条件的报价") :
           r.reason === "FLIGHT_NUITEE_TEST_PARTY" ? t("Choose one or two test adults", "可选择一位或两位测试成人") :
+          r.reason === "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" ? t("Check Nuitée production access", "请核对 Nuitée 生产航班权限") :
           r.reason === "LETSFG_CONNECT_REQUIRED" ? t("Reconnect LetsFG", "需要重新连接 LetsFG") :
           t("Fare unavailable", "未能核实票价")}</small>)}
       {view.state === "market_empty" && (
@@ -557,10 +574,10 @@ export function LiveFlightCheckout({
         type="button" className="text-button" disabled={busy} onClick={()=>view.id&&onPriceWatch(view.id)}>{t("Watch the whole-trip fare","航班到价提醒")}</button>}
       {view.market && (view.fare_comparison || (view.state === "offers" && choices.length > 1)) &&
         <FareComparison value={view.fare_comparison} t={t} busy={busy} compare={compare}/>}
-      {displayFare && (["review", "seller_only", "card_pending", "reconfirm_original"].includes(view.state) || view.revised_terms || (isNuitee && receipt?.pnr)) && (
+      {displayFare && (["review", "quote_verified", "seller_only", "card_pending", "reconfirm_original"].includes(view.state) || view.revised_terms || (isNuitee && receipt?.pnr)) && (
         <div>
           <p>
-            <b>{isNuitee ? "Nuitée" : "LetsFG"}</b> · {quoteLabel(displayFare, t)}
+            <b>{isNuitee || production ? "Nuitée Connect" : "LetsFG"}</b> · {quoteLabel(displayFare, t)}
           </p>
           {[...displayFare.outbound, ...displayFare.inbound].map((seg, i) => (
             <p key={i}>
@@ -588,7 +605,11 @@ export function LiveFlightCheckout({
           {fareRule(displayFare.fare_conditions.changeable, t)}
         </p>
       )}
-      {view.state === "seller_only" && view.reason === "checked_baggage_unverified" && !!view.market?.checked_bag_kg && (
+      {view.state === "quote_verified" && <p role="status">{t(
+        "Fare verified. Production payment still needs to be connected.",
+        "报价已核实，生产付款仍待接入。",
+      )}</p>}
+      {view.state === "seller_only" && view.provider === "letsfg" && view.reason === "checked_baggage_unverified" && !!view.market?.checked_bag_kg && (
         <p role="status">{t(
           `LetsFG has yet to verify the total with ${view.market.checked_bag_kg} kg of checked baggage per person.`,
           `LetsFG 尚未核实包含每人 ${view.market.checked_bag_kg} 公斤托运行李的总价。`,
@@ -682,7 +703,7 @@ export function LiveFlightCheckout({
               "卖方还没有核实所需托运行李和含费总价。",
             )}
           </p>
-          {canInspect && (
+          {canInspect && !production && (
             <>
               <p>
                 {t(
