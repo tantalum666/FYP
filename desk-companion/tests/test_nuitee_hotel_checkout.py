@@ -14,8 +14,9 @@ CHECKOUT = "/api/assistant/hotel-checkouts/"
 
 
 @pytest.mark.parametrize("lose_reply", [False, True])
-def test_hotel_booking_uses_one_approved_sandbox_payment(tmp_path, monkeypatch, lose_reply):
-    c, runtime, _ = start(tmp_path, monkeypatch)
+@pytest.mark.parametrize("clarify", [False, True])
+def test_hotel_booking_uses_one_approved_sandbox_payment(tmp_path, monkeypatch, lose_reply, clarify):
+    c, runtime, model = start(tmp_path, monkeypatch)
     c = TestClient(c.app, base_url="https://testserver", headers={"X-Desk-Request":"1"})
     c.post("/api/session",json={"username":"owner","password":"fixture"}).raise_for_status()
     with runtime.store.connection(write=True) as db:
@@ -77,7 +78,15 @@ def test_hotel_booking_uses_one_approved_sandbox_payment(tmp_path, monkeypatch, 
         }})
 
     runtime.hotel_checkouts.transport = httpx.MockTransport(provider)
-    reply = send(c, "帮我测试预定香港酒店，4月19日至21日，一个成人，国籍代码HK", "hotel")
+    if clarify:
+        model.next_calls = []
+        model.final = "你哪天入住和退房？几位成人，国籍代码是什么？"
+        first = send(c, "帮我测试预定香港酒店", "hotel-intro")
+        assert "hotel_checkout" not in first and not checks and not bookings
+        model.next_calls = [("hotel_rate_search", QUERY)]
+        reply = send(c, "4月19日入住，21日退房，一个成人，国籍代码HK", "hotel", first["conversation_id"])
+    else:
+        reply = send(c, "帮我测试预定香港酒店，4月19日至21日，一个成人，国籍代码HK", "hotel")
     review = reply["hotel_checkout"]
     assert "offer_sample_hotel" not in json.dumps(review) and not bookings and not checks
     path = CHECKOUT + review["id"]
