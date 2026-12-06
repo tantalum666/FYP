@@ -1570,3 +1570,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-06 · Nuitée 航班、酒店和 Stripe Link
 
 核对 Nuitée 官方生产流程、酒店接口和 Stripe Link 接入条件。现有 Nuitée 沙盒读取香港酒店目录 8 条，5 家酒店返回 447 组房价。FYP Stripe 测试商户实际读回 Link 可用且开启。实现生产航班查询和核价的独立适配，并停止日常 Mac 的 LetsFG 业务及重连入口。发布 `7785458e`，原 Chrome 恢复对话和唤醒。164 项后端、450 项前端、Ruff、生产构建和冻结 Chrome 的隔离测试出票通过。实际生产凭据及付款仍待接入。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。
+
+## 2026-12-07 · Nuitée 开通向导与酒店查价
+
+已在已登录账户打开生产模式向导。页面在商户资料及条款阶段，等到账户持有人核实。酒店的日期、入住人数、国籍校验、Nuitée test/live 划分和加密录入已接入。实际沙盒返回香港 5 家酒店报价。发现语音工具清单检查需明确排除新的文字酒店函数，补充该断言后 141 项后端与 450 项前端通过。冻结包在 Chrome 正常对话可读酒店、生产缺密钥提示及 Nuitée 航班卡。日常版 `3d9e1223` 已回读。[证据](output/qa/2026-12-07-nuitee-setup/verification.md)。

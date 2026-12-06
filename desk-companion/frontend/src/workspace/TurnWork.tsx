@@ -28,6 +28,7 @@ const names: Record<string, [string, string]> = {
   desk_vision_open: ["Open desk vision", "打开桌面识别"],
   connected_app_query: ["Check connected app", "查询已连接应用"],
   live_flight_search: ["Search flights", "查询航班"],
+  hotel_rate_search: ["Search hotel rates", "查询酒店房价"],
 };
 
 function duration(ms: number, t: Translate) {

@@ -39,7 +39,11 @@ CONTACT = {
 }
 
 
-def valid_keys(data):
+def valid_keys(data, *, production=False):
+    if production:
+        return isinstance(data, dict) and isinstance(data.get("private"), str) and bool(
+            re.fullmatch(r"prod_[A-Za-z0-9_-]{16,256}", data["private"])
+        )
     return isinstance(data, dict) and all(
         isinstance(data.get(k), str) and re.fullmatch(pattern, data[k])
         for k, pattern in (
@@ -61,13 +65,8 @@ def credentials(directory, *, production=False):
             if f.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
                 return None
         data = json.loads(Vault(p).decrypt((p / "account.sealed").read_text()))
-        if production:
-            if isinstance(data, dict) and isinstance(data.get("private"), str) and re.fullmatch(
-                r"prod_[A-Za-z0-9_-]{16,256}", data["private"]
-            ):
-                return {"private": data["private"]}
-        elif valid_keys(data):
-            return data
+        if valid_keys(data, production=production):
+            return {"private": data["private"]} if production else data
     except (OSError, TypeError, ValueError, KeyError, InvalidToken):
         pass
     return None

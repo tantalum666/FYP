@@ -33,6 +33,7 @@ from .flight_booking.shortlist import TOOL as FLIGHT_SHORTLIST_TOOL
 from .flight_booking.calendar_handoff import DRAFT_TOOL as BOOKED_FLIGHT_CALENDAR_TOOL
 from .flight_booking.provider import BookedFlightCalendarQuery, FlightQuery
 from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, MarketFlightRequest
+from .hotel_rates import TOOL as HOTEL_RATE_TOOL, HotelRateQuery
 from .commerce_review import ReviewRef
 from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
 from .shop_checkout.provider import ShopQuery
@@ -115,6 +116,7 @@ class ChangeProposal(StrictModel):
 
 TOOLS = [
     LIVE_FLIGHT_SEARCH_TOOL,
+    HOTEL_RATE_TOOL,
     FLIGHT_QUOTE_TOOL,
     FLIGHT_SHORTLIST_TOOL,
     BOOKED_FLIGHT_CALENDAR_TOOL,
@@ -665,6 +667,9 @@ class AssistantService:
                 return {"live_flight_review": True, "saved": False}
             if name == "live_flight_search":
                 return {"market_flight_request": arguments, "saved": False}
+            if name == "hotel_rate_search":
+                query = HotelRateQuery.model_validate(arguments)
+                return {"hotel_rate_query": query.model_dump(mode="json"), "saved": False}
             if name == "sandbox_flight_quote":
                 return self.runtime.flight_bookings.prepare(FlightQuery.model_validate(arguments))
             if name in {"browser_research_draft", "browser_research_status"}:

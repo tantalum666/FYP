@@ -403,10 +403,11 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
             {"id": "voice_fixture"} if finish == "stop" else "marin"
         )
         tools = setup["delegation"]["responses"]["tools"]
-        # Regular Live can reopen a fare review. Classroom shopping and flight
-        # searches must stay out of this ordinary voice session.
+        # Regular Live can reopen a fare review. Text hotel rates and classroom
+        # shopping and flight searches stay out of this ordinary voice session.
         voice_capabilities = set(CAPABILITIES) - {
             "live_flight_search",
+            "hotel_rate_search",
             "sandbox_flight_quote",
             "sandbox_shop_quote",
             "sandbox_shop_search",
