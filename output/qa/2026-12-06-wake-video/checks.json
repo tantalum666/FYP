@@ -1,0 +1,145 @@
+{
+  "installed_revision": "9be865bcf1dffb55d7f53ba5530ac62e4fd872a2",
+  "previous_revision": "db048c3b0daa0ab58780a18e762a44f15b38b844",
+  "case": "Four calls of the wake name in a 12.4 second handheld recording",
+  "original_cloud_voice_receipts_during_incident": 0,
+  "first_implementation_local_hits_seconds": [
+    2.32
+  ],
+  "previous_local_hits_seconds": [],
+  "installed_local_hits_seconds": [
+    2.32,
+    4.84,
+    9.0,
+    12.24
+  ],
+  "replay_variants": {
+    "actual": {
+      "old": 0,
+      "new": 4,
+      "calls": 4
+    },
+    "softer": {
+      "old": 1,
+      "new": 4,
+      "calls": 4
+    },
+    "quiet": {
+      "old": 2,
+      "new": 4,
+      "calls": 4
+    },
+    "gain": {
+      "old": 0,
+      "new": 4,
+      "calls": 4
+    },
+    "packet": {
+      "old": 0,
+      "new": 4,
+      "calls": 4
+    },
+    "already-armed": {
+      "old": 1,
+      "new": 4,
+      "calls": 4
+    },
+    "offset": {
+      "old": 0,
+      "new": 4,
+      "calls": 4
+    }
+  },
+  "local_Chrome": {
+    "source": "user-supplied recording, isolated loopback server with in-process provider",
+    "viewport": [
+      1280,
+      800
+    ],
+    "full_recording_first_wake_s": 2.641,
+    "independent_single_calls": 4,
+    "wake_events_per_call": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "microphone_acquisitions_per_call": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "audible_playback_per_call": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "page_exceptions": 0,
+    "external_audio_sockets": 0
+  },
+  "corpus_before": {
+    "development": {
+      "positive": 39,
+      "hits": 38,
+      "negative": 30,
+      "false_wakes": 3
+    },
+    "extra": {
+      "positive": 3,
+      "hits": 3,
+      "negative": 20,
+      "false_wakes": 4
+    },
+    "holdout": {
+      "positive": 21,
+      "hits": 18,
+      "negative": 21,
+      "false_wakes": 0
+    }
+  },
+  "corpus_after": {
+    "development": {
+      "positive": 39,
+      "hits": 39,
+      "negative": 30,
+      "false_wakes": 3
+    },
+    "extra": {
+      "positive": 3,
+      "hits": 3,
+      "negative": 20,
+      "false_wakes": 4
+    },
+    "holdout": {
+      "positive": 21,
+      "hits": 19,
+      "negative": 21,
+      "false_wakes": 0
+    }
+  },
+  "ordinary_Mac": {
+    "port": 8831,
+    "input": "synthetic English Alice only",
+    "voice": "A3",
+    "model": "gpt-live-1.1",
+    "voice_settings_version": 9,
+    "vendor_confirmed_voice": true,
+    "voice_sessions": 1,
+    "wake_triggered": true,
+    "browser_played": 1,
+    "non_silent_audio": true,
+    "turn_outcome": "played",
+    "usage_finalized": true,
+    "session_seconds": 8.2,
+    "observed_returned_to_original_chrome_local_standby": true
+  },
+  "checks": {
+    "backend": 39,
+    "frontend": 450,
+    "ruff": "pass",
+    "web_build": "pass",
+    "temporary_owner_audio_removed": true
+  }
+}

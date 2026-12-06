@@ -1,8 +1,12 @@
 # Group 2 · Current handoff
 
+## 12 月 6 日晚 · 语音唤醒
+
+日常 Mac 运行 `9be865bc`。故障录像里的四次叫名在旧识别器中全部漏掉。修复后，本机 Chrome 分别从待机回放每一声，四次均触发并播放测试回应。日常 8831 另以单次合成英语叫名验证真实 GPT‑Live 1.1／A3 v9 回应。原标签页已回到本地监听。当前安装只覆盖 Mac，组员下一步评审语音变更。[验收与隐私范围](output/qa/2026-12-06-wake-video/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant)。
+
 ## 12 月 6 日 · 日常 Mac 文字购票
 
-日常应用运行 `db048c3b`。在原输入框说「帮我买机票」，可接着给地点和日期。香港至羽田 12 月 10 日单程查得 8 个实时报价。说「用测试卡」可按同一行程切换测试库存。本机实测单次确认，核对到 1 张测试电子客票与 HK$2,425.23 的测试扣款。机主手动测试继续按用量记账。[打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open) · [验收与回执](output/qa/2026-12-06-haneda-chat/verification.md)。
+文字购票在 `db048c3b` 上线。在原输入框说「帮我买机票」，可接着给地点和日期。香港至羽田 12 月 10 日单程查得 8 个实时报价。说「用测试卡」可按同一行程切换测试库存。本机实测单次确认，核对到 1 张测试电子客票与 HK$2,425.23 的测试扣款。机主手动测试继续按用量记账。[打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open) · [验收与回执](output/qa/2026-12-06-haneda-chat/verification.md)。
 
 ## 3 December 2026 · Purchases in everyday Alice
 

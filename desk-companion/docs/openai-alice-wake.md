@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 6 December · Calling Alice in the ordinary Mac conversation
+
+The streaming spotter handles a name inside a request. When a person calls the name on its own, the desk can also check the whole utterance after 300 ms of quiet, or 550 ms for a drawn-out name. This uses the same pinned, bilingual acoustic weights on the desk. The second check discards longer speech, requires the full name including its final consonant and distinguishes an explicitly decoded different name. The local check retains the quiet final consonant and can shorten a drawn-out call while keeping its original pitch. The bounded audio buffer and acoustic output are transient. The browser opens Live only after the desk emits the wake event.
+
 ## 3 December · One minute for continuous speech
 
 The owner selected 60 seconds for the everyday GPT-Live voice conversation. Alice answers as soon as speech is available. A pause inside an unfinished utterance gives the speaker time to continue in the same call. Resuming the sentence starts the wait at its new end. A genuinely idle call returns to local wake listening after one minute. A recognized, unanswered fragment can receive one clarification cue inside the existing connection, with a short grace period for its audio. Ordinary room noise cannot request that cue.

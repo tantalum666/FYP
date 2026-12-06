@@ -1,8 +1,12 @@
 # Group 2 · Personal agent delivery status
 
+## 6 December evening
+
+Daily Mac build `9be865bc` recognized all four calls in the reported wake recording. Each call also reached a local playback independently in Chrome. A separate synthetic keyword opened one genuine GPT‑Live 1.1 / A3 v9 call on port 8831 and received verified playback. [Wake verification](../../output/qa/2026-12-06-wake-video/verification.md).
+
 ## 6 December 2026
 
-The everyday Mac runs `db048c3b`. A typed Hong Kong–Haneda trip returned eight live alternatives. On the same itinerary the buyer requested a test card, chose a fare and approved HK$2,425.23 once. Nuitée returned one issued test ticket and Stripe confirmed the test capture at the approved amount. [Original-provider verification](../../output/qa/2026-12-06-haneda-chat/verification.md).
+The typed checkout was verified on the everyday Mac purchase release. A typed Hong Kong–Haneda trip returned eight live alternatives. On the same itinerary the buyer requested a test card, chose a fare and approved HK$2,425.23 once. Nuitée returned one issued test ticket and Stripe confirmed the test capture at the approved amount. [Original-provider verification](../../output/qa/2026-12-06-haneda-chat/verification.md).
 
 ## 3 December 2026
 

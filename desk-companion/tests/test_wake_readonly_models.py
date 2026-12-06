@@ -76,3 +76,93 @@ def test_room_floor_and_quiet_speech_are_independent_of_packet_boundaries():
     for start in range(0, len(signal), 113):
         split.extend(gate.filter(signal[start : start + 113]))
     assert split == result
+
+@pytest.mark.parametrize(("phones", "expected"), [
+    (["AE1", "L", "IH0", "S"], True),
+    (["AA1", "L", "AH0", "S"], True),
+    (["ā", "l", "ěi", "s"], True),
+    (["ài", "l", "ì", "s", "ī"], True),
+    (["AE1", "L", "IH0", "K", "S"], False),            # Alex
+    (["AE1", "L", "AH0", "S", "AH0", "N"], False),   # Allison
+    (["AH0", "N", "L", "EH1", "S"], False),           # unless
+    (["AH0", "L", "IH1", "S", "T"], False),           # a list
+    (["D", "AE1", "L", "AH0", "S"], False),           # Dallas
+    (["ā", "l", "ěi"], False),                         # missing the ending
+    ([], False),
+])
+def test_independent_name_check_requires_all_and_only_the_name(phones, expected):
+    from desk.agents.isolated_name import alice_phones
+    assert alice_phones(phones) is expected
+
+
+def test_isolated_name_waits_for_the_ending_and_releases_long_speech(monkeypatch):
+    from desk.agents.isolated_name import IsolatedName
+    listener = IsolatedName({})
+    checks = []
+    def review(samples, duration):
+        checks.append(duration)
+        return True
+    monkeypatch.setattr(listener, "_matches", review)
+    def feed(level, frames):
+        for _ in range(frames):
+            listener.observe([level] * 160, level, 0.003)
+
+    feed(0.1, 1)
+    feed(0.003, 60)
+    assert not checks and not listener.matched
+    feed(0.10, 75)
+    feed(0.003, listener.END - 1)
+    assert not checks
+    feed(0.003, 1)
+    assert listener.matched and checks == [75]
+    listener.reset()
+    feed(0.1, listener.MAX + 100)
+    assert listener.frames is None
+    feed(0.003, listener.END)
+    assert checks == [75] and not listener.matched
+    feed(0.07, 40)
+    listener.reset()
+    feed(0., listener.END)
+    assert checks == [75] and not listener.matched
+
+
+def test_digital_standby_does_not_hide_the_new_room_floor():
+    from desk.agents.wake import AmbientNoiseGate
+
+    gate = AmbientNoiseGate()
+    levels = []
+    gate.filter([0.] * 32000)
+    gate.filter([0.005, -0.005] * 640, lambda frame, rms, room: levels.append(room))
+    assert levels[-1] == pytest.approx(0.005)
+
+
+def test_rescoring_a_partial_name_requires_independent_full_word(monkeypatch):
+    pytest.importorskip("sherpa_onnx")
+    np = pytest.importorskip("numpy")
+    from desk.agents.isolated_name import IsolatedName
+
+    checker = IsolatedName({})
+    checker.recognizer = object()
+    sample = np.r_[np.zeros(3840), np.ones(16000) * 0.1, np.zeros(4800)]
+    offered = iter([["ā", "l", "ěi"], ["ā", "l", "ěi", "s"]])
+    monkeypatch.setattr(checker, "_phones", lambda values: next(offered))
+    assert checker._matches(sample, 100)
+    monkeypatch.setattr(checker, "_phones", lambda values: ["ā", "l", "ěi"])
+    assert not checker._matches(sample, 100)
+    for other_name in (["AA1", "L", "IH0", "S", "AH0", "N"],
+                       ["AE1", "L", "AH0", "K", "S"], ["AH0", "N", "L", "EH1", "S"]):
+        offered = iter([other_name])
+        monkeypatch.setattr(checker, "_phones", lambda values: next(offered))
+        assert not checker._matches(sample, 100)
+
+def test_time_compression_preserves_vowel_pitch_and_end():
+    np = pytest.importorskip("numpy")
+    from desk.agents.isolated_name import _double_tempo
+
+    tone = np.sin(2 * np.pi * 200 * np.arange(16000) / 16000).astype(np.float32)
+    tone[12000:] = 0
+    out = _double_tempo(tone)
+    assert len(out) == 8000
+    spectrum = np.abs(np.fft.rfft(out[1000:5000] * np.hanning(4000)))
+    assert np.argmax(spectrum) * 16000 / 4000 == pytest.approx(200, abs=5)
+    assert np.max(np.abs(out[-1200:])) < 0.01
