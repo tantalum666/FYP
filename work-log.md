@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 20 November 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 6 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1548,3 +1548,8 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-06 · 羽田单程机票的文字购票
 
 复现 13:22 的中断，定位 Mac 已配置的模型代理未运行。恢复原代理并实测自由表述可返回航班。移除底部两个固定入口，新增明确行程与测试票源的对话衔接。单人测试还发现旅客报价与供应商换算结算相差 1 港仙。修复后，原单从既有预授权完成，另一次从空白日常页面走完一次确认、测试扣款和出票。日常 Mac 已安装 `db048c3b`。178 项购票及会话、11 项购物服务端和 450 项前端测试通过。[查价、出票和扣款证据](output/qa/2026-12-06-haneda-chat/verification.md)。
+
+
+## 2026-12-06 · 麦克风有声音但叫不醒 Alice
+
+原安装版对 12.4 秒录像的四次叫名均无命中。定位了词首分包对齐和慢读尾音被噪声门限裁短。修复后，七种音量、分包和待机条件均为 4/4。最终发行包的四次独立 Chrome 回放均进入一次语音并播放。日常服务安装 `9be865bc`，使用合成叫名取得真实 A3 播放与最终用量回执。原页面已回到等待叫名。39 项后端、450 项前端检查以及 Ruff、Web 构建通过。录音副本及逐音素输出已删除。近音的 7 次误触发在同一套 71 个对照中新旧均出现。[实测证据](output/qa/2026-12-06-wake-video/verification.md)。
