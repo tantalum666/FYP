@@ -59,6 +59,59 @@
   padding: 2px;
   min-width: 24px;
 }
+.alice-checkin-disclosure {
+  position: relative;
+  flex-shrink: 0;
+}
+.alice-checkin-disclosure summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #bfdbcc;
+  cursor: pointer;
+  list-style: none;
+}
+.alice-checkin-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.alice-checkin-disclosure summary:hover,
+.alice-checkin-disclosure[open] summary {
+  background: #a4c9b31f;
+}
+.alice-checkin-disclosure summary:focus-visible {
+  outline: 2px solid #b5d4bd;
+}
+.alice-checkin-disclosure .alice-checkin {
+  position: absolute;
+  inset: auto 0 calc(100% + 8px) auto;
+  z-index: 2;
+  width: min(360px, calc(100vw - 88px));
+  max-height: min(280px, 43dvh);
+  margin: 0;
+  background: #20323e;
+  box-shadow: 0 12px 32px #090f1680;
+}
+.alice-checkin-feedback {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #bfdbcc;
+  font-size: 12px;
+}
+.alice-checkin-feedback svg {
+  flex-shrink: 0;
+}
+.alice-checkin-feedback p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .alice-home .alice-posture-indicator {
   display: inline-flex;
   align-items: center;

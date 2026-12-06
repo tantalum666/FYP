@@ -1,10 +1,18 @@
 import { useLayoutEffect, useRef } from "react";
+import { ChevronRight } from "lucide-react";
 
 /** Keep the full utterance for Conversation and accessibility, and page the Home
  * caption using the actual wrapped lines for this font, zoom and viewport. */
-export function HomeCaption({ text }: { text: string }) {
+export function HomeCaption({
+  text,
+  preview,
+}: {
+  text: string;
+  preview?: { label: string; open: () => void };
+}) {
   const content = useRef<HTMLSpanElement>(null);
   const position = useRef({ text: "", page: 0, since: 0 });
+  const previewing = !!preview;
 
   useLayoutEffect(() => {
     const span = content.current;
@@ -54,9 +62,24 @@ export function HomeCaption({ text }: { text: string }) {
       resize.disconnect();
       window.clearTimeout(timer);
     };
-  }, [text]);
+  }, [text, previewing]);
 
-  return text ? (
+  if (!text) return null;
+  if (preview) {
+    return (
+      <button
+        type="button"
+        className="assistant-latest home-caption-preview"
+        aria-label={preview.label}
+        aria-description={text}
+        onClick={preview.open}
+      >
+        <span>{text}</span>
+        <ChevronRight size={14} aria-hidden="true" />
+      </button>
+    );
+  }
+  return (
     <p className="assistant-latest" aria-live="polite">
       <span className="home-caption-window">
         <span className="home-caption-text" ref={content}>
@@ -64,5 +87,5 @@ export function HomeCaption({ text }: { text: string }) {
         </span>
       </span>
     </p>
-  ) : null;
+  );
 }

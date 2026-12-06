@@ -67,6 +67,7 @@ def run_journey(page, origin, shot):
     )
     assert login.ok, login.text()
     page.reload(wait_until="domcontentloaded")
+    page.get_by_text("Reminder", exact=True).click()
     cue = page.get_by_label("Alice check-in")
     cue.wait_for(timeout=30000)
     cue.get_by_role("button", name="Done").wait_for(state="visible")

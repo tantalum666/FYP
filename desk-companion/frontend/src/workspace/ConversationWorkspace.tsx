@@ -13,6 +13,7 @@ export function ConversationWorkspace({
 }: {
   visible: boolean;
   immersive?: boolean;
+  compactHome?: boolean;
   expanded?: boolean;
   onExpandedChange?: (value: boolean) => void;
   suspended: boolean;

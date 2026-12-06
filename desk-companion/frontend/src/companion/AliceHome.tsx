@@ -122,6 +122,7 @@ export function AliceHome({
           visible
           t={t}
           immersive
+          compactHome={surface === "web"}
           expanded={expanded}
           onExpandedChange={setExpanded}
           suspended={!visible || obscured || !scene.visible}
