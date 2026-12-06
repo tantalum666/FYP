@@ -162,6 +162,13 @@ def describe(view, zh):
             else "I’m checking the baggage and all-in price on this exact seller listing, then I’ll reprice the original offer."
         )
     if state == "seller_only":
+        if (view.get("reason") == "checked_baggage_unverified" and (selected := view.get("selected"))
+                and market and market.get("checked_bag_kg")):
+            weight = market["checked_bag_kg"]
+            return (
+                f"已选第 {selected} 班。LetsFG 目前有票价，含每人 {weight} 公斤托运的总价仍待核实。"
+                if zh else f"Flight {selected} is selected. LetsFG has a fare, but the total with {weight} kg of checked baggage per person is unverified."
+            )
         return (
             "LetsFG 暂未核实原班次和所需行李的总价。我可以查看这张卖方报价的具体条款，再核对原选项。"
             if zh
@@ -281,6 +288,54 @@ def _last_checkout(runtime, chat):
     return None
 
 
+def market_follow_up(runtime, principal, chat, words, language, *, allow_current=False):
+    """Resolve a choice or a test-card request against the existing market card."""
+    from . import itinerary_text
+    from .shortlist import plain_offer_selection
+
+    switching = itinerary_text.test_card_switch(words)
+    selector = plain_offer_selection(itinerary_text.command_words(words))
+    if not switching and selector is None:
+        return None
+    service = runtime.live_flight_checkouts
+    ident = _last_checkout(runtime, chat)
+    if not ident and (allow_current or (switching and itinerary_text.names_this_flight(words))):
+        # A Live response does not create a text operation receipt. Use the
+        # newest market card for this same login, conversation and task only.
+        if chat.owner != service.owner(principal):
+            return None
+        rows = service._rows(principal, chat.id)
+        if rows and rows[0].get("active") and rows[0].get("market") and rows[0].get("task_id") == chat.task_id:
+            ident = rows[0]["id"]
+    if not ident:
+        return None
+    view = service.view(principal, chat.id, ident)
+    if not view.get("market"):
+        return None
+    if switching:
+        if view["state"] not in {
+            "source", "searching", "offers", "market_empty", "review", "seller_only", "seller_verification",
+        }:
+            return None
+        if view.get("provider") == "nuitee_sandbox":
+            return reply(view, chat, words, language)
+        market = dict(view["market"])
+        if view.get("selected") and (source := view.get("source")):
+            request = source["request"]
+            market.update(origin=[request["origin"]], destination=[request["destination"]])
+        return {"market_flight_request": market, "itinerary_seller": words, "saved": False}
+    if view["state"] in {"offers", "review", "seller_only"}:
+        choices = [
+            option for option in view["choices"]
+            if option["number"] == selector or any(leg["flight"] == selector for leg in option["outbound"])
+        ]
+        if len(choices) == 1:
+            view = service.action(principal, chat.id, ident, "select", view["version"], choices[0]["number"])
+    elif view["state"] != "searching":
+        return None
+    return reply(view, chat, words, language)
+
+
 def _intake_turn(runtime, payload, principal, chat, key):
     from . import itinerary_text
 
@@ -290,13 +345,6 @@ def _intake_turn(runtime, payload, principal, chat, key):
     if chat.flight_intake and last.get("role") == "assistant" and last.get("operation_id") == chat.flight_intake[0]:
         prior = chat.flight_intake[1]
     if itinerary_text.test_card_switch(words):
-        ident = _last_checkout(runtime, chat)
-        if ident:
-            view = runtime.live_flight_checkouts.view(principal, chat.id, ident)
-            if view.get("market") and view.get("state") in {"source", "searching", "offers", "market_empty", "review", "seller_only"}:
-                if view.get("settlement") == "agency_sandbox":
-                    return reply(view, chat, words, payload.language)
-                return {"market_flight_request": view["market"], "itinerary_seller": words, "saved": False}
         if not prior:
             return None
         parsed = prior.get("fields", {}), prior.get("missing", "route"), words
@@ -319,8 +367,6 @@ def _intake_turn(runtime, payload, principal, chat, key):
 
 
 def turn(runtime, payload, principal, chat, *, key=None):
-    from .shortlist import plain_offer_selection
-
     if not chat or not principal or principal.get("kind") != "owner":
         return None
     if payload.selected_commerce_card or payload.attachment_ids or payload.flight_review or payload.shopping_review:
@@ -371,18 +417,9 @@ def turn(runtime, payload, principal, chat, *, key=None):
             original = rows[0]
             view = service.action(principal, chat.id, original["id"], "status", original["version"])
             return reply(view, chat, payload.message, payload.language)
-    selector = plain_offer_selection(payload)
-    if selector is not None and chat.items and chat.items[-1]["role"] == "assistant":
-        ident = _last_checkout(runtime, chat)
-        if ident:
-            service = runtime.live_flight_checkouts
-            view = service.view(principal, chat.id, ident)
-            if view.get("market") and view["state"] in {"offers", "searching"}:
-                options = [o for o in view["choices"] if o["number"] == selector or
-                           any(leg["flight"] == selector for leg in o["outbound"])]
-                if len(options) == 1:
-                    view = service.action(principal,chat.id,ident,"select",view["version"],options[0]["number"])
-                return reply(view,chat,payload.message,payload.language)
+    if not chat.attachment_ids and payload.calendar_flight_choice is None:
+        if continuation := market_follow_up(runtime, principal, chat, words, payload.language):
+            return continuation
     if key and not chat.attachment_ids:
         if intake := _intake_turn(runtime, payload, principal, chat, key):
             return intake

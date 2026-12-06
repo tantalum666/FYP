@@ -221,6 +221,99 @@ def agency(tmp_path, monkeypatch):
     return c, path, approval, air, merchant, connect
 
 
+@pytest.mark.parametrize("switch_tool", ["flight_purchase_review", "live_flight_search", "typed"])
+def test_spoken_first_choice_can_continue_into_the_separate_test_checkout(agency, switch_tool):
+    import asyncio
+
+    from desk.app import COOKIE
+    from desk.openai_live import OPENAI_LIVE_ENDPOINT
+    from desk.voice import VoiceConfig
+    from test_market_flight_conversation import MarketLane, send
+    from voice_fixtures import Provider, Socket
+
+    _, _, _, air, merchant, connect = agency
+    client, runtime = connect()
+    runtime.live_flight_checkouts.classroom = False
+    live = MarketLane(runtime)
+    live.price["PEK"] = 800
+    client.post("/api/session", json={"username": "owner", "password": "fixture"}).raise_for_status()
+    owner = {"kind": "owner", "id": "owner", "session": client.cookies[COOKIE]}
+    model = install_session_protocol(runtime)
+    model.next_calls = [("live_flight_search", {**QUERY, "checked_bag_kg": 20})]
+    first = send(client, "帮我查真实航班", "live-offers")
+    chat_id = first["conversation_id"]
+    live_card = first["live_flight_checkout"]
+    assert live_card["provider"] == "letsfg" and live_card["state"] == "offers"
+    service = runtime.voice
+    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin")
+
+    async def spoken(words, tool, arguments=None):
+        class Live(Provider):
+            async def send(self, raw):
+                item = json.loads(raw)
+                if item["type"] == "session.start":
+                    self.queue.put_nowait({"type": "session.started"})
+                elif item["type"] == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 1}})
+
+        provider = Live()
+
+        def speak():
+            provider.queue.put_nowait({
+                "type": "session.input_transcript.delta", "delta": words,
+                "start_ms": 100, "end_ms": 1300,
+            })
+            for item in (
+                {"type": "response.created", "response": {"id": "resp_flight"}},
+                {"type": "response.function_call_arguments.done", "name": tool,
+                 "arguments": json.dumps(arguments or {}), "call_id": "call_flight",
+                 "response_id": "resp_flight"},
+                {"type": "response.completed", "response": {"id": "resp_flight",
+                    "status": "completed", "usage": {"input_tokens": 1, "output_tokens": 1}}},
+            ):
+                provider.queue.put_nowait({"type": "response.event", "delegation_id": "delegation", "event": item})
+
+        class Browser(Socket):
+            async def send_json(self, item):
+                await super().send_json(item)
+                if item["type"] == "flight_checkout":
+                    self.queue.put_nowait({"type": "stop"})
+
+        websocket = Browser(when_ready=speak)
+        service.connector = lambda *args, **kwargs: provider
+        principal = service.consume(service.ticket(owner)["ticket"])
+        await asyncio.wait_for(service.run(websocket, principal, "zh", conversation_id=chat_id), timeout=6)
+        shown = [item for item in websocket.messages if item["type"] == "flight_checkout"]
+        assert len(shown) == 1, websocket.messages
+        return shown[0]["live_flight_checkout"]
+
+    chosen = asyncio.run(spoken("呃选第一个吧", "flight_purchase_review"))
+    assert chosen["id"] == live_card["id"] and chosen["selected"] == 1
+    assert chosen["state"] == "seller_only" and chosen["reason"] == "checked_baggage_unverified"
+    words = "帮我用测试卡购买这个航班"
+    if switch_tool == "typed":
+        sandbox = send(client, words, "explicit-test-switch", chat_id)["live_flight_checkout"]
+    else:
+        sandbox = asyncio.run(spoken(words, switch_tool, {**QUERY, "destination": ["NRT"], "checked_bag_kg": 0}
+                                    if switch_tool == "live_flight_search" else None))
+    assert sandbox["id"] != chosen["id"] and sandbox["provider"] == "nuitee_sandbox"
+    assert sandbox["settlement"] == "agency_sandbox" and sandbox["state"] == "offers"
+    assert sandbox["market"] == live_card["market"] and len(live.searches) == 1
+    selected = asyncio.run(spoken("买第一班", "flight_purchase_review"))
+    assert selected["id"] == sandbox["id"] and selected["state"] == "review"
+    assert selected["choices"][0]["checked_bag_kg"] == 23 and not merchant.writes and not air.orders
+    purchase = client.post(
+        f"/api/assistant/flight-checkouts/{selected['id']}/agency-test-purchase",
+        json={"conversation_id": chat_id, "version": selected["version"], "currency": "HKD",
+              "amount_minor": selected["choices"][0]["total_minor"], "confirm_purchase": True},
+    )
+    purchase.raise_for_status()
+    result = purchase.json()
+    assert result["state"] == "completed" and result["receipt"]["charged_minor"] == 120000
+    assert len(result["receipt"]["ticket_numbers"]) == 1 and len(air.orders) == 1
+    assert [path.rsplit("/", 1)[-1] for path, _ in merchant.writes] == ["payment_intents", "confirm", "capture"]
+
+
 def status(c, path, approval, version=1):
     r = c.post(
         path + "/actions",

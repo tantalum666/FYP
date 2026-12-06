@@ -119,8 +119,8 @@ def _ordinal(value):
     return _ORDINALS[value] if value in _ORDINALS else int(value)
 
 
-def _command(payload, *, conversational=False):
-    text = _words(payload.message)
+def _command(message, pin=None, *, conversational=False):
+    text = _words(message)
     label = _LIST.search(text)
     number = int(label[1]) if label else None
     if label:
@@ -139,7 +139,7 @@ def _command(payload, *, conversational=False):
         label and text in {"cancel", "取消", "放弃"}
     ):
         return Command("cancel", number)
-    return _pick(text, number, payload.calendar_flight_choice, conversational)
+    return _pick(text, number, pin, conversational)
 
 
 def _pick(text, number, pin, conversational):
@@ -179,7 +179,7 @@ def _pick(text, number, pin, conversational):
         text = re.sub(r"(?: suits me| still works|\s*重新(?:核价|报价))$", "", text).strip()
     text = re.sub(
         r"^(?:(?:i['’]ll take|i choose|choose|pick|select|take|go with|book|recheck) |"
-        r"(?:我想选|我选|选择|就选|我要|选|订))",
+        r"(?:我想选|我选|选择|就选|我要|[购購][买買]|[预預][订訂]|[选選买買订訂]))",
         "",
         text,
     ).strip()
@@ -194,8 +194,8 @@ def _pick(text, number, pin, conversational):
     return None
 
 
-def plain_offer_selection(payload):
-    command = _command(payload, conversational=True)
+def plain_offer_selection(words):
+    command = _command(words, conversational=True)
     if command and command.action == "pick" and command.list_number is None and not command.check_calendar and command.max_hkd is None:
         return command.choice
     return None
@@ -204,7 +204,10 @@ def plain_offer_selection(payload):
 def turn(service, payload, principal, chat):
     if not chat or payload.selected_commerce_card or payload.attachment_ids or chat.attachment_ids:
         return None
-    command = _command(payload, conversational=payload.calendar_flight_choice is not None)
+    command = _command(
+        payload.message, payload.calendar_flight_choice,
+        conversational=payload.calendar_flight_choice is not None,
+    )
     if not command and payload.calendar_flight_choice:
         command = Command("clarify", None)
     if (
@@ -218,7 +221,7 @@ def turn(service, payload, principal, chat):
 
 def from_function(service, payload, principal, chat, arguments):
     query = ShortlistQuery.model_validate(arguments)
-    command = _command(payload, conversational=True)
+    command = _command(payload.message, payload.calendar_flight_choice, conversational=True)
     proposed = query.flight_number.replace(" ", "") if query.flight_number else query.option_number
     # The Function can propose a choice. Only the owner's complete request can
     # authorize it or change its terms. In particular its max_hkd is advisory.
@@ -393,7 +396,7 @@ def recover_review(service, reply, key, principal, chat, payload):
             return reply
     elif not booking or booking["state"] != "quoted":
         return reply
-    command = _command(payload, conversational=True)
+    command = _command(payload.message, payload.calendar_flight_choice, conversational=True)
     if not pending and command and command.max_hkd is None and not command.check_calendar:
         return reply
     checked = _resolve(service, payload, principal, chat, command or Command("clarify", None))
