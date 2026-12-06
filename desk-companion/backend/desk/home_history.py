@@ -91,6 +91,7 @@ class HomeHistory:
             payload.language,
             turn_work=turn_work,
             browser_proposal=proposal.get("id") if browser else None,
+            hotel_review=(reply.get("hotel_checkout") or {}).get("id"),
             external_text=reply.get("kind") == "public_page",
             display_only=clarification and bool(reply.get("error")),
         )
@@ -108,6 +109,7 @@ class HomeHistory:
         spoken=False,
         turn_work=None,
         browser_proposal=None,
+        hotel_review=None,
         external_text=False,
         display_only=False,
     ):
@@ -166,8 +168,10 @@ class HomeHistory:
                         if external_text
                         else "ordinary_text",
                         int(not (browser_proposal or external_text or display_only)),
-                        browser_proposal if role == "assistant" else None,
-                        "browser_research" if role == "assistant" and browser_proposal else None,
+                        (browser_proposal or hotel_review) if role == "assistant" else None,
+                        (
+                            "browser_research" if browser_proposal else "hotel_checkout" if hotel_review else None
+                        ) if role == "assistant" else None,
                     ),
                 )
             if turn_work is not None:
@@ -208,24 +212,33 @@ class HomeHistory:
             state = self._state(db)
             thread = state["thread"] if state["save_text_history"] else None
             rows = db.execute(
-                """SELECT m.id,m.role,m.content AS body,m.created_at AS at,m.proposal_id,a.work,j.id AS job_id
+                """SELECT m.id,m.role,m.content AS body,m.created_at AS at,m.proposal_id,m.proposal_kind,
+                          a.work,j.id AS job_id,h.chat AS hotel_chat
                    FROM conversation_messages m LEFT JOIN home_turn_activity a ON a.message_id=m.id
                    LEFT JOIN operations op ON m.proposal_kind='browser_research'
                         AND op.id='browser-research/prepare/' || m.proposal_id
                    LEFT JOIN computer_jobs j ON j.id=json_extract(op.response,'$.job.id')
                         AND json_extract(j.request,'$.session_hash')=?
+                   LEFT JOIN sandbox_hotel_checkouts h ON m.proposal_kind='hotel_checkout'
+                        AND h.id=m.proposal_id AND h.owner=? AND h.chat!=''
                    WHERE m.conversation_id=? AND (? IS NULL OR m.rowid <
                      (SELECT rowid FROM conversation_messages WHERE conversation_id=? AND id=?))
                    ORDER BY m.rowid DESC LIMIT 41""",
-                (sha256(principal["session"].encode()).hexdigest(), thread, before, thread, before),
+                (sha256(principal["session"].encode()).hexdigest(),
+                 sha256(principal["session"].encode()).hexdigest(), thread, before, thread, before),
             ).fetchall()
         turns = []
         for raw in reversed(rows[:40]):
             row = dict(raw)
             if work := row.pop("work"):
                 row["turn_work"] = json.loads(work)
-            if ref := row.pop("proposal_id"):
+            ref = row.pop("proposal_id")
+            kind = row.pop("proposal_kind")
+            hotel_chat = row.pop("hotel_chat")
+            if ref and kind == "browser_research":
                 row["browserProposal"] = ref
+            elif ref and hotel_chat and kind == "hotel_checkout":
+                row["hotelReview"] = {"id": ref, "chat": hotel_chat}
             if job := row.pop("job_id"):
                 row["jobId"] = job
             turns.append(row)

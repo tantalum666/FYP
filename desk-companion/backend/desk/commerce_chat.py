@@ -42,6 +42,10 @@ def can_resume(runtime, principal, payload):
         principal, payload.conversation_id, None, payload.task_id
     ):
         return True
+    if not payload.flight_review and runtime.hotel_checkouts.can_resume(
+        principal, payload.conversation_id, None, payload.task_id
+    ):
+        return True
     return runtime.flight_bookings.can_resume(
         principal, payload.conversation_id, payload.flight_review, payload.task_id
     ) or (
@@ -234,6 +238,11 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
+    if chat and (hotel := reply.get("hotel_checkout")):
+        return {
+            "kind": "reply", "mode": "local", "saved": False, "message": reply["message"],
+            "hotel_id": hotel["id"], "hotel_scope": {"chat": chat.id, "task": chat.task_id, "login": chat.owner},
+        }
     if reply.get("kind") == "real_shop_catalog" and chat:
         return {"kind": "real_shop_catalog", "mode": "local", "saved": False, "message": reply["message"],
                 "catalog_handle": reply["catalog_handle"],
@@ -252,6 +261,15 @@ def receipt(reply, chat):
 
 
 def replay_scope(runtime, cached, principal, payload):
+    if cached and (scope := cached.get("hotel_scope")):
+        service = runtime.hotel_checkouts
+        owner = service.owner(principal)
+        if scope["login"] != owner or scope["task"] != payload.task_id or payload.conversation_id not in (None, scope["chat"]):
+            raise DomainError("CONVERSATION_NOT_FOUND", 404)
+        with runtime.store.connection() as db:
+            if not service.has_chat(db, owner, scope["chat"], scope["task"], cached["hotel_id"]):
+                raise DomainError("CONVERSATION_NOT_FOUND", 404)
+        return scope["chat"]
     if cached and "catalog_scope" in cached:
         scope=cached["catalog_scope"]
         if (not principal or runtime.voice.conversations.owner(principal)!=scope["login"] or scope["task"]!=payload.task_id
@@ -274,7 +292,12 @@ def replay_scope(runtime, cached, principal, payload):
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
     if request := reply.get("hotel_rate_query"):
-        return hotel_rates.present(runtime, principal, payload, request)
+        return hotel_rates.present(runtime, principal, payload, request, chat=chat, key=key)
+    if cached and "hotel_scope" in reply:
+        if not chat:
+            raise DomainError("CONVERSATION_NOT_FOUND", 404)
+        return {**hotel_rates.reply(reply["message"]), "hotel_checkout":
+                runtime.hotel_checkouts.view(principal, chat.id, reply["hotel_id"])}
     if query := reply.get("shopify_query"):
         from .turn_activity import note_tool
         result=shopify_catalogue.present(runtime,principal,chat,key,query,payload.language)

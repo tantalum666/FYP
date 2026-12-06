@@ -12,6 +12,7 @@ import { quietChatIntent } from "./quietChat";
 import { ComposerFiles } from "./ComposerFiles";
 import { AliceCheckIn } from "./AliceCheckIn";
 import { HomeCaption } from "./HomeCaption";
+import { HotelSandboxCheckout } from "./HotelSandboxCheckout";
 import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
 import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
 import { PriceWatches } from "./PriceWatches";
@@ -805,6 +806,7 @@ export function AssistantPanel({
         receiveFlight(result.conversation_id,result.live_flight_checkout);
         if(immersive && !suspended) onExpandedChange?.(true);
       }
+      if (result.hotel_checkout && immersive && !suspended) onExpandedChange?.(true);
       const card = result.shopping_order
         ? { ...result.shopping_order, kind: "shop" as const }
         : result.flight_booking
@@ -813,7 +815,7 @@ export function AssistantPanel({
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
       const privateOverview = !!result.approval_summary;
-      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || catchUp || privateOverview
+      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
         commerce.receive(result.conversation_id, card, taskId, shortlist);
@@ -871,6 +873,8 @@ export function AssistantPanel({
             kind: result.kind,
             jobId: result.job?.id,
             browserProposal: result.proposal?.kind === "browser_research" ? result.proposal.id : undefined,
+            hotelReview: result.hotel_checkout && result.conversation_id
+              ? {id:result.hotel_checkout.id,chat:result.conversation_id} : undefined,
             turn_work: result.turn_work,
           },
         ];
@@ -1583,6 +1587,9 @@ export function AssistantPanel({
     ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} canTestPayment={data?.test_purchases?.flights} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
+    if (turn.hotelReview && privateOrdersVisible && !suspended) return (
+      <HotelSandboxCheckout key={turn.hotelReview.id} review={turn.hotelReview} t={t} />
+    );
     if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
       <RealShopResults key={turn.catalogHandle.token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
         onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} /> : <p>{turn.body}</p>;
