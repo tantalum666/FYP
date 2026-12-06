@@ -127,7 +127,7 @@ def flight_amount(runtime, row, guard, ceiling):
         if result["state"] not in {"offers", "no_verified_offer", "no_offers"}:
             incomplete = True
             continue
-        routes.append({**airport, "search_id": result.get("search_id")})
+        routes.append({**airport, "search_id": result.get("search_id"), "state": result["state"]})
         results.extend(result.get("offers") or [])
     source = {**row, "route_searches": routes}
     if req.avoid_calendar_conflicts:
