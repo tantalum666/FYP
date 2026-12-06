@@ -141,6 +141,8 @@ class LiveFlightProvider:
         self.transport = transport
 
     def _request(self, method, path, token, *, body=None):
+        if not getattr(self.runtime, "letsfg_enabled", True):
+            raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
         try:
             with httpx.Client(
                 base_url=BASE,

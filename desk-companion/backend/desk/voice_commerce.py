@@ -14,7 +14,11 @@ def quote_tools(runtime, principal):
     if runtime.shop_orders.enabled:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
-    if flights.test_purchase_available or (not flights.classroom and runtime.letsfg_auth.account().get("connected")):
+    if flights.test_purchase_available or (
+        not flights.classroom and (
+            not runtime.letsfg_enabled or runtime.letsfg_auth.account().get("connected")
+        )
+    ):
         names.add("live_flight_search")
     return frozenset(names)
 
@@ -74,6 +78,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
         flights = runtime.live_flight_checkouts
         provider, agency = market_search.checkout_seller(
             words, chat, test_only=flights.classroom, enrolled=flights.test_purchase_available,
+            live_provider=flights.live_supplier,
         )
         query = market_search.accepted_airports(result["market_flight_request"], words, chat)
         row = runtime.live_flight_checkouts.start_market(

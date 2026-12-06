@@ -7,7 +7,7 @@ from pathlib import Path
 from ..commerce_review import language_for
 from .checkout_source import purchase_intent
 from .conversation import price
-from .nuitee_sandbox import CHANGED_CARD_AMOUNT
+from .nuitee_sandbox import CHANGED_CARD_AMOUNT, PRODUCTION
 
 
 _FRESH_QUOTE = json.loads(
@@ -21,6 +21,22 @@ def describe(view, zh):
     route = f"{request.get('origin', '')} → {request.get('destination', '')}"
     dates = " / ".join(v for v in (request.get("departure"), request.get("return_date")) if v)
     state = view["state"]
+    if state == "retired_supplier":
+        return ("这张 LetsFG 报价已归档。提供出发地、目的地和日期，我可以用 Nuitée 重新查价。"
+                if zh else "This LetsFG fare is archived. Give me the route and dates to check with Nuitée.")
+    if view.get("provider") == PRODUCTION:
+        if state == "source" and not view.get("connected"):
+            return ("行程已保留。接入 Nuitée Connect 的生产密钥并开通 Flights 后，就能查真实航班。"
+                    if zh else "Your itinerary is ready. Connect a production Nuitée key with Flights access to check live fares.")
+        if any(r.get("reason") == "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" for r in view.get("routes", ())):
+            return ("Nuitée 拒绝了这次生产查询。请在 Connect 后台核对生产密钥和 Flights 权限。"
+                    if zh else "Nuitée denied this production search. Check the production key and Flights access in Connect.")
+        if state == "quote_verified":
+            return ("已向 Nuitée 核实这班的行程和总价。生产付款需要接通该票源的付款流程。"
+                    if zh else "Nuitée verified the itinerary and total. Production checkout requires the supplier's payment setup.")
+        if state == "seller_only":
+            return ("Nuitée 尚未核实包含所需托运的总价，可以核对其他班次。"
+                    if zh else "Nuitée has not verified the total with the requested baggage. You can check another flight.")
     if cancelled := view.get("cancellation"):
         stage = cancelled.get("stage")
         refunded = cancelled.get("card_refunded_minor")
@@ -314,7 +330,8 @@ def market_follow_up(runtime, principal, chat, words, language, *, allow_current
         return None
     if switching:
         if view["state"] not in {
-            "source", "searching", "offers", "market_empty", "review", "seller_only", "seller_verification",
+            "source", "searching", "offers", "market_empty", "review", "quote_verified",
+            "seller_only", "seller_verification", "retired_supplier",
         }:
             return None
         if view.get("provider") == "nuitee_sandbox":
@@ -324,7 +341,7 @@ def market_follow_up(runtime, principal, chat, words, language, *, allow_current
             request = source["request"]
             market.update(origin=[request["origin"]], destination=[request["destination"]])
         return {"market_flight_request": market, "itinerary_seller": words, "saved": False}
-    if view["state"] in {"offers", "review", "seller_only"}:
+    if view["state"] in {"offers", "review", "quote_verified", "seller_only"}:
         choices = [
             option for option in view["choices"]
             if option["number"] == selector or any(leg["flight"] == selector for leg in option["outbound"])

@@ -14,7 +14,7 @@ from . import checkout_source as sources
 from . import seller_verification
 from . import agency_aftercare, agency_cancellation, agency_checkout, cancelled_calendar, issued_calendar, market_search, nuitee_checkout, preferences
 from .agency_card import AgencyTestCard
-from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, NuiteeSandbox
+from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, PRODUCTION, NuiteeProductionRates, NuiteeSandbox
 from .timetable import departure_day
 from .nuitee_travellers import FIXTURES, display_name
 
@@ -72,6 +72,7 @@ class LiveFlightCheckouts(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "LIVE_FLIGHT")
         self.nuitee = NuiteeSandbox(runtime)
+        self.production_rates = NuiteeProductionRates(runtime)
         self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
         merchant = runtime.shop_orders.classroom_provider
         self.agency_card = AgencyTestCard(merchant) if merchant else None
@@ -79,6 +80,13 @@ class LiveFlightCheckouts(ChatReviews):
     @property
     def test_purchase_available(self):
         return self.agency_card is not None and bool(self.nuitee.account().get("connected"))
+
+    @property
+    def live_supplier(self):
+        return "letsfg" if self.runtime.letsfg_enabled else PRODUCTION
+
+    def _retired(self, row):
+        return not self.runtime.letsfg_enabled and row.get("provider", "letsfg") == "letsfg"
 
     def forget_chat(self, principal, chat, db=None):
         from ..conversation import Conversations
@@ -238,20 +246,30 @@ class LiveFlightCheckouts(ChatReviews):
             return {"id": r["id"], "kind": "browser_research", "data": json.loads(r["data"])}
 
     def provider_for(self, row):
-        return self.nuitee if row.get("provider") == NUITEE else self.runtime.live_flight_provider
+        if self._retired(row):
+            raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
+        provider = row.get("provider")
+        if provider == NUITEE:
+            return self.nuitee
+        if provider == PRODUCTION:
+            return self.production_rates
+        return self.runtime.live_flight_provider
 
     def _account(self, row=None):
-        if row and row.get("provider") == NUITEE:
-            return self.nuitee.account()
+        if row and row.get("provider") in {NUITEE, PRODUCTION}:
+            return self.provider_for(row).account()
+        if not self.runtime.letsfg_enabled:
+            return {"connected": False}
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
     def start_market(
-        self, principal, chat, arguments, key, *, provider="letsfg", agency=False,
+        self, principal, chat, arguments, key, *, provider=None, agency=False,
         price_watch_origin=None, validate_source=None, start_only=False,
     ):
         request = market_search.MarketFlightRequest.model_validate(arguments)
         with self.lock:
+            provider = provider or self.live_supplier
             data = market_search.initial(request, self.store.clock())
             if price_watch_origin:
                 data["price_watch_origin"]=price_watch_origin
@@ -261,9 +279,13 @@ class LiveFlightCheckouts(ChatReviews):
                 provider = NUITEE
                 data["settlement"] = AGENCY_SETTLEMENT
             data["provider"] = provider
+            if self._retired(data):
+                raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
             account = self._account(data)
             data["account_version"] = account.get("version") if account.get("connected") else None
             state = "searching" if data["account_version"] else "source"
+            if provider == PRODUCTION and state == "source":
+                data["reason"] = self.production_rates.missing_key
             row = self.insert(data, f"market/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state=state,validate_source=validate_source)
             if row["state"] not in PAYMENT_STATES and not self._sync_source(principal, row):
                 return self._view(row)
@@ -299,6 +321,18 @@ class LiveFlightCheckouts(ChatReviews):
         return sources.payable(self._offer_source(row, offer), offer)
 
     def _view(self, row):
+        if self._retired(row):
+            # The original receipt and trip still exist locally. Remove all
+            # action-bearing references from the old seller's presentation.
+            return {
+                "id": row["id"], "version": row["version"], "state": "retired_supplier",
+                "provider": "letsfg", "market": row.get("market"),
+                "source": {k: v for k, v in (row.get("source") or {}).items() if k == "request"},
+                "selected": row.get("selected"),
+                "reason": "FLIGHT_LETSFG_RETIRED", "connected": False,
+                "receipt": {k: v for k, v in row.get("receipt", {}).items()
+                            if k in PUBLIC_RECEIPT and k != "action_url"},
+            }
         source = row.get("source")
         options = row.get("offers") or []
         adults = (row.get("market") or {}).get("adults", 1)
@@ -358,6 +392,8 @@ class LiveFlightCheckouts(ChatReviews):
         }
 
     def _sync_source(self, principal, row):
+        if self._retired(row):
+            return False
         owner = self.owner(principal)
         if row.get("market"):
             account = self._account(row)
@@ -365,7 +401,10 @@ class LiveFlightCheckouts(ChatReviews):
             if version != row.get("account_version"):
                 self._write(principal, row, account_version=version, state="source", source=None,
                             offers=[], selected=None, route_searches=[], seller_check=None,
-                            seller_history=[], reason="LETSFG_ACCOUNT_CHANGED")
+                            seller_history=[], reason=(
+                                "FLIGHT_NUITEE_PRODUCTION_KEY_REQUIRED" if row.get("provider") == PRODUCTION
+                                else "LETSFG_ACCOUNT_CHANGED"
+                            ))
                 return False
             return True
         try:
@@ -450,6 +489,10 @@ class LiveFlightCheckouts(ChatReviews):
             rows = self._rows(principal, chat.id)
             if not proposal_id and rows and rows[0].get("market"):
                 return self.view(principal, chat.id, rows[0]["id"])
+            if not self.runtime.letsfg_enabled:
+                if proposal_id:
+                    raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
+                return {"state": "no_source", "sources": []}
             rows = [row for row in rows if not row.get("market")]
             if not rows and (ref := browser_research.current_chat_quote(self.runtime, chat)):
                 if (
@@ -492,6 +535,8 @@ class LiveFlightCheckouts(ChatReviews):
         row = self._get(ident, self.owner(principal), chat)
         if not row.get("active"):
             raise DomainError("FLIGHT_CHECKOUT_NOT_FOUND", 404)
+        if self._retired(row):
+            return self._view(row)
         if row.get("settlement") == AGENCY_SETTLEMENT and row["state"] in PAYMENT_STATES:
             # A GET observes verified progress while the desk is waiting on the bank or airline.
             return self._view(row)
@@ -616,6 +661,8 @@ class LiveFlightCheckouts(ChatReviews):
             choices = list(row["offers"])
             choices[number - 1] = offer
             state = "review" if self._payable(row, offer) else "seller_only"
+            if row.get("provider") == PRODUCTION:
+                state = "quote_verified" if state == "review" else "seller_only"
             self._write(
                 principal,
                 row,
@@ -714,6 +761,10 @@ class LiveFlightCheckouts(ChatReviews):
     def action(self, principal, chat, ident, action, version, number=None, share_seller_page=False, *, preference_pick=False, nonstop_only=False):
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
+            if self._retired(row):
+                if action == "status":
+                    return self._view(row)
+                raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
             if action in {"fare_price","fare_duration","fare_both"}:
                 if row["version"] != version:
                     raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED",409)
@@ -736,7 +787,7 @@ class LiveFlightCheckouts(ChatReviews):
                 return self._view(row)
             if row.get("market") and action in {"search", "status"} and (
                 action == "status" and row["state"] == "searching" or
-                action == "search" and row["state"] in {"source", "market_empty", "offers", "seller_only", "review", "reprice", "card_required", "missing_details"}
+                action == "search" and row["state"] in {"source", "market_empty", "offers", "seller_only", "review", "quote_verified", "reprice", "card_required", "missing_details"}
             ):
                 if not self._account(row).get("connected"):
                     return self._view(row)
@@ -746,7 +797,7 @@ class LiveFlightCheckouts(ChatReviews):
                                 source=None, seller_check=None, seller_history=[], reason=None)
                 market_search.poll(self, principal, row)
                 return self._view(row)
-            if row.get("provider") == NUITEE and action in {"verify_seller", "verify_original"}:
+            if row.get("provider") in {NUITEE, PRODUCTION} and action in {"verify_seller", "verify_original"}:
                 raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
             if action in {"verify_seller", "verify_original"} and row["state"] in {
                 "source",
@@ -788,7 +839,7 @@ class LiveFlightCheckouts(ChatReviews):
                 self._search(principal, row, poll=True)
             elif (
                 action == "select"
-                and row["state"] in {"offers", "review", "seller_only", "searching"}
+                and row["state"] in {"offers", "review", "quote_verified", "seller_only", "searching"}
                 and number is not None
             ):
                 self._refresh_offer(principal, row, number)
@@ -853,6 +904,10 @@ class LiveFlightCheckouts(ChatReviews):
 
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
+            if self._retired(row):
+                raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
+            if row.get("provider") == PRODUCTION:
+                raise DomainError("FLIGHT_NUITEE_PRODUCTION_PAYMENT_REQUIRED", 409)
             if row.get("provider") == NUITEE:
                 raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
             if row["state"] in PAYMENT_STATES:

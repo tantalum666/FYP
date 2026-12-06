@@ -79,6 +79,10 @@ class Runtime:
             ).fetchone():
                 raise DomainError("PERSONAL_MEMORY_MIGRATION_REQUIRED")
         self.store = store
+        travel_supplier = os.getenv("DESK_TRAVEL_SUPPLIER", "letsfg")
+        if travel_supplier not in {"letsfg", "nuitee"}:
+            raise ValueError("DESK_TRAVEL_SUPPLIER must be letsfg or nuitee")
+        self.letsfg_enabled = travel_supplier == "letsfg"
         self.openai_spend = DailySpend(
             os.environ.get("DESK_OPENAI_DAILY_LEDGER"), store.clock,
             owner_testing=os.environ.get("DESK_OPENAI_OWNER_TESTING") == "meter_only",

@@ -305,6 +305,7 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
                 None if "itinerary_seller" in reply else chat,
                 test_only=runtime.live_flight_checkouts.classroom,
                 enrolled=runtime.live_flight_checkouts.test_purchase_available,
+                live_provider=runtime.live_flight_checkouts.live_supplier,
             )
             request = market_search.accepted_airports(request, payload.message, chat)
         except DomainError as error:
@@ -472,6 +473,8 @@ def revisiting_shortlist(context):
 def context_instructions(runtime, principal, chat, context, *, test_selection=False, edit_target=None):
     message = context.get("user_message", "")
     tools = {tool["name"] for tool in context["tools"]}
+    if not runtime.letsfg_enabled:
+        tools -= {"sandbox_flight_quote", "revisit_flight_shortlist"}
     public_market = shopify_catalogue.seller_intent(message)
     if public_market:
         tools -= {"sandbox_shop_quote","sandbox_shop_search","sandbox_shop_revise"}

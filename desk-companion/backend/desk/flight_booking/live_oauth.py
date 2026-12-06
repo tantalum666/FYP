@@ -75,7 +75,7 @@ class LetsFGAccount(AppOAuth):
         return super()._tokens({"expires_in": 3600, **data}, refresh)
 
     def configured(self):
-        return self.valid_redirect(self.config["redirect_uri"]) and all(
+        return getattr(self.runtime, "letsfg_enabled", True) and self.valid_redirect(self.config["redirect_uri"]) and all(
             self.valid_redirect(u) for u in self.config.get("redirect_uris", [])
         )
 
@@ -160,6 +160,8 @@ class LetsFGAccount(AppOAuth):
         return state
 
     def grant(self, principal, expected_version=None):
+        if not getattr(self.runtime, "letsfg_enabled", True):
+            raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
         if (
             not isinstance(principal, dict)
             or principal.get("kind") != "owner"
