@@ -1,8 +1,12 @@
 # Group 2 · Personal agent delivery status
 
+## 6 December 2026
+
+The everyday Mac runs `db048c3b`. A typed Hong Kong–Haneda trip returned eight live alternatives. On the same itinerary the buyer requested a test card, chose a fare and approved HK$2,425.23 once. Nuitée returned one issued test ticket and Stripe confirmed the test capture at the approved amount. [Original-provider verification](../../output/qa/2026-12-06-haneda-chat/verification.md).
+
 ## 3 December 2026
 
-The everyday Mac runs `0d982938`. The buying demonstration, live seller queries and purchase history use its regular conversation on port 8831. The previous dedicated classroom service has been retired. The original iPhone Simulator was last verified on `8b2ae611`. The original Pi was last verified on 26 November. [Everyday Mac acceptance](../../output/qa/2026-12-03-everyday-purchases/verification.md).
+The earlier everyday Mac release was `0d982938`. The buying demonstration, live seller queries and purchase history use its regular conversation on port 8831. The previous dedicated classroom service has been retired. The original iPhone Simulator was last verified on `8b2ae611`. The original Pi was last verified on 26 November. [Everyday Mac acceptance](../../output/qa/2026-12-03-everyday-purchases/verification.md).
 
 | Journey | Observed result | Open production dependency |
 | --- | --- | --- |

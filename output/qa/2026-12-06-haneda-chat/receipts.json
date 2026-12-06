@@ -1,0 +1,52 @@
+{
+  "port": 8831,
+  "date": "2026-12-10",
+  "origin": "HKG",
+  "destination": "HND",
+  "one_way": true,
+  "adults": 1,
+  "test_provider": "Nuitée Air sandbox",
+  "test_merchant": "FYP Stripe test",
+  "booking_status": "CONFIRMED",
+  "issuer_ticket_count": 1,
+  "ticket_matches_browser": true,
+  "locator_matches_supplier": true,
+  "approval_count": 1,
+  "test_amount_minor": 242523,
+  "currency": "HKD",
+  "stripe_payment_intent": "succeeded",
+  "captured_test_charges_on_intent": 1,
+  "stripe_livemode": false,
+  "no_persistent_demo_buttons": true,
+  "test_fares": 7,
+  "live_provider": "letsfg",
+  "live_state_on_reply": "offers",
+  "live_options_rendered": 3,
+  "live_fares_on_reply": 8,
+  "recovered_original_order": {
+    "charged_minor": 242523,
+    "supplier_settled_minor": 242524,
+    "currency": "HKD",
+    "same_authorization": true,
+    "purchase_history_verified": true,
+    "captured_test_charges_on_intent": 1
+  },
+  "additional_message": {
+    "checked_bag_kg_per_traveller": 20,
+    "offers": 8,
+    "purchase_approvals": 0
+  },
+  "unstructured_model_conversation": {
+    "asks_for_baggage": true,
+    "test_supplier_returned_offers": true
+  },
+  "checks": {
+    "backend_tests": 178,
+    "frontend_tests": 450,
+    "normal_web_build": true,
+    "shop_backend_tests": 11,
+    "typed_shop_in_installed_build": true
+  },
+  "verified_ticket_build": "0d087eb80000ce43ab72a2a98ceae76c6e3a457d",
+  "installed_revision": "db048c3b0daa0ab58780a18e762a44f15b38b844"
+}

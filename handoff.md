@@ -1,12 +1,12 @@
 # Group 2 · Current handoff
 
-## 当前手动测试 · 12 月 3 日晚
+## 12 月 6 日 · 日常 Mac 文字购票
 
-日常 Mac 应用运行 `0ba88ab5`。本人测试的本地费用门槛已按用户要求关闭。真实 A3 v9 完成普通话应答和播放回执，后台沿用原额度。[打开日常 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open) · [验证](output/qa/2026-12-03-owner-testing/verification.md)。
+日常应用运行 `db048c3b`。在原输入框说「帮我买机票」，可接着给地点和日期。香港至羽田 12 月 10 日单程查得 8 个实时报价。说「用测试卡」可按同一行程切换测试库存。本机实测单次确认，核对到 1 张测试电子客票与 HK$2,425.23 的测试扣款。机主手动测试继续按用量记账。[打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open) · [验收与回执](output/qa/2026-12-06-haneda-chat/verification.md)。
 
 ## 3 December 2026 · Purchases in everyday Alice
 
-The buying features first shipped on `0d982938`. Open [Alice on the Mac](http://127.0.0.1:8831/?page=assistant&conversation=open). Its regular conversation now displays **Browse test shop** and **Find test flights** when the corresponding test merchant is enrolled. It also accepts a spoken or typed explicit test request. An ordinary request for real fares continues to the live seller. The earlier separate web service on port 8841 is stopped. Its historical records remain in private storage.
+The buying features first shipped on `0d982938`. Open [Alice on the Mac](http://127.0.0.1:8831/?page=assistant&conversation=open). The owner now types the shopping or flight request in the regular conversation. It also accepts a spoken or typed explicit test request. An ordinary request for real fares continues to the live seller. The earlier separate web service on port 8841 is stopped. Its historical records remain in private storage.
 
 On port 8831, WooCommerce and Stripe verified the delivered notebook at HK$32. For a two-adult Tokyo return the buyer gave one test payment approval, Nuitée returned two individual e-tickets with 23 kg per adult, and Stripe captured HK$10,612.68 once. The same day-to-day app reopened the issued purchase from history. The earlier recordings remain available offline. The current registered test merchant expires on 9 December. The last original iPhone Simulator installation is `8b2ae611`; the original Pi was last verified at `949d76df` on 26 November. [Current acceptance](output/qa/2026-12-03-everyday-purchases/verification.md) · [Presentation guide](desk-companion/docs/classroom-commerce.md) · [Earlier recordings and prices](output/qa/2026-12-03-classroom-commerce/verification.md).
 
