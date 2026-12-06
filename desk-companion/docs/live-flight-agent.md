@@ -1,8 +1,12 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+## 7 December · Hotel sandbox booking and test payment
+
+An explicit hotel test request makes selectable sandbox offers available in ordinary signed-in text chat. Each hotel selection prebooks the original offer and shows the verified room and total in HKD. One confirmation opens the original Stripe test intent using the published test Visa and a fictional guest. The recorded approval binds the amount, account, quote, dates and conversation. After the provider accepts the booking, Alice independently reads the hotel confirmation and original Stripe payment before showing both complete. A missing booking response can be checked using its original reference. [Browser acceptance](../../output/qa/2026-12-07-alice-hotel-checkout/verification.md) · [Nuitée Stripe workflow](https://docs.nuitee.com/docs/direct-stripe-integration-stripe-elements).
+
 ## 7 December · Hotel quotes and enrolling a production key
 
-The ordinary signed-in text conversation can quote a one-room stay for adults in HKD. It uses the traveller's stated nationality, destination and both stay dates. A sandbox quote is labelled as such and must be requested as a test. Hotel prebooking and settlement require their own supplier acceptance.
+The ordinary signed-in text conversation can quote a one-room stay for adults in HKD. It uses the traveller's stated nationality, destination and both stay dates. A sandbox quote is labelled as such and must be requested as a test.
 
 The existing operator enrollment script accepts `--production` to seal a `prod_` API key in a separate owner-only Vault directory. Point `DESK_NUITEE_PRODUCTION_PROFILE` to it when the account's Go Live wizard is complete. Then verify the real hotel and Flights quote endpoints independently. [Dashboard and app acceptance](../../output/qa/2026-12-07-nuitee-setup/verification.md).
 

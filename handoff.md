@@ -1,8 +1,12 @@
 # Group 2 · Current handoff
 
-## 12 月 7 日 · Nuitée 生产开通与酒店查价
+## 12 月 7 日 · 日常 Alice 酒店沙盒付款
 
-Mac 日常版已安装 `3d9e1223`。Alice 同一文字对话可查询 Nuitée 沙盒酒店房价，正式航班和酒店查价使用独立的生产 API 密钥。Connect 已登录现有账户并打开生产向导，第 1 步等待账户持有人填写实际注册资料、官网与地址并确认条款。下一步由账户持有人完成这一页，然后接续账务模式、账户验证和 Flights 权限核验。[当前步骤与验收](output/qa/2026-12-07-nuitee-setup/verification.md)。
+Mac 日常 8831 已安装 `fb757910`。同版在隔离 Chrome 从原文字对话完成 Nuitée 选房、Stripe 测试付款及酒店确认回读。保留上一版 `3d9e1223` 和数据快照。生产航班与酒店查价要求独立的生产密钥，学生账户资格待供应商答复。[日常入口](http://127.0.0.1:8831/?page=assistant&conversation=open) · [本次验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
+## 12 月 7 日 · 生产开通与先前酒店查价版本
+
+酒店查价首次随 `3d9e1223` 安装。Connect 已登录现有账户并打开生产向导，供应商要求登记资料与条款。无注册公司的学生团队已向供应商询问生产资格。[先前步骤与验收](output/qa/2026-12-07-nuitee-setup/verification.md)。
 
 ## 12 月 6 日晚 · 航旅切换
 
