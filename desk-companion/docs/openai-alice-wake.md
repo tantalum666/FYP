@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 6 December · Audible first response during fare lookup
+
+Normal microphone write time belongs within the PCM frame interval. The paced Live sender re-anchors after a transport stall and keeps speech ordered. In a backlog it retains the beginning and end of sustained very quiet room noise. A complete spoken fare request keeps early voice fragments off the speaker until the verified lookup starts or returns results. The grounded reply is delivered as a complete utterance, with current options in the same conversation.
+
 ## 6 December · Calling Alice in the ordinary Mac conversation
 
 The streaming spotter handles a name inside a request. When a person calls the name on its own, the desk can also check the whole utterance after 300 ms of quiet, or 550 ms for a drawn-out name. This uses the same pinned, bilingual acoustic weights on the desk. The second check discards longer speech, requires the full name including its final consonant and distinguishes an explicitly decoded different name. The local check retains the quiet final consonant and can shorten a drawn-out call while keeping its original pitch. The bounded audio buffer and acoustic output are transient. The browser opens Live only after the desk emits the wake event.

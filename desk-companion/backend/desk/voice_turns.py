@@ -184,7 +184,7 @@ class VoiceTurns:
             event["input_end_ms"] = None
         return event
 
-    def transcript(self, value, *, visual_context=False):
+    def transcript(self, value, *, visual_context=False, expects_fare_lookup=False):
         if not value.strip():
             return
         turn = self.current or self.start()
@@ -195,7 +195,9 @@ class VoiceTurns:
         turn.weather_query = None if visual_question else direct_query(value)
         # Providers can revise a fragment. Re-evaluate the whole utterance;
         # hearing a schedule noun in an early fragment must not latch a tool gate.
-        turn.needs_tool = bool(turn.seen_calls) or (not visual_question and calendar_read_required(value))
+        turn.needs_tool = bool(turn.seen_calls) or (
+            not visual_question and (expects_fare_lookup or calendar_read_required(value))
+        )
         if turn.needs_tool and turn.post_tool_played_ms is None:
             turn.progress_at = None
 

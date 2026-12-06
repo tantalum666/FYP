@@ -245,9 +245,13 @@ def test_settled_public_agent_quote_requires_named_client_and_same_offer_page(se
     provider.transport = httpx.MockTransport(published_service)
     pending = provider.search(query, principal=principal)
     sid = pending["search_id"]
-    assert pending["state"] == "searching" and not pending["offers"]
+    assert pending["state"] == "searching"
+    [preview] = pending["offers"]
+    assert preview["fare_minor"] == 338959 and preview["total_minor"] is None
     flags.update(gf_enrich_pending=False, split_ticket_pending=True)
     assert provider.search(query, principal=principal, search_id=sid)["state"] == "searching"
+    early_reprice = provider.reprice(query, sid, preview["offer_id"], principal=principal)
+    assert early_reprice["state"] == "searching" and not early_reprice["offers"]
     flags.update(split_ticket_pending=False)
     active = provider.search(query, principal=principal, search_id=sid)
     [offer] = active["offers"]

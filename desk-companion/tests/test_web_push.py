@@ -129,3 +129,38 @@ def test_the_http_sender_builds_a_request_on_a_fake_transport(tmp_path):
     assert seen["encoding"] == "aes128gcm"
     plain = decrypt(seen["body"], private, b64url_decode(auth_b64))
     assert json.loads(plain)["title"] == "Morning briefing"
+
+
+def test_expired_endpoints_are_distinguished_from_a_user_turning_off_push(tmp_path, monkeypatch):
+    monkeypatch.delenv("DESK_WEB_PUSH", raising=False)
+    app = create_app(tmp_path, password="fixture-only", scheduler=False)
+    runtime = app.state.runtime
+    # Simulate the preceding release's schema and existing subscriber records.
+    with runtime.store.connection(write=True) as db:
+        db.execute("""CREATE TABLE push_subscriptions(
+            id TEXT PRIMARY KEY, endpoint TEXT NOT NULL UNIQUE,
+            p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL, revoked_at TEXT)""")
+        for ident in ("old", "disabled"):
+            db.execute("INSERT INTO push_subscriptions VALUES(?,?,?,?,?,?)", (
+                ident, ENDPOINT + "/" + ident, "fixture", "fixture",
+                "2026-11-24T00:00:00Z", "2026-12-03T00:00:00Z",
+            ))
+        runtime.store.record(db, "push_subscription_revoked", details={"id": "disabled"})
+    service = PushService(runtime.store, _Recording(), tmp_path / "vapid-private.pem")
+    runtime.notify.push = service
+    c = TestClient(app, headers={"X-Desk-Request": "1"})
+    c.post("/api/session", json={"username": "owner", "password": "fixture-only"}).raise_for_status()
+    lookup = "/api/push/subscriptions/lookup"
+    assert c.post(lookup, json={"endpoint": ENDPOINT + "/old"}).json() == {"id": None, "state": "expired"}
+    assert c.post(lookup, json={"endpoint": ENDPOINT + "/disabled"}).json() == {"id": None, "state": "disabled"}
+    assert c.post(lookup, json={"endpoint": ENDPOINT + "/unknown"}).json() == {"id": None, "state": "unknown"}
+
+    _, p256dh, auth = _subscriber()
+    fresh = service.save(ENDPOINT, p256dh, auth, "subscribe-new")
+    assert c.post(lookup, json={"endpoint": ENDPOINT}).json() == {"id": fresh["id"], "state": "active"}
+
+    service.sender = HttpPushSender(
+        httpx.MockTransport(lambda _: httpx.Response(410)), extra_origins={"https://push.example.test"}
+    )
+    assert service.dispatch({"title": "Alice"}) == 0
+    assert c.post(lookup, json={"endpoint": ENDPOINT}).json() == {"id": None, "state": "expired"}

@@ -80,7 +80,11 @@ def describe(view, zh):
                 return "行程已保留，连接 LetsFG 后即可查实时票价。" if zh else "Your itinerary is ready. Connect LetsFG to check live fares."
             return "可以按原行程重新查实时票价。" if zh else "I can search again with the same itinerary."
         if state == "searching":
-            return f"正在查飞往 {airports} 的航班。" if zh else f"I’m checking flights to {airports}."
+            if view.get("choices"):
+                return ("先把查到的航班放在卡片上，其余报价还在核对。" if zh else
+                        "The first fares are in the card. I’m still checking more options.")
+            return (f"我正在查飞往 {airports} 的航班。查到的票价会陆续显示在卡片上。" if zh else
+                    f"I’m checking flights to {airports}. The first available fares will appear in the card.")
         if state == "market_empty":
             return "这次没有查到可核实的航班。可以原条件重试，或换个日期。" if zh else "I couldn’t verify a fare for this search. Retry it or change the dates."
         if state == "offers":

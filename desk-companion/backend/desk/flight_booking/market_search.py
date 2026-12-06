@@ -388,8 +388,9 @@ def poll(service, principal, row):
             offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
         if request.avoid_calendar_conflicts:
             offers = calendar_matches(service.store, offers)
-        route["matched_count"] = len(offers)
-        route["offers"] = shortlist(offers)
+        if offers or route["state"] != "searching":
+            route["matched_count"] = len(offers)
+            route["offers"] = shortlist(offers)
         if route["state"] == "offers" and not offers:
             route.update(state="no_verified_offer", reason="no_matching_itinerary")
     # Give every successful airport a place even when all its fares are more expensive.

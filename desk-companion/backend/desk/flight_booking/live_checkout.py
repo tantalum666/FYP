@@ -280,6 +280,8 @@ class LiveFlightCheckouts(ChatReviews):
         return market_search.source_for(row, offer) if row.get("market") else row["source"]
 
     def _payable(self, row, offer):
+        if row.get("market") and market_search.route_for(row, offer)["state"] != "offers":
+            return False
         checks = [*(row.get("seller_history") or []), row.get("seller_check") or {}]
         for check in reversed(checks):
             if (
@@ -572,10 +574,14 @@ class LiveFlightCheckouts(ChatReviews):
         if not 1 <= number <= len(row.get("offers", [])):
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
         old = row["offers"][number - 1]
+        if row.get("market") and market_search.route_for(row, old)["state"] != "offers":
+            raise DomainError("FLIGHT_SEARCH_UPDATING", 409)
         source = self._offer_source(row, old)
         result = self.provider_for(row).reprice(
             self._offer_query(row, old), old["search_id"], old["offer_id"], principal=principal
         )
+        if result.get("state") == "searching":
+            raise DomainError("FLIGHT_SEARCH_UPDATING", 409)
         offer = next(
             (
                 o

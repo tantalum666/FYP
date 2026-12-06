@@ -92,7 +92,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
             prompt += (" Delegate requested quotes to the available shopping or flight tool. Label test inventory "
-                       "and preserve requests for a real seller. Speak the verified result and show the review in "
+                       "and preserve requests for a real seller. For a complete itinerary, call the flight tool "
+                       "before speaking. After the lookup starts or returns results, speak one complete short "
+                       "reply using the supplied spoken summary. Do not start a spoken preamble before the lookup. "
+                       "Speak the verified result and show the review in "
                        "this chat. The owner confirms the displayed purchase on screen.")
         initial = list(self.initial_items)
         if self.wake_triggered:

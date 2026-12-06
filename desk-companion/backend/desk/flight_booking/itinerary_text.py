@@ -132,6 +132,20 @@ def test_card_switch(words):
     return bool(_SWITCH.fullmatch(unicodedata.normalize("NFKC", words).strip(" .,，。!?！？")))
 
 
+def expects_fare_lookup(words):
+    """Recognise a real itinerary before speaking, even when fillers need the model."""
+    text = unicodedata.normalize("NFKC", words).casefold()
+    if re.search(r"别查|別查|不(?:要|用)查|只.{0,5}复述|只.{0,5}複述|练习|練習|"
+                 r"\b(?:don't|do not) (?:check|search|book|buy)\b", text):
+        return False
+    if re.search(r"天气|天氣|行程.{0,5}(?:记|記)下来|記下來|\bforecast\b", text):
+        return False
+    route = _ROUTE.search(text)
+    return bool(route and _DATE.search(text) and (
+        _FLIGHT.search(text) or _TRIP.search(text) or re.search(r"[飞飛]", route[0])
+    ))
+
+
 def interpret(words, prior, now):
     """Return None for unsupported terms, or (fields, missing, seller words)."""
     text = unicodedata.normalize("NFKC", words).casefold().strip()

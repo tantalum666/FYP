@@ -27,6 +27,7 @@ class MarketLane:
         self.searches = []
         self.gets = []
         self.pending = set()
+        self.enriching = set()
         self.fail = set()
         self.price = {"NRT": 1010, "HND": 820}
         self.grant = "sample-grant"
@@ -71,7 +72,9 @@ class MarketLane:
                     "baggage": "1 checked bag of 20 kg per passenger included on all flights"
                 },
             )
-        return httpx.Response(200, json={"status": "completed", "offers": [offer]})
+        return httpx.Response(200, json={
+            "status": "completed", "offers": [offer], "gf_enrich_pending": airport in self.enriching,
+        })
 
 
 def send(client, words, key, chat=None):
@@ -478,3 +481,26 @@ def test_one_message_with_particles_bags_and_a_preceding_no_search_instruction()
     practice = [{"role": "user", "text": "我在练习描述行程，请不要查票、预订或者付款。"}]
     assert recent_search_declined(practice, "香港去羽田，10号出发，单程")
     assert not recent_search_declined(practice, words)
+
+def test_first_valid_fares_appear_during_enrichment_and_cannot_be_approved(desk):
+    c, _, model, lane = desk
+    lane.enriching.add("HND")
+    lane.bag_proven = True
+    model.next_calls = [("live_flight_search", {**REQUEST, "destination": ["HND"]})]
+    reply = send(c, "台北去羽田，19号出发，一个人，18公斤行李", "partial")
+    card = reply["live_flight_checkout"]
+    assert card["state"] == "searching" and "其余报价" in reply["message"]
+    [early] = card["choices"]
+    assert early["fare_minor"] == 82000 and not early["payable"]
+    link = f"/api/assistant/flight-checkouts/{card['id']}/actions"
+    params = {"conversation_id": reply["conversation_id"], "version": card["version"]}
+    rejected = c.post(link, json={**params, "action": "select", "number": 1})
+    assert rejected.status_code == 409
+    assert len(lane.searches) == 1 and len(lane.gets) == 1
+    lane.pending.add("HND")
+    interim = c.post(link, json={**params, "action": "status"}).json()
+    assert interim["state"] == "searching" and interim["choices"] == card["choices"]
+    lane.enriching.clear()
+    final = c.post(link, json={**params, "version": interim["version"], "action": "status"}).json()
+    assert final["state"] == "offers" and final["choices"][0]["payable"]
+    assert len(lane.searches) == 1

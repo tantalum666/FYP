@@ -34,7 +34,10 @@ class LiveAudioInput:
         samples = array("h", pcm)
         if sys.byteorder != "little":
             samples.byteswap()
-        quiet = min(samples) >= -48 and max(samples) <= 48
+        peak = max(abs(min(samples)), abs(max(samples)))
+        # Browser noise suppression leaves a low analogue floor on real microphones.
+        # Test both its energy and peaks. Only sustained quiet can be compacted.
+        quiet = peak <= 384 and sum(value * value for value in samples) <= len(samples) * 64**2
         self.quiet_run = self.quiet_run + len(pcm) if quiet else 0
         trim = self.quiet_run > 19200 and self.queued >= 10240
         if trim and self.quiet_tail is not None:
@@ -80,15 +83,19 @@ class LiveAudioInput:
                 if self.closed:
                     return
                 part = pcm[offset : offset + size]
+                sent_at = self.clock()
                 await send(part)
-                now = self.clock()
+                finished_at = self.clock()
                 duration = len(part) / self.bytes_per_second
                 if previous_end is not None:
-                    self.max_early = max(self.max_early, previous_end - now)
-                previous_end = now + duration
-                # Tolerate small timer jitter without banking missed send slots.
-                # A slow connection cannot later drain seconds of speech at once.
-                next_at = max(next_at if next_at is not None else now, now - 0.002) + duration
+                    self.max_early = max(self.max_early, previous_end - finished_at)
+                previous_end = finished_at + duration
+                # Normal WebSocket write time belongs inside the PCM interval.
+                # Adding it to every interval leaves speech seconds behind on
+                # a long call. Rebase after a genuine stall and never bank it.
+                next_at = max(next_at if next_at is not None else sent_at, sent_at - 0.002) + duration
+                if finished_at > next_at:
+                    next_at = finished_at + duration
                 if not self.closed:
                     self.queued -= len(part)
                 self.sent += len(part)

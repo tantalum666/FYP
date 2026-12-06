@@ -133,7 +133,7 @@ export function App() {
   const drawer = navigationOpen && !pinned;
   const destination = nav.find((item) => item.id === page)!;
   const inbox = useDeskInbox(
-    page !== "assistant" || showReminders,
+    true,
     snapshot?.revision,
     showReminders || page === "inbox",
     language,

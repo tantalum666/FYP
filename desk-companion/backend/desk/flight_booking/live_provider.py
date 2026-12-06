@@ -211,14 +211,17 @@ class LiveFlightProvider:
             "parsed" in data and not party_matches(data["parsed"], query)
         ):
             raise DomainError("LETSFG_OFFER_UNVERIFIED", 502)
-        if data.get("status") in {"searching", "running", "pending", "in_progress"} or (
-            data.get("status") == "completed"
-            and (data.get("gf_enrich_pending") is True or data.get("split_ticket_pending") is True)
-        ):
+        if data.get("status") in {"searching", "running", "pending", "in_progress"}:
             return {**result, "state": "searching", "reason": "supplier_search_pending"}
-        if data.get("status") != "completed" or not isinstance(data.get("offers"), list):
+        pending = data.get("gf_enrich_pending") is True or data.get("split_ticket_pending") is True
+        if data.get("status") != "completed":
             raise DomainError("LETSFG_OFFER_UNVERIFIED", 502)
-        rows = data["offers"]
+        if pending and (offer_id is not None or "offers" not in data):
+            # A price preview never supplies the exact quote used for approval.
+            return {**result, "state": "searching", "reason": "supplier_search_pending"}
+        rows = data.get("offers")
+        if not isinstance(rows, list):
+            raise DomainError("LETSFG_OFFER_UNVERIFIED", 502)
         if offer_id is not None:
             rows = [o for o in rows if isinstance(o, dict) and o.get("id") == offer_id]
         seen, raw_seen, duplicate = {}, {}, set()
@@ -241,6 +244,8 @@ class LiveFlightProvider:
             (o for k, o in seen.items() if k not in duplicate),
             key=lambda o: (not o["ready"], o["fare_minor"], o["offer_id"]),
         )
+        if pending:
+            return {**result, "state": "searching", "reason": "supplier_search_pending", "offers": candidates}
         if not candidates:
             return {
                 **result,
