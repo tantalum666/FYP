@@ -1259,3 +1259,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-06 · 先显示航班、完整语音与恢复 Chrome 通知
 
 用户反馈机票卡片等待数分钟、语音首响偏迟且查票句子中断，以及 Mac 系统通知缺失。工程改动允许部分可信报价先展示，查询受理和报价读取独立计时。已受理的查询单次状态超时继续原查询。语音播放从已受理状态开始，正常传输开销计入原帧。失效推送与主动关闭区分，Chrome 首页在可用时显示当前预览。[实际验证](output/qa/2026-12-06-flight-voice-notifications/verification.md)。
+
+## 2026-12-06 · 首页长内容的展示
+
+用户反馈字幕、主动提醒和日程同时出现时，日常网页拥挤。此次实现把提醒正文放入工具栏后的折叠区，输入区位置独立。语音期间保留两行字幕，结束后可从一行预览打开完整对话。窄窗口只预览各列表第一条，两个列表入口都保留。[验收](output/qa/2026-12-06-home-density/verification.md)。

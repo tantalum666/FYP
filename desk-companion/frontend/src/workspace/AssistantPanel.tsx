@@ -114,6 +114,7 @@ export function AssistantPanel({
   taskId,
   taskTitle,
   immersive = false,
+  compactHome = false,
   workspace = false,
   onStateChange,
   onWakeListeningChange,
@@ -133,6 +134,7 @@ export function AssistantPanel({
   taskId?: string;
   taskTitle?: string;
   immersive?: boolean;
+  compactHome?: boolean;
   workspace?: boolean;
   onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
   expanded?: boolean;
@@ -1634,6 +1636,20 @@ export function AssistantPanel({
     }
     return <p>{turnText(turn)}</p>;
   }
+  const checkIn = immersive && (
+    <AliceCheckIn
+      t={t}
+      compact={compactHome}
+      visible={!expanded && !suspended && !busy && !voiceActive && (!compactHome || view === "chat")}
+      onOpenConversation={(id) => {
+        followLatest.current = false;
+        setCueFindingId(id);
+        onExpandedChange?.(true);
+      }}
+      onOpenTask={onOpenTask}
+      onReviewSurface={onReviewSurface}
+    />
+  );
   return (
     <div
       ref={panelFootprint}
@@ -1688,19 +1704,7 @@ export function AssistantPanel({
         </p>
       )}
       {immersive && !expanded && homeHint}
-      {immersive && (
-        <AliceCheckIn
-          t={t}
-          visible={!expanded && !suspended && !busy && !voiceActive}
-          onOpenConversation={(id) => {
-            followLatest.current = false;
-            setCueFindingId(id);
-            onExpandedChange?.(true);
-          }}
-          onOpenTask={onOpenTask}
-          onReviewSurface={onReviewSurface}
-        />
-      )}
+      {!compactHome && checkIn}
       <div className="assistant-toolbar">
         {immersive && view === "chat" && (
           <button
@@ -1725,6 +1729,7 @@ export function AssistantPanel({
             {t("Back to chat", "返回对话")}
           </button>
         )}
+        {compactHome && checkIn}
         <button
           ref={menuButton}
           className="icon-button"
@@ -1866,8 +1871,17 @@ export function AssistantPanel({
             ? <button type="button" className="assistant-latest commerce-open" aria-live="polite" onClick={()=>onExpandedChange?.(true)}>
                 {homeAnswer} <span aria-hidden="true"> ›</span>
               </button>
-            : <HomeCaption text={liveMessage || speechText.current.assistant ||
-                (!speechText.current.user ? homeAnswer : "")} />)}
+            : <HomeCaption
+                text={liveMessage || speechText.current.assistant ||
+                  (!speechText.current.user ? homeAnswer : "")}
+                preview={compactHome && !voiceActive && !liveMessage ? {
+                  label: t("Read the latest reply", "查看最新回复"),
+                  open: () => {
+                    followLatest.current = true;
+                    onExpandedChange?.(true);
+                  },
+                } : undefined}
+              />)}
           {(!immersive || expanded) && liveMessage && (
             <p className="assistant-turn assistant" aria-live="polite">
               {liveMessage}

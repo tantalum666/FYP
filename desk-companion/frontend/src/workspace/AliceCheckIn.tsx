@@ -27,10 +27,12 @@ export interface AliceCue {
 export function AliceCheckIn({
   t,
   visible,
+  compact = false,
   onOpenConversation, onOpenTask, onReviewSurface,
 }: {
   t: Translate;
   visible: boolean;
+  compact?: boolean;
   /** Opens Conversation so the owner can read Sources before dismissing. */
   onOpenConversation?: (findingId: string) => void;
   onReviewSurface?: (page: "today" | "tasks") => void;
@@ -63,8 +65,8 @@ export function AliceCheckIn({
     return null;
   if (feedback)
     return (
-      <aside className="alice-checkin" role="status">
-        <Check size={16} />
+      <aside className={compact ? "alice-checkin-feedback" : "alice-checkin"} role="status">
+        <Check size={16} aria-hidden="true" />
         <p>{feedback}</p>
       </aside>
     );
@@ -167,9 +169,9 @@ export function AliceCheckIn({
                 "Nothing is waiting on your task list. Leave a little room to rest, too.",
                 "待办清单里暂时没有未完成事项，也给自己留一点休息时间。",
               );
-  return (
+  const card = (
     <aside
-      className={`alice-checkin ${expanded ? "is-expanded" : ""}`}
+      className={`alice-checkin ${expanded || compact ? "is-expanded" : ""}`}
       aria-label={t("Alice check-in", "Alice 主动提醒")}
       aria-live="polite"
     >
@@ -182,7 +184,7 @@ export function AliceCheckIn({
             {cue.next_step}
           </small>
         )}
-        {(text.length > 120 || (cue.next_step?.length ?? 0) > 120) && (
+        {!compact && (text.length > 120 || (cue.next_step?.length ?? 0) > 120) && (
           <button
             className="text-button"
             aria-expanded={expanded}
@@ -235,5 +237,27 @@ export function AliceCheckIn({
         <X size={15} />
       </button>
     </aside>
+  );
+  if (!compact) return card;
+  return (
+    <details
+      key={cue.id}
+      className="alice-checkin-disclosure"
+      onBlur={({ currentTarget, relatedTarget }) => {
+        if (relatedTarget && !currentTarget.contains(relatedTarget)) currentTarget.open = false;
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary aria-label={t("Open reminder", "查看提醒")}>
+        <Sparkles size={15} aria-hidden="true" />
+        {t("Reminder", "提醒")}
+      </summary>
+      {card}
+    </details>
   );
 }

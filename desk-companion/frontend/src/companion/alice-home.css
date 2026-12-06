@@ -322,7 +322,7 @@
 .alice-home .assistant-toolbar {
   margin-bottom: 0;
 }
-.alice-home .assistant-toolbar button {
+.alice-home .assistant-toolbar > button {
   color: #b3c1cd;
   background: transparent;
 }
@@ -341,6 +341,32 @@
 }
 .alice-home .assistant-latest:empty {
   display: none;
+}
+.alice-home .home-caption-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 5px 10px 5px 12px;
+  border: 1px solid #cbdbe51a;
+  font-size: 13px;
+  color: #c8d6df;
+}
+.alice-home .home-caption-preview span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.alice-home .home-caption-preview svg {
+  flex-shrink: 0;
+}
+.alice-home .home-caption-preview:hover {
+  background: #213342;
+  color: #edf3f6;
+}
+.alice-home .home-caption-preview:focus-visible {
+  outline-offset: -2px;
 }
 .home-caption-window {
   display: block;
@@ -923,6 +949,57 @@
   max-height: min(120px, 20dvh);
   overflow: auto;
   contain: paint;
+}
+.alice-home-web .phone-assistant.compact .assistant-conversation {
+  inset-block-end: 100%;
+  padding-bottom: 0;
+}
+.alice-home-web .phone-assistant.compact .assistant-latest {
+  margin-bottom: 6px;
+}
+.alice-home-web .alice-agenda-rows span {
+  -webkit-line-clamp: 1;
+}
+@media (min-width: 601px) {
+  .alice-home-web .alice-scene {
+    inset-block: 68px 276px;
+  }
+}
+@media (min-width: 601px) and (max-height: 680px) {
+  .alice-home-web .alice-agenda {
+    top: 216px;
+  }
+  .alice-home-web .alice-week {
+    display: none;
+  }
+}
+@media (min-width: 601px) and (max-height: 620px) {
+  .alice-home-web .alice-agenda {
+    top: max(148px, 31%);
+  }
+}
+@media (max-width: 600px) {
+  .alice-home-web .alice-scene {
+    inset-block: 125px 348px;
+  }
+  .alice-home-web .alice-agenda {
+    inset: auto 22px 278px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .alice-home-web .alice-agenda section {
+    min-width: 0;
+  }
+  .alice-home-web .alice-week,
+  .alice-home-web .alice-agenda-calendar .alice-agenda-heading small,
+  .alice-home-web .alice-agenda-rows > button:not(:first-child) {
+    display: none;
+  }
+  .alice-home-web .alice-agenda-rows > button {
+    min-height: 32px;
+    padding-block: 6px;
+  }
 }
 .alice-home .phone-assistant.compact .assistant-input-area {
   display: flex;
