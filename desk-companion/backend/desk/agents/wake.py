@@ -1,11 +1,14 @@
 """Local keyword spotting. Audio stays local until a configured phrase is detected."""
 
+from bisect import bisect_right
 from collections import deque
 import hashlib
 import json
 import math
 from pathlib import Path
 import tempfile
+
+from .isolated_name import IsolatedName
 
 
 class AmbientNoiseGate:
@@ -14,11 +17,12 @@ class AmbientNoiseGate:
     def __init__(self):
         self.levels = deque(maxlen=140)
         self.floor = 0.0
+        self.signal_floor = 0.0
         self.frames = 0
         self.hold = 0
         self.remainder = []
 
-    def filter(self, samples):
+    def filter(self, samples, observe=None):
         samples = self.remainder + list(samples)
         whole = len(samples) - len(samples) % 160
         self.remainder = samples[whole:]
@@ -31,6 +35,14 @@ class AmbientNoiseGate:
             if self.frames % 8 == 0:
                 levels = sorted(self.levels)
                 self.floor = min(0.014, levels[int((len(levels) - 1) * 0.16)])
+                # A suspended or newly opened audio graph can emit digital silence
+                # before the actual room arrives. Do not count it as room noise
+                # when delimiting a stand-alone name.
+                first = bisect_right(levels, 0.0004)
+                self.signal_floor = (min(0.014, levels[first + int((len(levels) - first - 1) * 0.16)])
+                                     if first < len(levels) else 0.0)
+            if observe is not None:
+                observe(frame, rms, self.signal_floor)
             if self.floor <= 0.0009:
                 result.extend(frame)
                 continue
@@ -77,17 +89,21 @@ class WakeDetector:
         with tempfile.TemporaryDirectory(prefix="desk-keywords-") as temporary:
             keywords = Path(temporary) / "keywords.txt"
             keywords.write_text(keyword_text)
-            self.spotter = sherpa_onnx.KeywordSpotter(
+            model = dict(
                 tokens=str(directory / "tokens.txt"),
                 encoder=str(directory / "encoder-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
                 decoder=str(directory / "decoder-epoch-13-avg-2-chunk-8-left-64.onnx"),
                 joiner=str(directory / "joiner-epoch-13-avg-2-chunk-8-left-64.int8.onnx"),
-                keywords_file=str(keywords),
                 num_threads=2,
-                # Wait for the word to finish so "Allison" is not heard as "Alice".
-                num_trailing_blanks=5 if phrase == "alice" else 1,
                 provider="cpu",
             )
+            self.spotter = sherpa_onnx.KeywordSpotter(
+                **model,
+                keywords_file=str(keywords),
+                # Wait for the word to finish so "Allison" is not heard as "Alice".
+                num_trailing_blanks=5 if phrase == "alice" else 1,
+            )
+        self.isolated_name = IsolatedName(model) if phrase == "alice" else None
         self.stream = self.spotter.create_stream()
         self.alice = phrase == "alice"
         self.noise_gate = AmbientNoiseGate() if self.alice else None
@@ -98,6 +114,7 @@ class WakeDetector:
     def reset(self):
         self.spotter.reset_stream(self.stream)
         if self.alice:
+            self.isolated_name.reset()
             self.noise_gate = AmbientNoiseGate()
         self.quiet_samples = 0
         self.quiet_tail.clear()
@@ -116,7 +133,7 @@ class WakeDetector:
     def accept(self, samples):
         if not self.alice:
             return self._decode(samples)
-        samples = self.noise_gate.filter(samples)
+        samples = self.noise_gate.filter(samples, self.isolated_name.observe)
         # Long near-silence must not determine the encoder alignment of the first
         # syllable. Preserve its soft onset, and finish decoding trailing blanks
         # before retiring a stream. All context here stays on the desk.
@@ -144,4 +161,7 @@ class WakeDetector:
             if self.quiet_samples >= 19200:
                 self.quiet_tail.extend(block)
                 self.idle = True
+        if self.isolated_name.matched:
+            self.reset()
+            return "ALICE"
         return None
