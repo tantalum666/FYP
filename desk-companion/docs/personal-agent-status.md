@@ -1,8 +1,12 @@
 # Group 2 · Personal agent delivery status
 
+## 6 December · Fare and notification update
+
+Everyday Mac build `b12a3fa2` displayed the first HKG–HND live fare batch in 8.4 seconds for the test itinerary and played a complete search acknowledgement with A3 v9. The owner’s renewed Chrome subscription delivered one live test to the macOS notification service. [Verification](../../output/qa/2026-12-06-flight-voice-notifications/verification.md).
+
 ## 6 December evening
 
-Daily Mac build `9be865bc` recognized all four calls in the reported wake recording. Each call also reached a local playback independently in Chrome. A separate synthetic keyword opened one genuine GPT‑Live 1.1 / A3 v9 call on port 8831 and received verified playback. [Wake verification](../../output/qa/2026-12-06-wake-video/verification.md).
+The preceding Mac release `9be865bc` recognized all four calls in the reported wake recording. Each call also reached a local playback independently in Chrome. A separate synthetic keyword opened one genuine GPT‑Live 1.1 / A3 v9 call on port 8831 and received verified playback. [Wake verification](../../output/qa/2026-12-06-wake-video/verification.md).
 
 ## 6 December 2026
 

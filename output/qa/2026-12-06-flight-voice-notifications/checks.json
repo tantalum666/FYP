@@ -1,0 +1,66 @@
+{
+  "revision": "b12a3fa2e2dd35f5e625394ecad77f7e9b1f61ec",
+  "previous_revision": "9be865bcf1dffb55d7f53ba5530ac62e4fd872a2",
+  "ordinary_port": 8831,
+  "observed_issue": {
+    "active_quote_during_initial_report": true,
+    "old_flight_turn_withheld_audio_packets": 14,
+    "old_long_call_peak_audio_queue_ms": 6000,
+    "old_chrome_push_expired": true
+  },
+  "controlled_browser": {
+    "open_home_banner": [
+      "Alice",
+      "你收到一条新消息。"
+    ],
+    "first_display_ms": 176,
+    "from_provider_completion_ms": 2340,
+    "search_submissions": 1,
+    "registered_fresh_endpoint": true,
+    "page_errors": [],
+    "success": true
+  },
+  "network_independent_audio": {
+    "pcm_seconds": 30,
+    "write_time_ms": 6,
+    "old_sender_s": 31.468,
+    "new_sender_s": 29.966,
+    "equal_bytes": 960000
+  },
+  "vendor_hkg_hnd": {
+    "card_s": 8.4,
+    "first_fare_s": 8.41,
+    "display_count": 3,
+    "total_pending": true
+  },
+  "real_voice": {
+    "model": "gpt-live-1.1",
+    "voice_selection": {
+      "provider_confirmed": true,
+      "settings_version": 9,
+      "type": "custom"
+    },
+    "same_call": true,
+    "read_only_itinerary_matches": true,
+    "spoken_reply_after_text_confirmation_of_accepted_search": true,
+    "complete_reply_played": true,
+    "simple_first_played_ms": 2272.7,
+    "lookup_card_after_speech_seconds": 4.81,
+    "search_ack_first_played_ms": 7207.3,
+    "peak_buffer_ms": 680,
+    "maximum_early_send_ms": 5.67
+  },
+  "real_mac_notification": {
+    "native_record_delivered": true,
+    "chrome": true,
+    "tag_matched": true,
+    "generic_banner": true,
+    "fcm_accepted": true
+  },
+  "checks": {
+    "backend": 193,
+    "frontend": 450,
+    "web_build": "pass",
+    "backend_ruff": "pass"
+  }
+}
