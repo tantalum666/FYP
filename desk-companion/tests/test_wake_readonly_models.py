@@ -154,3 +154,15 @@ def test_rescoring_a_partial_name_requires_independent_full_word(monkeypatch):
         offered = iter([other_name])
         monkeypatch.setattr(checker, "_phones", lambda values: next(offered))
         assert not checker._matches(sample, 100)
+
+def test_time_compression_preserves_vowel_pitch_and_end():
+    np = pytest.importorskip("numpy")
+    from desk.agents.isolated_name import _double_tempo
+
+    tone = np.sin(2 * np.pi * 200 * np.arange(16000) / 16000).astype(np.float32)
+    tone[12000:] = 0
+    out = _double_tempo(tone)
+    assert len(out) == 8000
+    spectrum = np.abs(np.fft.rfft(out[1000:5000] * np.hanning(4000)))
+    assert np.argmax(spectrum) * 16000 / 4000 == pytest.approx(200, abs=5)
+    assert np.max(np.abs(out[-1200:])) < 0.01

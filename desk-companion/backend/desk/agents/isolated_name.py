@@ -22,6 +22,34 @@ def alice_phones(tokens):
     return onset and lateral in {"L", "l"} and middle and final in {"S", "s"}
 
 
+def _double_tempo(samples):
+    """Shorten a drawn-out call with waveform-similarity overlap-add, preserving pitch."""
+    import numpy as np
+
+    # Keep 16 ms from each frame. Match the neighbouring half-frame before
+    # crossfading, so vowel pitch and the final fricative survive compression.
+    hop, search = 256, 128
+    length = len(samples) // 2
+    padded = np.pad(samples, (0, 3 * hop))
+    output = np.zeros(length + 2 * hop, dtype=np.float32)
+    output[:2 * hop] = padded[:2 * hop]
+    fade = np.sin(np.linspace(0, np.pi / 2, hop)) ** 2
+    for dest in range(hop, length, hop):
+        center = dest * 2
+        left, right = max(0, center - search), min(len(samples), center + search)
+        candidates = padded[left:right + hop]
+        overlap = output[dest:dest + hop]
+        cumulative = np.r_[0.0, np.cumsum(np.square(candidates, dtype=np.float64))]
+        power = cumulative[hop:] - cumulative[:-hop]
+        if np.dot(overlap, overlap) > 1e-7 and power.max() > 1e-7:
+            correlation = np.correlate(candidates, overlap, mode="valid") / np.sqrt(np.maximum(power, 1e-9))
+            center = left + int(correlation.argmax())
+        frame = padded[center:center + 2 * hop]
+        output[dest:dest + hop] = overlap * (1 - fade) + frame[:hop] * fade
+        output[dest + hop:dest + 2 * hop] = frame[hop:]
+    return output[:length]
+
+
 class IsolatedName:
     """Keep a bounded speech segment in RAM and check it only after a quiet ending."""
 
@@ -29,6 +57,7 @@ class IsolatedName:
     # reject isolated taps; 300 ms at the end allows word-final consonants through.
     LEAD = 24
     END = 30
+    LONG_END = 55
     MAX = 240
     FRAME = 160
 
@@ -43,11 +72,18 @@ class IsolatedName:
         self.elapsed = 0
         self.quiet = 0
         self.onset = 0
+        self.onset_room = 0.0
         self.matched = False
 
     def observe(self, frame, rms, floor):
         if self.matched:
             return
+        if not self.elapsed:
+            self.onset_room = floor
+        elif self.elapsed >= 90 and self.frames is not None and self.onset_room:
+            # A sustained vowel can fill the room-floor history. Growing the
+            # threshold without bound here clips a quieter word-final S.
+            floor = min(floor, 5 * self.onset_room)
         voiced = rms > max(0.0025, 3 * floor)
         self.onset = self.onset + 1 if voiced else 0
         if not self.elapsed:
@@ -65,7 +101,8 @@ class IsolatedName:
                 self.frames = None
             if self.frames is not None:
                 self.frames.append(frame)
-            if self.quiet == self.END:
+            ending = self.LONG_END if duration >= 100 else self.END
+            if self.quiet == ending:
                 if self.frames and duration >= 15:
                     self.matched = self._matches(list(chain.from_iterable(self.frames)), duration)
                 self.frames = None
@@ -102,18 +139,16 @@ class IsolatedName:
                 or (len(phones) > 3 and phones[3] not in {"s", "S"})
                 or (len(phones) == 5 and _vowel(phones[4]) != "i")):
             return False
-        # Feature alignment changes at a chunk boundary. Probe the original
-        # ending, starting at neighbouring 40 ms worklet boundaries. For a
-        # drawn-out call, also check two modest pace changes. Every pass must
-        # still produce the complete name before a wake can be emitted.
-        rates = (1.0, 1.2, 1.25) if duration >= 95 else (1.0,)
-        for rate in rates:
-            for lead in (12, 16, 8):
-                utterance = values[(self.LEAD - lead) * self.FRAME:]
-                if rate != 1:
-                    pos = np.arange(0, len(utterance), rate)
-                    utterance = np.interp(pos, np.arange(len(utterance)), utterance).astype(np.float32)
-                if alice_phones(self._phones(utterance)):
+        # Check the untouched word at two neighbouring encoder alignments.
+        for lead in (12, 16):
+            if alice_phones(self._phones(values[(self.LEAD - lead) * self.FRAME:])):
+                return True
+        if duration >= 100:
+            # The last syllable of a slow name gets a longer quiet ending. Try
+            # a normal speaking pace without increasing the speaker's pitch.
+            for lead in (8, 12):
+                word = values[(self.LEAD - lead) * self.FRAME:]
+                if alice_phones(self._phones(_double_tempo(word))):
                     return True
         return False
 
