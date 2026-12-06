@@ -385,15 +385,16 @@ export function LiveFlightCheckout({
       )}
       {view.market && (
         <header>
-          {isNuitee && <span>Nuitée · {t("Sandbox", "沙盒")} · </span>}
+          <span>{isNuitee ? t("Nuitée Connect · Test flights", "Nuitée Connect · 测试航班")
+            : t("LetsFG · Live fares", "LetsFG · 实时报价")} · </span>
           <strong>{view.market.origin.join(" / ")} → {view.market.destination.join(" / ")}</strong>
           <p>{[view.market.departure, view.market.return_date].filter(Boolean).join(" / ")} · {t(`${view.market.adults} adult(s)`, `${view.market.adults} 名成人`)}
             {view.market.checked_bag_kg > 0 && t(` · requested: ${view.market.checked_bag_kg} kg checked per adult`, ` · 要求每人托运 ${view.market.checked_bag_kg} 公斤`)}</p>
           {view.state === "offers" && <small>{t("Departure and arrival times are local to each airport.", "起降时间均为机场当地时间。")}</small>}
         </header>
       )}
-      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","seller_only"].includes(view.state) && (
-        <p>{t('To try ticketing for this itinerary, type “use a test card”.', '想试这趟的出票流程，可以说「用测试卡」。')}</p>
+      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","seller_only","seller_verification"].includes(view.state) && (
+        <p>{t('Say “use a test card” to see separate Nuitée test flights for this itinerary.', '说「用测试卡」可按这个行程另查 Nuitée 的测试航班。')}</p>
       )}
       {src && !view.market && (
         <>
@@ -586,6 +587,12 @@ export function LiveFlightCheckout({
           {t("Change terms", "改签条款")} ·{" "}
           {fareRule(displayFare.fare_conditions.changeable, t)}
         </p>
+      )}
+      {view.state === "seller_only" && view.reason === "checked_baggage_unverified" && !!view.market?.checked_bag_kg && (
+        <p role="status">{t(
+          `LetsFG has yet to verify the total with ${view.market.checked_bag_kg} kg of checked baggage per person.`,
+          `LetsFG 尚未核实包含每人 ${view.market.checked_bag_kg} 公斤托运行李的总价。`,
+        )}</p>
       )}
       {isNuitee && ["review", "card_pending", "reconfirm_original"].includes(view.state) && selected?.payable && selected.total_minor != null && (
         <>

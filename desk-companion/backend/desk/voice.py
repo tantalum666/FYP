@@ -351,7 +351,7 @@ class VoiceService:
                                  "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
                                  "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
                                  "For flights follow the spoken choice of live or test inventory and retain it during clarifications. Ask when essential details "
-                                 "are missing. Read the grounded spoken_summary once, then let the owner select or confirm on screen. "
+                                 "are missing. Read the grounded spoken_summary once. "
                                  "Purchases use a separate private confirmation.")
         conversation = None
         work_session_ref = None
@@ -388,22 +388,43 @@ class VoiceService:
         flight_review_turn = None
         flight_review_result = None
 
-        async def show_flight_review():
+        async def show_flight_review(*, follow_up_only=False, expected_turn=None):
             nonlocal flight_review_turn, flight_review_result
             if not conversation or principal.get("kind") != "owner" or not self.principal_valid(principal):
                 return {"error":"OWNER_SIGN_IN_REQUIRED", "saved":False}
             turn_id = (turns.current or turns.start()).id
+            if expected_turn is not None and turn_id != expected_turn:
+                return {"error": "TOOL_CANCELLED", "saved": False}
             if turn_id == flight_review_turn and flight_review_result:
                 return flight_review_result
+            from hashlib import sha256
             from .flight_booking.live_chat import describe
+
             try:
-                view = await asyncio.to_thread(self.runtime.live_flight_checkouts.start, principal, conversation)
+                continuation = None
+                if (isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes
+                        and "live_flight_search" in protocol.classroom_quotes):
+                    key = "voice-flight/" + sha256(f"{session_id}/{turn_id}".encode()).hexdigest()
+                    continuation = await asyncio.to_thread(
+                        voice_commerce.flight_follow_up, self.runtime, principal, conversation,
+                        key, protocol.input_words, language,
+                    )
+                if continuation:
+                    view, sentence = continuation
+                elif follow_up_only:
+                    return None
+                else:
+                    view = await asyncio.to_thread(
+                        self.runtime.live_flight_checkouts.start, principal, conversation,
+                    )
+                    sentence = describe(view, language == "zh")
             except DomainError as error:
                 return {"error":error.code,"saved":False}
             if (not self.principal_valid(principal) or not self.runtime.personal_context.visible(principal)
                 or self.conversations.entries.get(conversation.id) is not conversation):
                 return {"error":"CONVERSATION_SCOPE_CHANGED", "saved":False}
-            sentence = describe(view, language == "zh")
+            if expected_turn is not None and (not turns.current or turns.current.id != expected_turn):
+                return {"error": "TOOL_CANCELLED", "saved": False}
             await send_client({"type":"flight_checkout", "conversation_id":conversation.id,
                                "message":sentence, "live_flight_checkout":view})
             if isinstance(protocol, OpenAILiveProtocol):
@@ -426,7 +447,10 @@ class VoiceService:
                              {"type":"session.instructions.append", "event_id":uuid4().hex, "delegation_id":None, "content":instruction})
                 await send_provider(event)
             flight_review_turn = turn_id
-            flight_review_result = {"message":sentence, "state":view['state'], "saved":False, "purchase_confirmed":view['state']=='completed'}
+            flight_review_result = {
+                "message": sentence, "spoken_summary": sentence, "state": view["state"],
+                "saved": False, "purchase_confirmed": view["state"] == "completed",
+            }
             return flight_review_result
 
         async def cancel_drafts(ids=None):
@@ -988,9 +1012,11 @@ class VoiceService:
                                             words = protocol.input_words
                                         expects_fare_lookup = False
                                         if isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes and "live_flight_search" in protocol.classroom_quotes:
-                                            from .flight_booking.itinerary_text import expects_fare_lookup as market_intent
+                                            from .flight_booking import itinerary_text
 
-                                            expects_fare_lookup = market_intent(words)
+                                            expects_fare_lookup = itinerary_text.expects_fare_lookup(words) or (
+                                                itinerary_text.test_card_switch(words) and itinerary_text.names_this_flight(words)
+                                            )
                                         turns.transcript(words, visual_context=image_count > 0,
                                                          expects_fare_lookup=expects_fare_lookup)
                                     if conversation and event.get("final"):
@@ -1169,10 +1195,14 @@ class VoiceService:
                             drafts[event["id"]] = result["proposal"]["id"]
                             self.state = "confirm"
                             await send_client({"type": "proposal", "proposal": result["proposal"]})
-                        if result.get("live_flight_review"):
-                            grounded = await show_flight_review()
-                            result.clear()
-                            result.update(grounded)
+                        if result.get("live_flight_review") or result.get("market_flight_request"):
+                            grounded = await show_flight_review(
+                                follow_up_only=not result.get("live_flight_review"),
+                                expected_turn=event.get("_turn_id"),
+                            )
+                            if grounded is not None:
+                                result.clear()
+                                result.update(grounded)
                         if result.get("shop_quote") or result.get("market_flight_request") or result.get("shop_revision_request"):
                             from hashlib import sha256
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()

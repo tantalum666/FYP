@@ -41,7 +41,13 @@ _ROUTE = re.compile(rf"(?:从|從|\bfrom\s+)?\s*{_PLACE}\s*(?:出[发發])?\s*(?
 _TRIP = re.compile(r"往返|来回|來回|单程|單程|\bround[- ]?trip\b|\bone[- ]way\b", re.I)
 _FLIGHT = re.compile(r"[机機][票場场]|航班|[飞飛]往|[乘搭]机|\b(?:flights?|tickets?|fly)\b", re.I)
 _CARD = r"(?:(?:请|請)?(?:改用|换成|換成|使用|用)?(?:测试|測試|演示)卡|沙盒|\b(?:use (?:a |the )?)?(?:test card|sandbox)\b)"
-_SWITCH = re.compile(rf"(?:那就|那|好|好的|可以|请|請|那就用)?\s*{_CARD}(?:试试|試試|试一下|試一下|[付支]款|支付|出票|买这趟|買這趟|买这班|吧)?", re.I)
+_THIS_FLIGHT = r"(?:[这這](?:个|個|一)?(?:班|趟|架)(?:航班|[机機]票)?|[这這](?:个|個)?(?:航班|[机機]票))"
+_SWITCH = re.compile(
+    rf"(?:(?:那就|那|好的?|可以|[请請]|[帮幫]我)\s*[,，、]?\s*)*{_CARD}"
+    rf"(?:试试|試試|试一下|試一下|[付支]款|支付|出票|(?:[购購][买買]|[买買]|[预預]?[订訂]){_THIS_FLIGHT})?(?:吧)?"
+    r"|(?:please\s+)?use\s+(?:a\s+|the\s+)?test card\s+(?:for|to (?:buy|book))\s+this flight",
+    re.I,
+)
 _NUM = r"(?:\d{1,2}|[一二两兩三四五六七八九十廿零〇]{1,3})"
 _DATE = re.compile(rf"(?<!\d)(?:\d{{4}}-\d{{2}}-\d{{2}}|(?:(?:\d{{4}}年)?{_NUM}月|下个?月|下個月|本月|这个月|這個月)?{_NUM}[日号號]|今天|明天|后天|後天|\btomorrow\b|\btoday\b)(?!\d)", re.I)
 _PARTY = re.compile(rf"({_NUM})\s*(?:个|個|位|名)?\s*(?:成人|成年人|大人|人|\badults?\b|\bpassengers?\b)", re.I)
@@ -128,8 +134,17 @@ def recent_search_declined(items, words):
     return False
 
 
+def command_words(words):
+    text = unicodedata.normalize("NFKC", words).strip(" .,，。!?！？")
+    return re.sub(r"^(?:[呃嗯额啊][\s,，、。]*)+", "", text)
+
+
 def test_card_switch(words):
-    return bool(_SWITCH.fullmatch(unicodedata.normalize("NFKC", words).strip(" .,，。!?！？")))
+    return bool(_SWITCH.fullmatch(command_words(words)))
+
+
+def names_this_flight(words):
+    return bool(re.search(rf"{_THIS_FLIGHT}|\bthis flight\b", words, re.I))
 
 
 def expects_fare_lookup(words):

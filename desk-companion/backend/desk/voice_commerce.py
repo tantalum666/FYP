@@ -23,6 +23,22 @@ def available(runtime, principal):
     return bool(quote_tools(runtime, principal))
 
 
+def flight_follow_up(runtime, principal, chat, key, words, lang):
+    if (
+        "live_flight_search" not in quote_tools(runtime, principal)
+        or not chat
+        or chat.attachment_ids
+        or runtime.voice.conversations.entries.get(chat.id) is not chat
+    ):
+        return None
+    continuation = live_chat.market_follow_up(runtime, principal, chat, words, lang, allow_current=True)
+    if not continuation:
+        return None
+    if continuation.get("market_flight_request"):
+        continuation, _ = prepare(runtime, principal, chat, key, continuation, words, lang)
+    return continuation["live_flight_checkout"], continuation["message"]
+
+
 def prepare(runtime, principal, chat, call_key, result, words, lang):
     tool = ("sandbox_shop_quote" if "shop_quote" in result else
             "sandbox_shop_revise" if "shop_revision_request" in result else "live_flight_search")
