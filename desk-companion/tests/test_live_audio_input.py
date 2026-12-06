@@ -92,3 +92,41 @@ def test_delayed_silence_keeps_its_edges_and_all_quiet_speech_in_order():
         assert received[:len(first)] == first and received[-len(soft_words):] == soft_words
         assert b"\x02\x00" * (16000 // 2) in received
     asyncio.run(run())
+
+def test_normal_websocket_write_time_does_not_accumulate_in_live_pcm():
+    async def run():
+        now = [0.]
+        async def sleep(delay):
+            now[0] += delay
+        stream = LiveAudioInput(lambda: now[0], sleep)
+        sent = []
+        done = asyncio.Event()
+        audio = b"ab" * (16000 * 4)
+        for offset in range(0, len(audio), 1280):
+            stream.append(audio[offset:offset + 1280])
+
+        async def send(part):
+            now[0] += 0.006
+            sent.append(part)
+            if sum(map(len, sent)) == len(audio):
+                done.set()
+        task = asyncio.create_task(stream.forward(send))
+        await asyncio.wait_for(done.wait(), 2)
+        stream.close()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        assert b"".join(sent) == audio
+        assert 3.90 <= now[0] <= 4.01
+        assert stream.report()["maximum_early_send_ms"] <= 2
+    asyncio.run(run())
+
+
+def test_backlog_can_elide_stationary_room_noise_but_preserves_soft_speech():
+    stream = LiveAudioInput()
+    ambient = b"\x38\x00" * 16000
+    soft_words = b"\x55\x00" * 16000
+    stream.append(ambient * 4)
+    skipped = stream.quiet_elided
+    assert skipped > 3 * stream.bytes_per_second
+    stream.append(soft_words)
+    assert stream.quiet_elided == skipped

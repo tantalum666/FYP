@@ -986,7 +986,13 @@ class VoiceService:
                                         words = (normalized or event).get("text", "")
                                         if normalized is None and isinstance(protocol, OpenAILiveProtocol):
                                             words = protocol.input_words
-                                        turns.transcript(words, visual_context=image_count > 0)
+                                        expects_fare_lookup = False
+                                        if isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes and "live_flight_search" in protocol.classroom_quotes:
+                                            from .flight_booking.itinerary_text import expects_fare_lookup as market_intent
+
+                                            expects_fare_lookup = market_intent(words)
+                                        turns.transcript(words, visual_context=image_count > 0,
+                                                         expects_fare_lookup=expects_fare_lookup)
                                     if conversation and event.get("final"):
                                         conversation.append("user", event.get("text", ""))
                                 else:

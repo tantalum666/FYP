@@ -356,7 +356,7 @@ def calendar_matches(store, offers):
     ]
 
 
-def poll(service, principal, row):
+def poll(service, principal, row, *, start_only=False):
     request = MarketFlightRequest.model_validate(row["market"])
     routes = [dict(part) for part in row["route_searches"]]
     deadline = datetime.fromisoformat(row["search_deadline"])
@@ -368,9 +368,11 @@ def poll(service, principal, row):
             continue
         query = request.query(route)
         try:
-            result = service.provider_for(row).search(
-                query, principal=principal, search_id=route.get("search_id")
-            )
+            provider = service.provider_for(row)
+            if start_only and row.get("provider") == "letsfg" and route["state"] == "queued":
+                result = provider.search(query, principal=principal, start_only=True)
+            else:
+                result = provider.search(query, principal=principal, search_id=route.get("search_id"))
         except DomainError as error:
             if error.code in {
                 "OWNER_SIGN_IN_REQUIRED",
@@ -388,8 +390,9 @@ def poll(service, principal, row):
             offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
         if request.avoid_calendar_conflicts:
             offers = calendar_matches(service.store, offers)
-        route["matched_count"] = len(offers)
-        route["offers"] = shortlist(offers)
+        if offers or route["state"] != "searching":
+            route["matched_count"] = len(offers)
+            route["offers"] = shortlist(offers)
         if route["state"] == "offers" and not offers:
             route.update(state="no_verified_offer", reason="no_matching_itinerary")
     # Give every successful airport a place even when all its fares are more expensive.

@@ -219,6 +219,8 @@ export function LiveFlightCheckout({
               )
             : code === "PRICE_WATCH_PURCHASE_STARTED"
               ? t("A booking from this price alert was already submitted. Check the original receipt.","这次到价提醒已提交过一笔预订，请在购买记录查看原单。")
+            : code === "FLIGHT_SEARCH_UPDATING"
+              ? t("This price is still updating. Check the current card.", "这班票价还在核对，请稍候。")
             : code === "FLIGHT_LIVE_REVIEW_CHANGED"
               ? t(
                   "The review changed. Check the current terms.",
@@ -245,6 +247,7 @@ export function LiveFlightCheckout({
       const next = await action(view, chat, name, n);
       if (alive.current) onUpdate(chat, next);
     });
+  const marketSearch = !!view.market;
   useEffect(() => {
     if (!view.id) return;
     let valid = true,
@@ -269,6 +272,7 @@ export function LiveFlightCheckout({
       }
     };
     const agencyPending = view.settlement === "agency_sandbox" && ["processing","uncertain","ticketed_payment_pending","paid_pending_ticket","air_cancel_pending","air_refund_pending"].includes(view.state);
+    const delay = agencyPending || (marketSearch && view.state === "searching") ? 2000 : 5000;
     const timer = agencyPending || [
       "waiting_source",
       "seller_verification",
@@ -276,7 +280,7 @@ export function LiveFlightCheckout({
       "held",
       "processing",
     ].includes(view.state)
-      ? window.setInterval(() => void refresh(), agencyPending ? 2000 : 5000)
+      ? window.setInterval(() => void refresh(), delay)
       : undefined;
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -286,7 +290,7 @@ export function LiveFlightCheckout({
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [chat, view.id, view.state, view.settlement, onUpdate]);
+  }, [chat, view.id, view.state, view.settlement, marketSearch, onUpdate]);
   const src = view.source,
     selected = view.choices?.find((o) => o.number === view.selected),
     receipt = view.receipt;
@@ -295,8 +299,12 @@ export function LiveFlightCheckout({
   const displayFare = view.revised_terms ?? selected;
   const choices = view.choices ?? [];
   const visibleChoices = view.market ? Math.max(3, view.routes?.filter(r => r.state === "offers").length ?? 0) : choices.length;
+  const routeReady = (offer: Option) => !view.routes?.some(route =>
+    route.origin === offer.outbound[0]?.origin &&
+    route.destination === offer.outbound.at(-1)?.destination &&
+    route.state !== "offers");
   const optionButton = (o: Option) => view.market ? (
-    <MarketFareOption key={o.number} offer={o} price={quoteLabel(o,t)} t={t} disabled={busy} select={() => void act("select",o.number)} />
+    <MarketFareOption key={o.number} offer={o} price={quoteLabel(o,t)} t={t} disabled={busy || !routeReady(o)} select={() => void act("select",o.number)} />
   ) : (
     <button className="secondary" type="button" key={o.number} disabled={busy}
       onClick={() => void act("select", o.number)}>
@@ -446,7 +454,11 @@ export function LiveFlightCheckout({
         ))}
       {["waiting_source", "searching"].includes(view.state) && (
         <p role="status">
-          {view.market ? t("Checking live fares…", "正在查实时票价…") : t("Checking the original itinerary…", "正在核对原行程…")}
+          {view.market && choices.length
+            ? t("Showing early fares. More options and final prices are still updating.", "先显示已查到的票价，其他航班和最终价格还在核对。")
+            : view.market
+              ? t("Checking live fares…", "正在查实时票价…")
+              : t("Checking the original itinerary…", "正在核对原行程…")}
         </p>
       )}
       {view.state === "source" && (
@@ -527,6 +539,11 @@ export function LiveFlightCheckout({
         <button type="button" className="secondary" disabled={busy} onClick={
           view.routes?.some(r => r.reason === "LETSFG_CONNECT_REQUIRED") ? connect : () => void act("search")
         }>{view.routes?.some(r => r.reason === "LETSFG_CONNECT_REQUIRED") ? t("Reconnect LetsFG", "重新连接 LetsFG") : t("Search again", "重新查价")}</button>
+      )}
+      {view.state === "offers" && view.routes?.some(route => route.reason === "supplier_timeout") && (
+        <button className="secondary" type="button" disabled={busy} onClick={() => void act("search")}>
+          {t("Refresh unfinished fares", "重新查询未完成的票价")}
+        </button>
       )}
       {(view.state === "offers" || (view.market && view.state === "searching")) && <>
         {choices.slice(0, visibleChoices).map(optionButton)}

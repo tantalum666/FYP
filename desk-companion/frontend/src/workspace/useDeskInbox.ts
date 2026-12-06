@@ -9,6 +9,7 @@ import {
   type NotificationPreview,
 } from "./notices";
 import { useWorkspace } from "./WorkspaceContext";
+import { browserPushStatus, recoverBrowserPush } from "./browserPush";
 
 type BulkInbox = {
   through: number;
@@ -104,15 +105,15 @@ export function useDeskInbox(
           Notification.permission === "granted"
         ) {
           try {
-            const worker = await navigator.serviceWorker?.getRegistration();
-            const subscription = await worker?.pushManager?.getSubscription();
-            if (subscription || sequence !== epoch.current) return;
+            const worker = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+            const subscription = await worker?.pushManager?.getSubscription().catch(() => null);
+            const registered = subscription && await browserPushStatus(subscription).catch(() => null);
+            if (registered?.id || activeScope.current !== scope) return;
             for (const item of fresh) {
               const { preview } = await request<{
                 preview: NotificationPreview | null;
               }>("/notices/" + encodeURIComponent(item.id) + "/preview");
-              if (activeScope.current !== scope || sequence !== epoch.current)
-                return;
+              if (activeScope.current !== scope) return;
               showBrowserNotice(preview, locale.current, {
                 permission: Notification.permission,
                 show: (title, options) => {
@@ -137,6 +138,26 @@ export function useDeskInbox(
     setError(null);
     return () => {
       epoch.current++;
+    };
+  }, [scope]);
+  useEffect(() => {
+    if (!scope) return;
+    let active = true;
+    function renew() {
+      if (!document.hidden) {
+        void recoverBrowserPush(() => active && activeScope.current === scope).catch(() => {
+          // The tab can still show notices. The notification setting can also
+          // finish renewal if Chrome requires another user gesture.
+        });
+      }
+    }
+    renew();
+    document.addEventListener("visibilitychange", renew);
+    navigator.serviceWorker?.addEventListener("controllerchange", renew);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", renew);
+      navigator.serviceWorker?.removeEventListener("controllerchange", renew);
     };
   }, [scope]);
   // The existing revision refreshes both the badge and the open inbox across devices.

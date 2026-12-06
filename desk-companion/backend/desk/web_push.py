@@ -182,9 +182,18 @@ class PushService:
                     p256dh TEXT NOT NULL,
                     auth TEXT NOT NULL,
                     created_at TEXT NOT NULL,
-                    revoked_at TEXT
+                    revoked_at TEXT,
+                    revocation_reason TEXT
                 )"""
             )
+            if "revocation_reason" not in {row[1] for row in conn.execute("PRAGMA table_info(push_subscriptions)")}:
+                conn.execute("ALTER TABLE push_subscriptions ADD COLUMN revocation_reason TEXT")
+                # Previously the only other way to revoke a row was an explicit
+                # unsubscribe, which always wrote this audit record.
+                conn.execute("""UPDATE push_subscriptions SET revocation_reason=CASE WHEN EXISTS (
+                    SELECT 1 FROM records WHERE action='push_subscription_revoked'
+                    AND json_extract(details,'$.id')=push_subscriptions.id
+                    ) THEN 'disabled' ELSE 'expired' END WHERE revoked_at IS NOT NULL""")
 
     def public_key(self) -> str:
         return b64url(self.keys.public_uncompressed())
@@ -206,14 +215,14 @@ class PushService:
             now = iso(self.store.clock())
             if row:
                 conn.execute(
-                    "UPDATE push_subscriptions SET p256dh=?, auth=?, revoked_at=NULL WHERE id=?",
+                    "UPDATE push_subscriptions SET p256dh=?, auth=?, revoked_at=NULL, revocation_reason=NULL WHERE id=?",
                     (p256dh, auth, row["id"]),
                 )
                 sub_id = row["id"]
             else:
                 sub_id = uuid4().hex
                 conn.execute(
-                    "INSERT INTO push_subscriptions VALUES(?,?,?,?,?,NULL)",
+                    "INSERT INTO push_subscriptions(id,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?)",
                     (sub_id, endpoint, p256dh, auth, now),
                 )
             self.store.record(conn, "push_subscription_saved", details={"id": sub_id})
@@ -233,7 +242,7 @@ class PushService:
             if not row:
                 raise DomainError("PUSH_NOT_FOUND", 404)
             conn.execute(
-                "UPDATE push_subscriptions SET revoked_at=? WHERE id=?",
+                "UPDATE push_subscriptions SET revoked_at=?, revocation_reason='disabled' WHERE id=?",
                 (iso(self.store.clock()), sub_id),
             )
             self.store.record(conn, "push_subscription_revoked", details={"id": sub_id})
@@ -263,7 +272,7 @@ class PushService:
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code in (404, 410):
                     with self.store.connection(write=True) as db:
-                        db.execute("""UPDATE push_subscriptions SET revoked_at=? WHERE id=? AND
+                        db.execute("""UPDATE push_subscriptions SET revoked_at=?, revocation_reason='expired' WHERE id=? AND
                             p256dh=? AND auth=? AND revoked_at IS NULL""",
                             (self.store.clock().isoformat(), row["id"], row["p256dh"], row["auth"]))
             except (httpx.HTTPError, OSError, ValueError, DomainError):
@@ -301,11 +310,15 @@ def push_routes(runtime, owner, operation_id):
     @router.post("/subscriptions/lookup")
     def lookup(payload: PushEndpoint):
         if runtime.notify.push is None:
-            return {"id": None}
+            return {"id": None, "state": "unavailable"}
         with runtime.store.connection() as conn:
-            row = conn.execute("SELECT id FROM push_subscriptions WHERE endpoint=? AND revoked_at IS NULL",
+            row = conn.execute("SELECT id,revoked_at,revocation_reason FROM push_subscriptions WHERE endpoint=?",
                                (payload.endpoint,)).fetchone()
-        return {"id": row["id"] if row else None}
+        if not row:
+            return {"id": None, "state": "unknown"}
+        if row["revoked_at"]:
+            return {"id": None, "state": row["revocation_reason"] or "disabled"}
+        return {"id": row["id"], "state": "active"}
 
     @router.post("/subscriptions")
     def subscribe(payload: PushSubscriptionInput, key=Depends(operation_id)):

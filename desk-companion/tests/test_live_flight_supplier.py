@@ -245,9 +245,13 @@ def test_settled_public_agent_quote_requires_named_client_and_same_offer_page(se
     provider.transport = httpx.MockTransport(published_service)
     pending = provider.search(query, principal=principal)
     sid = pending["search_id"]
-    assert pending["state"] == "searching" and not pending["offers"]
+    assert pending["state"] == "searching"
+    [preview] = pending["offers"]
+    assert preview["fare_minor"] == 338959 and preview["total_minor"] is None
     flags.update(gf_enrich_pending=False, split_ticket_pending=True)
     assert provider.search(query, principal=principal, search_id=sid)["state"] == "searching"
+    early_reprice = provider.reprice(query, sid, preview["offer_id"], principal=principal)
+    assert early_reprice["state"] == "searching" and not early_reprice["offers"]
     flags.update(split_ticket_pending=False)
     active = provider.search(query, principal=principal, search_id=sid)
     [offer] = active["offers"]
@@ -643,3 +647,13 @@ def test_first_price_change_invalidates_approval_and_previous_payment_stays_on_i
     assert result["state"] == "needs_attention" and result["booking_ref"] is None
     assert "charged_minor" not in result and "pnr" not in result
     assert lane.requests.count(("POST", "/api/agent-book")) == 1
+
+def test_voice_can_admit_the_original_search_before_the_first_status_read(setup):
+    _, _, lane, provider, principal = setup
+    authorize(setup)
+    lane.result_flags["gf_enrich_pending"] = True
+    query = LiveFlightQuery(**REQUEST)
+    started = provider.search(query, principal=principal, start_only=True)
+    assert started["state"] == "searching" and started["offers"] == []
+    read = provider.search(query, principal=principal, search_id=started["search_id"])
+    assert read["search_id"] == started["search_id"] and read["offers"]

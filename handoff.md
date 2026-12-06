@@ -1,8 +1,12 @@
 # Group 2 · Current handoff
 
+## 12 月 6 日晚 · 查票、语音与通知
+
+日常 Mac 运行 `b12a3fa2`。第一批有效航班先显示，补充报价在同一卡片更新。日常网页实测香港飞羽田首批 8.4 秒显示。真实 A3 先收到查票受理，再完整播出查找状态。原 Chrome 已登记新推送地址，macOS 确认收到一条通用测试通知。原页等待叫名。下一步按小组流程评审本轮更改。[实际回读](output/qa/2026-12-06-flight-voice-notifications/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant)。
+
 ## 12 月 6 日晚 · 语音唤醒
 
-日常 Mac 运行 `9be865bc`。故障录像里的四次叫名在旧识别器中全部漏掉。修复后，本机 Chrome 分别从待机回放每一声，四次均触发并播放测试回应。日常 8831 另以单次合成英语叫名验证真实 GPT‑Live 1.1／A3 v9 回应。原标签页已回到本地监听。当前安装只覆盖 Mac，组员下一步评审语音变更。[验收与隐私范围](output/qa/2026-12-06-wake-video/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant)。
+叫名修复在 `9be865bc` 上线。故障录像里的四次叫名在旧识别器中全部漏掉。修复后，本机 Chrome 分别从待机回放每一声，四次均触发并播放测试回应。日常 8831 另以单次合成英语叫名验证真实 GPT‑Live 1.1／A3 v9 回应。原标签页已回到本地监听。当前安装只覆盖 Mac，组员下一步评审语音变更。[验收与隐私范围](output/qa/2026-12-06-wake-video/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant)。
 
 ## 12 月 6 日 · 日常 Mac 文字购票
 

@@ -494,3 +494,90 @@ def test_live_requested_model_and_optional_duration_receipt(monkeypatch):
         assert protocol.usage_snapshot()["voice_active_seconds"] == 8
         assert protocol.usage_snapshot()["voice_paused_seconds"] == 0
         assert protocol.usage_snapshot()["finalization_confirmed"] == 1
+
+
+def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
+    from datetime import datetime, timezone
+
+    from desk.flight_booking.itinerary_text import expects_fare_lookup
+    from voice_fixtures import Provider, Socket
+
+    wanted = "嗯，十二月十号香港飞羽田，一个人，二十公斤行李"
+    assert expects_fare_lookup(wanted)
+    assert not expects_fare_lookup("帮我查一下机票")
+    assert not expects_fare_lookup("别查票，十二月十号香港飞羽田只是计划")
+    assert not expects_fare_lookup("十二月十号香港飞羽田，东京那天的天气怎样")
+
+    async def run():
+        runtime = create_app(
+            tmp_path, password="fixture", scheduler=False,
+            clock=lambda: datetime(2026, 12, 6, tzinfo=timezone.utc),
+        ).state.runtime
+        runtime.letsfg_auth.account = lambda: {"connected": True, "version": "active"}
+        def start_market(*args, **kwargs):
+            assert kwargs["start_only"]
+            return {"state": "searching", "market": {"destination": ["HND"]}, "choices": []}
+        runtime.live_flight_checkouts.start_market = start_market
+        service = runtime.voice
+        service.config = config()
+
+        def packet(value):
+            return {"type": "session.output_audio.delta", "delta": base64.b64encode(value * 480).decode()}
+
+        lead, tail, full = packet(b"\x10\x10"), packet(b"\x11\x10"), packet(b"\x12\x10")
+        args = {"origin": ["HKG"], "destination": ["HND"], "departure": "2026-12-10", "checked_bag_kg": 20}
+
+        class Live(Provider):
+            async def send(self, raw):
+                event = json.loads(raw)
+                if event["type"] == "session.start":
+                    self.queue.put_nowait({"type": "session.started"})
+                elif event["type"] == "response.item.create":
+                    self.queue.put_nowait({
+                        "type": "session.output_transcript.delta", "delta": "我正在查航班。先查到的会显示在卡片上。",
+                        "start_ms": 1900, "end_ms": 2350,
+                    })
+                    self.queue.put_nowait(full)
+                elif event["type"] == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 2}})
+
+        provider = Live()
+        def play():
+            provider.queue.put_nowait({
+                "type": "session.input_transcript.delta", "delta": wanted, "start_ms": 100, "end_ms": 1300,
+            })
+            provider.queue.put_nowait(lead)
+            provider.queue.put_nowait({
+                "type": "session.output_transcript.delta", "delta": "我来", "start_ms": 1400, "end_ms": 1550,
+            })
+            events = [
+                {"type": "response.created", "response": {"id": "resp_fare"}},
+                {"type": "response.function_call_arguments.done", "name": "live_flight_search",
+                 "arguments": json.dumps(args), "call_id": "call_fare", "response_id": "resp_fare"},
+            ]
+            for event in events:
+                provider.queue.put_nowait({"type": "response.event", "delegation_id": "dlg", "event": event})
+            provider.queue.put_nowait(tail)
+            provider.queue.put_nowait({"type": "response.event", "delegation_id": "dlg", "event": {
+                "type": "response.completed", "response": {"id": "resp_fare", "status": "completed",
+                    "usage": {"input_tokens": 1, "output_tokens": 1}},
+            }})
+
+        class Client(Socket):
+            async def send_json(self, item):
+                await super().send_json(item)
+                if item["type"] == "audio" and item["audio"] == full["delta"]:
+                    self.queue.put_nowait({"type": "stop"})
+
+        client = Client(when_ready=play)
+        service.connector = lambda *args, **kwargs: provider
+        owner = {"kind": "owner", "id": "owner", "session": runtime.store.create_owner_session()}
+        principal = service.consume(service.ticket(owner)["ticket"])
+        await asyncio.wait_for(service.run(client, principal, "zh"), timeout=6)
+        assert [m["audio"] for m in client.messages if m["type"] == "audio"] == [full["delta"]]
+        assert any(m["type"] == "flight_checkout" for m in client.messages)
+        captions = [m["text"] for m in client.messages if m["type"] == "transcript" and m["role"] == "assistant"]
+        assert all("我来" not in text for text in captions)
+        assert any("我正在查航班。" in text for text in captions)
+
+    asyncio.run(run())

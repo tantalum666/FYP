@@ -246,7 +246,10 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
-    def start_market(self, principal, chat, arguments, key, *, provider="letsfg", agency=False, price_watch_origin=None, validate_source=None):
+    def start_market(
+        self, principal, chat, arguments, key, *, provider="letsfg", agency=False,
+        price_watch_origin=None, validate_source=None, start_only=False,
+    ):
         request = market_search.MarketFlightRequest.model_validate(arguments)
         with self.lock:
             data = market_search.initial(request, self.store.clock())
@@ -265,7 +268,7 @@ class LiveFlightCheckouts(ChatReviews):
             if row["state"] not in PAYMENT_STATES and not self._sync_source(principal, row):
                 return self._view(row)
             if row["state"] == "searching" and row["version"] == 1:
-                market_search.poll(self, principal, row)
+                market_search.poll(self, principal, row, start_only=start_only)
             return self._view(row)
 
     @staticmethod
@@ -280,6 +283,8 @@ class LiveFlightCheckouts(ChatReviews):
         return market_search.source_for(row, offer) if row.get("market") else row["source"]
 
     def _payable(self, row, offer):
+        if row.get("market") and market_search.route_for(row, offer)["state"] != "offers":
+            return False
         checks = [*(row.get("seller_history") or []), row.get("seller_check") or {}]
         for check in reversed(checks):
             if (
@@ -572,10 +577,14 @@ class LiveFlightCheckouts(ChatReviews):
         if not 1 <= number <= len(row.get("offers", [])):
             raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
         old = row["offers"][number - 1]
+        if row.get("market") and market_search.route_for(row, old)["state"] != "offers":
+            raise DomainError("FLIGHT_SEARCH_UPDATING", 409)
         source = self._offer_source(row, old)
         result = self.provider_for(row).reprice(
             self._offer_query(row, old), old["search_id"], old["offer_id"], principal=principal
         )
+        if result.get("state") == "searching":
+            raise DomainError("FLIGHT_SEARCH_UPDATING", 409)
         offer = next(
             (
                 o

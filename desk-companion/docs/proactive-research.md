@@ -1,5 +1,9 @@
 # Group 2 · Contextual proactive assistance
 
+## 6 December · Chrome desktop notification recovery
+
+The ordinary assistant page now observes new inbox notices. Chrome permissions and the current notification preview remain part of display. An endpoint rejected by the push provider is separate from a browser the owner explicitly turned off. A matching expired subscription can recover on focus with a new endpoint. Until then a permitted open page can display a banner from the authenticated inbox preview.
+
 ## 2 December evening · Inbox reading and clearing
 
 The owner can mark all current inbox items as read and still open their contents. Clearing hides the current notifications without completing tasks or changing calendar events. A later notification or new due reminder is visible. Mutations cover unloaded pages and use an arrival boundary to keep concurrent arrivals. Quiet chat-scoped receipts retain their separate disclosure rules. [Acceptance](../../output/qa/2026-12-02-wake-inbox-appearance/verification.md).

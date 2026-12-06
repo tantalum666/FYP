@@ -23,7 +23,7 @@ def test_durable_delivery_per_destination_quiet_revoke_and_dismiss(tmp_path, mon
     with runtime.store.connection(write=True) as db:
         for ident in ("browser-one", "browser-two"):
             db.execute(
-                "INSERT INTO push_subscriptions VALUES(?,?,?,?,?,NULL)",
+                "INSERT INTO push_subscriptions(id,endpoint,p256dh,auth,created_at) VALUES(?,?,?,?,?)",
                 (ident, "https://example.test/" + ident, "unused", "unused", now[0].isoformat()),
             )
 
