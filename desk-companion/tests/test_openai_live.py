@@ -514,9 +514,10 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
             clock=lambda: datetime(2026, 12, 6, tzinfo=timezone.utc),
         ).state.runtime
         runtime.letsfg_auth.account = lambda: {"connected": True, "version": "active"}
-        runtime.live_flight_checkouts.start_market = lambda *args, **kwargs: {
-            "state": "searching", "market": {"destination": ["HND"]}, "choices": [],
-        }
+        def start_market(*args, **kwargs):
+            assert kwargs["start_only"]
+            return {"state": "searching", "market": {"destination": ["HND"]}, "choices": []}
+        runtime.live_flight_checkouts.start_market = start_market
         service = runtime.voice
         service.config = config()
 

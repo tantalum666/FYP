@@ -96,6 +96,9 @@ class LiveAudioInput:
                 next_at = max(next_at if next_at is not None else sent_at, sent_at - 0.002) + duration
                 if finished_at > next_at:
                     next_at = finished_at + duration
+                else:
+                    # Bound jitter when a fast write follows a slower one.
+                    next_at = max(next_at, finished_at + duration - 0.008)
                 if not self.closed:
                     self.queued -= len(part)
                 self.sent += len(part)

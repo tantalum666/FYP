@@ -61,7 +61,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
         )
         query = market_search.accepted_airports(result["market_flight_request"], words, chat)
         row = runtime.live_flight_checkouts.start_market(
-            principal, chat, query, call_key, provider=provider, agency=agency
+            principal, chat, query, call_key, provider=provider, agency=agency, start_only=True
         )
         sentence = live_chat.describe(row, lang == "zh")
         spoken = sentence

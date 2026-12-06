@@ -28,6 +28,7 @@ class MarketLane:
         self.gets = []
         self.pending = set()
         self.enriching = set()
+        self.timed_out = set()
         self.fail = set()
         self.price = {"NRT": 1010, "HND": 820}
         self.grant = "sample-grant"
@@ -45,6 +46,9 @@ class MarketLane:
         assert req.method == "GET" and path.startswith("/api/results/"), (req.method, path)
         airport = path.rsplit("_", 1)[1]
         self.gets.append(airport)
+        if airport in self.timed_out:
+            self.timed_out.remove(airport)
+            raise httpx.ReadTimeout("read paused", request=req)
         if airport in self.fail:
             return httpx.Response(503, json={})
         if airport in self.pending:
@@ -504,3 +508,16 @@ def test_first_valid_fares_appear_during_enrichment_and_cannot_be_approved(desk)
     final = c.post(link, json={**params, "version": interim["version"], "action": "status"}).json()
     assert final["state"] == "offers" and final["choices"][0]["payable"]
     assert len(lane.searches) == 1
+
+def test_timed_out_read_preserves_the_same_provider_search(desk):
+    c, _, model, lane = desk
+    lane.timed_out.add("HND")
+    model.next_calls = [("live_flight_search", {**REQUEST, "destination": ["HND"]})]
+    reply = send(c, "台北去羽田，19号出发，一个人，18公斤行李", "read-timeout")
+    card = reply["live_flight_checkout"]
+    assert card["state"] == "searching" and not card["choices"]
+    assert card["routes"][0]["reason"] == "supplier_read_timed_out"
+    res = c.post(f"/api/assistant/flight-checkouts/{card['id']}/actions",
+                 json={"conversation_id": reply["conversation_id"], "version": card["version"], "action": "status"})
+    assert res.status_code == 200 and res.json()["state"] == "offers"
+    assert len(lane.searches) == 1 and len(lane.gets) == 2

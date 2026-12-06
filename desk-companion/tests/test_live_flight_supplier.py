@@ -647,3 +647,13 @@ def test_first_price_change_invalidates_approval_and_previous_payment_stays_on_i
     assert result["state"] == "needs_attention" and result["booking_ref"] is None
     assert "charged_minor" not in result and "pnr" not in result
     assert lane.requests.count(("POST", "/api/agent-book")) == 1
+
+def test_voice_can_admit_the_original_search_before_the_first_status_read(setup):
+    _, _, lane, provider, principal = setup
+    authorize(setup)
+    lane.result_flags["gf_enrich_pending"] = True
+    query = LiveFlightQuery(**REQUEST)
+    started = provider.search(query, principal=principal, start_only=True)
+    assert started["state"] == "searching" and started["offers"] == []
+    read = provider.search(query, principal=principal, search_id=started["search_id"])
+    assert read["search_id"] == started["search_id"] and read["offers"]

@@ -246,7 +246,10 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
-    def start_market(self, principal, chat, arguments, key, *, provider="letsfg", agency=False, price_watch_origin=None, validate_source=None):
+    def start_market(
+        self, principal, chat, arguments, key, *, provider="letsfg", agency=False,
+        price_watch_origin=None, validate_source=None, start_only=False,
+    ):
         request = market_search.MarketFlightRequest.model_validate(arguments)
         with self.lock:
             data = market_search.initial(request, self.store.clock())
@@ -265,7 +268,7 @@ class LiveFlightCheckouts(ChatReviews):
             if row["state"] not in PAYMENT_STATES and not self._sync_source(principal, row):
                 return self._view(row)
             if row["state"] == "searching" and row["version"] == 1:
-                market_search.poll(self, principal, row)
+                market_search.poll(self, principal, row, start_only=start_only)
             return self._view(row)
 
     @staticmethod

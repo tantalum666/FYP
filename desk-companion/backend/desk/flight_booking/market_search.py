@@ -356,7 +356,7 @@ def calendar_matches(store, offers):
     ]
 
 
-def poll(service, principal, row):
+def poll(service, principal, row, *, start_only=False):
     request = MarketFlightRequest.model_validate(row["market"])
     routes = [dict(part) for part in row["route_searches"]]
     deadline = datetime.fromisoformat(row["search_deadline"])
@@ -368,9 +368,11 @@ def poll(service, principal, row):
             continue
         query = request.query(route)
         try:
-            result = service.provider_for(row).search(
-                query, principal=principal, search_id=route.get("search_id")
-            )
+            provider = service.provider_for(row)
+            if start_only and row.get("provider") == "letsfg" and route["state"] == "queued":
+                result = provider.search(query, principal=principal, start_only=True)
+            else:
+                result = provider.search(query, principal=principal, search_id=route.get("search_id"))
         except DomainError as error:
             if error.code in {
                 "OWNER_SIGN_IN_REQUIRED",

@@ -147,7 +147,7 @@ class LiveFlightProvider:
                 transport=self.transport,
                 trust_env=False,
                 follow_redirects=False,
-                timeout=15,
+                timeout=8 if method == "GET" and path.startswith("results/") else 15,
             ) as client:
                 res = client.request(
                     method,
@@ -166,6 +166,10 @@ class LiveFlightProvider:
             if not isinstance(data, dict):
                 raise ValueError()
             return res.status_code, data
+        except httpx.TimeoutException:
+            if method == "GET" and path.startswith("results/"):
+                raise DomainError("LETSFG_RESULTS_TIMEOUT", 504) from None
+            raise DomainError("LETSFG_PROVIDER_UNAVAILABLE", 503) from None
         except (ValueError, httpx.HTTPError):
             raise DomainError("LETSFG_PROVIDER_UNAVAILABLE", 503) from None
 
@@ -254,25 +258,33 @@ class LiveFlightProvider:
             }
         return {**result, "state": "offers", "offers": candidates}
 
-    def search(self, query: LiveFlightQuery, *, principal, search_id=None):
+    def search(self, query: LiveFlightQuery, *, principal, search_id=None, start_only=False):
         token, version = self.auth.grant(principal)
-        if search_id is not None:
+        if search_id is None:
+            if query.departure < departure_day(self.store.clock(), query.origin).isoformat():
+                raise DomainError("LETSFG_DATE_PASSED", 409)
+            status, data = self._request("POST", "search", token, body=query.search_body())
+            self._success(status)
+            search_id = data.get("search_id")
+            if not party_matches(data.get("parsed", {}), query):
+                raise DomainError("LETSFG_PARTY_UNVERIFIED", 502)
+            binding = fingerprint([Conversations.owner(principal), version, query.model_dump()])
+            key = self._search_key(search_id, binding)
+            with self.store.connection(write=True) as db:
+                db.execute(
+                    "INSERT OR IGNORE INTO operations VALUES(?,?,?)",
+                    (key, encode({"binding": binding}), "{}"),
+                )
+            if start_only:
+                return {"state": "searching", "search_id": search_id, "offers": []}
+        try:
             return self._results(query, search_id, principal, token, version)
-        if query.departure < departure_day(self.store.clock(), query.origin).isoformat():
-            raise DomainError("LETSFG_DATE_PASSED", 409)
-        status, data = self._request("POST", "search", token, body=query.search_body())
-        self._success(status)
-        sid = data.get("search_id")
-        if not party_matches(data.get("parsed", {}), query):
-            raise DomainError("LETSFG_PARTY_UNVERIFIED", 502)
-        binding = fingerprint([Conversations.owner(principal), version, query.model_dump()])
-        key = self._search_key(sid, binding)
-        with self.store.connection(write=True) as db:
-            db.execute(
-                "INSERT OR IGNORE INTO operations VALUES(?,?,?)",
-                (key, encode({"binding": binding}), "{}"),
-            )
-        return self._results(query, sid, principal, token, version)
+        except DomainError as error:
+            if error.code != "LETSFG_RESULTS_TIMEOUT":
+                raise
+            # A known search is still running. Re-read it without resubmitting.
+            return {"state": "searching", "search_id": search_id, "offers": [],
+                    "reason": "supplier_read_timed_out"}
 
     def reprice(self, query: LiveFlightQuery, search_id, offer_id, *, principal):
         if not isinstance(offer_id, str) or not SEARCH_ID.fullmatch(offer_id):
