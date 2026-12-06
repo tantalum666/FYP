@@ -29,6 +29,7 @@ class Conversation:
     attachments: dict = field(default_factory=dict)
     attachment_ids: list[str] = field(default_factory=list)
     home_generation: int | None = None
+    flight_intake: tuple[str, dict] | None = None
     weather_turn: tuple[str, dict] | None = None
     work_receipts: dict[str, dict] = field(default_factory=dict)
 
@@ -54,6 +55,7 @@ class Conversation:
         self.work_receipts.clear()
         self.recall_id = None
         self.weather_turn = None
+        self.flight_intake = None
         self.attachments.clear()
         self.attachment_ids.clear()
 

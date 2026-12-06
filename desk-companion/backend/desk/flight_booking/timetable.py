@@ -24,6 +24,10 @@ def _zone(airport):
         return None
 
 
+def known_airport(code):
+    return _zone(code) is not None
+
+
 def departure_day(now, airport):
     """The supplier accepts a departure date in the departure airport's local time."""
     zone = _zone(airport)

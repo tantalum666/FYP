@@ -5,7 +5,6 @@ import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef,
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
 import type { CatalogueQuery } from "./CatalogueFilter";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
-import { ClassroomSearch, type ClassroomQuery } from "./ClassroomSearch";
 import { RealShopResults, type RealShopQuery } from "./RealShopResults";
 import { PurchaseHistory, type PurchaseFilter, type PurchaseFocus } from "./PurchaseHistory";
 import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
@@ -346,7 +345,6 @@ export function AssistantPanel({
   }, [data?.home_history?.generation, taskId]);
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
     !!data?.personal_context_visible, !suspended && !reconnecting);
-  const testPurchases = data?.test_purchases ?? (data?.classroom_commerce ? { shop: true, flights: true } : undefined);
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
   useEffect(() => {
     const controller = new AbortController();
@@ -909,7 +907,7 @@ export function AssistantPanel({
   async function send(e: React.FormEvent | null, choice?: {
     message: string; review?: CommerceRef; display?: string;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
-    basketChange?: { ref: CommerceRef; change: BasketChange }; classroomQuery?: ClassroomQuery; repeatShop?: string;
+    basketChange?: { ref: CommerceRef; change: BasketChange }; repeatShop?: string;
     catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery; watchReview?:string;
   }) {
     e?.preventDefault();
@@ -931,7 +929,8 @@ export function AssistantPanel({
       ["offers","searching","review","seller_only"].includes(ownerFlight?.view.state ?? "") &&
       /最便宜|最[低平]|最快|最短|cheapest|lowest (?:total|fare|price)|fastest|shortest (?:flight|travel)/i.test(submitted) &&
       !/商品|购物|購物|哪款|哪件|product|shopping/i.test(submitted);
-    const opensCommerce = asksRetail || comparingFlights || opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
+    const replyingToFlight = ownerFlight?.chat === conversationId.current && lastTurn?.kind === "live_flight_checkout";
+    const opensCommerce = asksRetail || replyingToFlight || comparingFlights || opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
     const catchUpRef = catchUp === "ack"
@@ -998,7 +997,6 @@ export function AssistantPanel({
         ...(choice?.review ? {selected_commerce_card: true} : {}),
         ...(editing ? {basket_edit_target:{id:editing.id,version:editing.version,amount_minor:editing.amount_minor}} : {}),
         ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
-        ...(choice?.classroomQuery ? {classroom_query: choice.classroomQuery} : {}),
         ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
         ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
         ...(choice?.watchReview ? {price_watch_review:choice.watchReview}:{}),
@@ -1580,7 +1578,7 @@ export function AssistantPanel({
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
   const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
-    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
+    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} canTestPayment={data?.test_purchases?.flights} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
     : null;
   function turnBody(turn: ConversationTurn) {
     if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
@@ -2389,11 +2387,6 @@ export function AssistantPanel({
                     : t("Local listening paused", "本地监听已暂停")}
             </p>
           )}
-          {privateOrdersVisible && !taskId && !voiceActive && (!immersive || expanded) &&
-            testPurchases && (testPurchases.shop || testPurchases.flights) && !editedOrder &&
-            <ClassroomSearch t={t} available={testPurchases} labelTestActions={!data?.classroom_commerce}
-              disabled={busy || unavailable || !!pendingAction || !!chatFiles.files.length}
-              onSearch={(message, classroomQuery) => void send(null, {message, classroomQuery})} />}
           {editedOrder?.kind === "shop" && basketEdit && !voiceActive && (!immersive || expanded) &&
             <details className="basket-edit-controls" key={editedOrder.id + editedOrder.version}>
               <summary>{t("Edit quantities or budget", "调整数量或预算")}</summary>

@@ -1,6 +1,6 @@
 # Shopping and tickets in everyday Alice
 
-Open [the normal Mac conversation](http://127.0.0.1:8831/?page=assistant&conversation=open). **Browse test shop** compares delivered prices from the enrolled WooCommerce test merchant. **Find test flights** searches Nuitée Air test inventory. The buttons sit in the same conversation as the owner’s regular requests and purchase history. An explicit request for a live fare uses the normal connected seller. A request such as “用测试卡帮我查往返机票” selects the FYP test merchant for the trip. A seller-specific historical review keeps its original seller.
+Open [the normal Mac conversation](http://127.0.0.1:8831/?page=assistant&conversation=open). Type “逛测试商店” to compare the enrolled WooCommerce merchant’s delivered prices. For flights, type “帮我买机票” and answer with the route and date, for example “香港去羽田，10号出发，单程”. Alice looks up the ordinary seller’s inventory. To try ticketing, type “用测试卡” after the results. Alice searches Nuitée Air test inventory for the same itinerary and shows a new price for approval.
 
 An approved test purchase uses fictional traveller details and the FYP Stripe test Visa ending in 4242. The ticketing service reads the original airline booking and individual e-tickets before capturing the buyer-approved party total. Regular home, voice and private-context settings apply. The owner’s calendar prompts for a separate decision before saving each trip. [Everyday Mac receipts](../../output/qa/2026-12-03-everyday-purchases/verification.md).
 
@@ -30,9 +30,9 @@ The agency books the supplier's synthetic inventory using its documented `ACC_CR
 
 ## Compare and edit in the classroom conversation
 
-Choose **Browse test shop** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
+Type **逛测试商店** to compare actual WooCommerce carts. Each choice shows the item price, delivery charge when applicable, and final total. Choose an item, then **Edit basket** to change it in conversation or open the quantity and budget controls. Repricing applies to the original basket. A total above the budget pauses checkout. After a change to the goods or budget, review the new version and approve its final total.
 
-**Find test flights** opens editable airport codes, dates and checked baggage in the same conversation. Submitting requests current test inventory. Selecting a fare opens the amount and itinerary for the buyer’s approval. These classroom controls work through the desk and the enrolled merchants without a language-model call. Freeform and voice requests continue to use the configured model.
+To start directly in test inventory, type “帮我查测试机票”, followed by the airports, dates, number of adults and any checked-bag requirement. Select a flight or type “选最便宜的那班，帮我核价”. The priced review names the test merchant and synthetic passengers. One confirmation authorizes the displayed total for this itinerary. Common typed route and date answers can reach the seller even when the model connection is offline.
 
 You can also give the trip over several chat messages. Give the dates, passenger count and checked baggage, then answer Alice’s airport question. After the options appear, ask “选含托运行李总价最低的那班，帮我核价。” or “Please reprice the cheapest flight including checked baggage.” The existing comparison will open the selected fare for final review. [Verified three-turn purchase](../../output/qa/2026-12-03-classroom-commerce/verification.md#a-buyer-adds-the-airports-and-asks-for-the-lowest-price).
 
