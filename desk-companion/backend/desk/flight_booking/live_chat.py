@@ -295,7 +295,7 @@ def _intake_turn(runtime, payload, principal, chat, key):
         parsed = prior.get("fields", {}), prior.get("missing", "route"), words
     else:
         parsed = itinerary_text.interpret(words, prior, runtime.store.clock())
-    if not parsed:
+    if not parsed or (not prior and itinerary_text.recent_search_declined(chat.items, words)):
         return None
     runtime.personal_context.require_visible(principal)
     fields, missing, seller = parsed

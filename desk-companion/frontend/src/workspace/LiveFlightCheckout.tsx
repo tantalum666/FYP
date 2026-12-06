@@ -105,7 +105,7 @@ export type LiveCheckout = {
     processor_status?: string;
     last_verified?: boolean;
     held_minor?: number;
-    charged_minor?: number;
+    supplier_settled_minor?: number; charged_minor?: number;
     currency?: string;
     reason?: string;
     action_url?: string;

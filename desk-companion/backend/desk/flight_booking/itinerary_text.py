@@ -50,7 +50,7 @@ _DIRECT = re.compile(r"直[飞飛]|不[转轉][机機]|\bnon[- ]?stop\b", re.I)
 _FILLER = re.compile(
     rf"{_CARD}|真实|真實|(?:请|請)?[帮幫]我|麻[烦煩]你|我想|我要|我|可以|想|给我|給我|"
     r"[请請]|(?:预订|預訂|查询|查詢|[买買订訂查搜找看])(?:一[张張]|一下)?|[机機]票|航班|"
-    r"出[发發]|去程|回程|返程|返回|回来|回來|回[港程]|起[飞飛]|的|带|帶|含|和|"
+    r"出[发發]|去程|回程|返程|返回|回来|回來|回[港程]|起[飞飛]|的|呢|吧|呀|啊|带|帶|含|和|"
     r"\b(?:please|book|buy|find|a|flight|flights|ticket|tickets|on|returning|departing|with)\b|"
     r"[\s,，、。.!！?？:：]+", re.I,
 )
@@ -107,6 +107,25 @@ def _day(token, base):
 
 def _airport(name):
     return _ALIASES.get(name) or ([name.upper()] if known_airport(name.upper()) else None)
+
+
+def recent_search_declined(items, words):
+    """A declarative itinerary can also continue a language exercise."""
+    stop = re.compile(r"(?:不(?:要|用)|别|別|不要替我|无需|無需)\s*(?:查|[搜买買订訂]|付款|預訂|预订)|"
+                      r"\b(?:do not|don['’]t|without)\s+(?:search|book|buy|pay)", re.I)
+    request = re.compile(r"(?:[帮幫]我|[请請]|我要|我想|重新|现在|現在)?(?:[买買订訂搜查找]|[预預][订訂]).{0,15}(?:[机機]票|航班)|"
+                         r"\b(?:find|book|buy|search)\b.{0,24}\b(?:flight|ticket)", re.I)
+    if request.search(words) and not stop.search(words):
+        return False
+    for item in reversed(items):
+        if item.get("role") != "user":
+            continue
+        prior = item.get("text", "")
+        if stop.search(prior):
+            return True
+        if request.search(prior):
+            return False
+    return False
 
 
 def test_card_switch(words):

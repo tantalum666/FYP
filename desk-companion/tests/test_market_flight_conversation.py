@@ -468,3 +468,13 @@ def test_buyer_can_start_by_typing_the_test_inventory_name(desk, monkeypatch):
     assert first["live_flight_checkout"]["state"] == "no_source"
     result = send(c, "香港去羽田，10号出发，单程", "test-only-terms", first["conversation_id"])
     assert result["error"] == "FLIGHT_TEST_SELLER_UNAVAILABLE" and not lane.searches
+
+def test_one_message_with_particles_bags_and_a_preceding_no_search_instruction():
+    from desk.flight_booking.itinerary_text import interpret, recent_search_declined
+
+    words = "帮我买一张机票，10号，香港飞羽田，一个人呢，20kg行李"
+    draft, _, _ = interpret(words, None, datetime(2026, 12, 6, tzinfo=timezone.utc))
+    assert (draft["departure"], draft["checked_bag_kg"]) == ("2026-12-10", 20)
+    practice = [{"role": "user", "text": "我在练习描述行程，请不要查票、预订或者付款。"}]
+    assert recent_search_declined(practice, "香港去羽田，10号出发，单程")
+    assert not recent_search_declined(practice, words)

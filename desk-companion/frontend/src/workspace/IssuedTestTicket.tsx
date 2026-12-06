@@ -50,6 +50,9 @@ export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quot
     <div className="ticket-payment"><div><b>{t("Verified charge", "已核实扣款")}</b><small>{t("FYP test merchant", "FYP 演示商户")} · Visa 4242</small></div>
       <strong>{formatCurrencyMinor(receipt.charged_minor!, receipt.currency ?? fare.currency)}</strong>
     </div>
+    {receipt.supplier_settled_minor != null && <p>
+      {t("Nuitée agency settlement after currency conversion", "Nuitée 换算后的商户结算金额")} · {formatCurrencyMinor(receipt.supplier_settled_minor, fare.currency)}
+    </p>}
     <footer>
       <details><summary>{t("Fare conditions", "退改条款")}</summary>
         {fare.fare_conditions?.refundable && <p>{t("Refund", "退票")} · {fareRule(fare.fare_conditions.refundable, t)}</p>}

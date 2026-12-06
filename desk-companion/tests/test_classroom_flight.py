@@ -24,6 +24,7 @@ class AgencyAir(Supplier):
         self.checks, self.change_on_check = 0, None
         self.people = [dict(PASSENGER)]
         self.issued_tickets = None
+        self.amend_receipt = None
         self.refund_previews = 0
         self.refund_pnr = "ORDERREF"
 
@@ -92,6 +93,8 @@ class AgencyAir(Supplier):
             self.ticketed = self.issued
             book = super().handle(req).json()["data"][0]["booking"]
             book["passengers"] = [{**p, "firstName": p["firstName"].upper()} for p in self.people]
+            if self.amend_receipt:
+                self.amend_receipt(book)
             if self.issued_tickets is not None:
                 book["ticketData"]["tickets"] = self.issued_tickets
             return httpx.Response(200, json={"data": [{"booking": book}]})
@@ -595,3 +598,44 @@ def test_spoken_style_calendar_request_uses_only_the_original_issued_booking(age
     saved = ask("save-calendar","确认加入日历")
     assert saved["live_flight_checkout"]["itinerary_calendar"]["state"] == "saved"
     assert list(merchant.writes) == writes and len(airline.orders) == 1
+
+
+@pytest.mark.parametrize("fault", [None, "different_total", "missing_taxes", "wrong_currency", "unconverted"])
+def test_converted_supplier_rounding_cannot_change_the_test_card_charge(agency, fault):
+    c, path, approval, air, merchant, _ = agency
+
+    def breakdown(b):
+        # Same shape as the 6 December HKG–HND sandbox receipt. Both component
+        # breakdowns must explain the cent and the passenger-approved fare stays exact.
+        card = approval["amount_minor"] / 100
+        supplier = card + (0.02 if fault == "different_total" else 0.01)
+        parts = {"base": card - 200, "taxes": 200.01, "currency": "HKD", "total": supplier}
+        b["payment"] = {"amount": supplier, "currency": "HKD"}
+        b["paymentStatus"] = "completed"
+        b["order"].update(currency="HKD", price=dict(parts))
+        b["journey"]["pricing"] = {"converted": fault != "unconverted", "display": {**parts, "total": card}}
+        if fault == "missing_taxes":
+            del b["order"]["price"]["taxes"]
+        if fault == "wrong_currency":
+            b["journey"]["pricing"]["display"]["currency"] = "USD"
+
+    air.amend_receipt = breakdown
+    view = c.post(path + "/agency-test-purchase", json=approval).json()
+    if fault:
+        assert view["state"] == "needs_attention"
+        assert "charged_minor" not in view["receipt"]
+        assert not any(route.endswith("/capture") for route, _ in merchant.writes)
+        air.amend_receipt = None
+        view = status(c, path, approval)
+    else:
+        assert view["receipt"]["supplier_settled_minor"] == approval["amount_minor"] + 1
+    assert view["state"] == "completed"
+    assert view["receipt"]["charged_minor"] == approval["amount_minor"]
+    assert len(view["receipt"]["ticket_numbers"]) == 1 and air.orders == ["original"]
+
+
+def test_direct_traveller_card_still_requires_the_exact_supplier_payment():
+    from desk.flight_booking.nuitee_checkout import _supplier_settlement
+    with pytest.raises(ValueError):
+        _supplier_settlement({"payment": {"currency": "HKD", "amount": 2425.24}}, {},
+                             {"currency": "HKD", "total_minor": 242523})
