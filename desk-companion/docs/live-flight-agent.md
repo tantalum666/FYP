@@ -1,5 +1,9 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+## 6 December · Spoken selection and explicit test card
+
+In the everyday owner conversation, selecting “the first one” by voice checks the same market card as selecting its row. The selected supplier still supplies the conditions and total, including the requested checked baggage. If its settled offer lacks a verified total, the card identifies the missing condition. An explicit request to use a test card on the current trip opens separate Nuitée Connect sandbox inventory with the same dates, party and baggage request. A selected airport pair stays selected for the new search. The separate test fare and payment method appear in the review before the owner's on-screen confirmation. [Normal route verification](../../output/qa/2026-12-06-flight-selection/verification.md).
+
 In the [classroom agency checkout](classroom-commerce.md), Nuitée Air supplies the test ticket and FYP collects the traveller’s exact fare on its separately enrolled Stripe test account. The normal live seller and older hosted test-card lane continue to use their existing original orders.
 
 Alice connects the owner through **Device → Apps & devices → LetsFG Flights → Connect**. The provider is the official LetsFG public agent service. Its OAuth consent grants flight search and booking; the owner approves a specific itinerary, passengers, currency, and amount separately in Alice. Card enrolment and any bank approval use the payment provider’s own interface. FYP does not receive a card number. [LetsFG agent guide](https://letsfg.co/for-agents) · [Official MCP/OAuth documentation](https://letsfg.co/developers/docs/mcp/).
