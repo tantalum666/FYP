@@ -112,6 +112,36 @@ def test_production_never_presents_a_sandbox_response_as_live(tmp_path, monkeypa
     assert "环境无法核实" in result["message"] and "1,200" not in result["message"]
 
 
+def test_hotel_quote_keeps_the_requested_environment_during_clarifications(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch, production=True)
+    environments = []
+
+    def provider(request):
+        sandbox = request.headers["x-api-key"].startswith("sand_")
+        environments.append(sandbox)
+        return catalogue(request) if request.method == "GET" else rates(1200, sandbox=sandbox)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(provider)
+    model.next_calls = []
+    model.final = "想去哪个城市？"
+    first = send(client, "帮我查沙盒酒店", "hotel-intro")
+    chat = first["conversation_id"]
+    model.final = "哪天入住和退房？几位成人，国籍代码是什么？"
+    send(client, "香港", "hotel-city", chat)
+    assert not environments
+
+    model.next_calls = [("hotel_rate_search", QUERY)]
+    sandbox_result = send(
+        client, "4月19日入住，21日退房，1位成人，国籍代码HK", "hotel-details", chat,
+    )
+    assert "Nuitée 沙盒酒店报价" in sandbox_result["message"]
+    assert environments == [True, True]
+
+    live_result = send(client, "Now show real hotel rates for the same stay.", "hotel-real", chat)
+    assert "Nuitée 酒店查询报价" in live_result["message"]
+    assert environments == [True, True, False, False]
+
+
 def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys):
     name = Path(__file__).resolve().parents[1] / "scripts" / "configure_nuitee_sandbox.py"
     spec = importlib.util.spec_from_file_location("fixture_nuitee_enroll", name)

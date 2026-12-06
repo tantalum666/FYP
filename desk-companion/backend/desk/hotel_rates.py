@@ -48,14 +48,46 @@ TOOL = {
 }
 
 
+_HOTEL_TOPIC = re.compile(r"酒店|旅[馆館]|房[价價]|[订訂]房|\bhotels?\b", re.I)
+_STAY_DETAILS = re.compile(
+    r"入住|退房|房[间間]|住宿|国籍|國籍|\b(?:check[- ]?(?:in|out)|stay|room|nationality)\b",
+    re.I,
+)
+
+
+def _production_requested(words):
+    return real_fare_requested(words) or bool(re.search(
+        r"\b(?:real|live|production) hotel", words, re.I,
+    ))
+
+
 def _sample(words):
-    return not real_fare_requested(words) and bool(re.search(
+    return not _production_requested(words) and bool(re.search(
         r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)\s*(?:酒店|房价|房價|订房|訂房)"
         r"|(?:酒店|房价|房價|订房|訂房).{0,8}(?:用测试|仅测试|沙盒)"
         r"|\b(?:sandbox|test|demo)\s+(?:hotels?|hotel rates)\b",
         words,
         re.I,
     ))
+
+
+def _sandbox_for_turn(words, chat):
+    if _production_requested(words) or _HOTEL_TOPIC.search(words):
+        return _sample(words)
+    # A reply with dates or guests can complete the same hotel request.
+    # Stop at the latest hotel request or an intervening unrelated exchange.
+    continuing_stay = False
+    for item in reversed(getattr(chat, "items", ())):
+        text = item.get("text", "")
+        if item.get("role") == "assistant":
+            continuing_stay = bool(_STAY_DETAILS.search(text))
+        elif item.get("role") == "user":
+            if _HOTEL_TOPIC.search(text) or _production_requested(text):
+                return _sample(text)
+            if not continuing_stay:
+                break
+            continuing_stay = False
+    return False
 
 
 def _list(obj, field):
@@ -154,11 +186,11 @@ ERRORS = {
 }
 
 
-def present(runtime, principal, payload, request):
+def present(runtime, principal, payload, request, *, chat=None):
     runtime.personal_context.require_visible(principal)
     query = HotelRateQuery.model_validate(request)
     zh = language_for(payload.message, payload.language) == "zh"
-    sandbox = _sample(payload.message)
+    sandbox = _sandbox_for_turn(payload.message, chat)
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
     try:

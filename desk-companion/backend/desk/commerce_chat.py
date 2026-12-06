@@ -274,7 +274,7 @@ def replay_scope(runtime, cached, principal, payload):
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
     if request := reply.get("hotel_rate_query"):
-        return hotel_rates.present(runtime, principal, payload, request)
+        return hotel_rates.present(runtime, principal, payload, request, chat=chat)
     if query := reply.get("shopify_query"):
         from .turn_activity import note_tool
         result=shopify_catalogue.present(runtime,principal,chat,key,query,payload.language)
