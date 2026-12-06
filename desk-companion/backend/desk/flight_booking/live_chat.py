@@ -385,7 +385,12 @@ def turn(runtime, payload, principal, chat, *, key=None):
         view = runtime.live_flight_checkouts.start(principal, chat)
     else:
         from .itinerary_text import asks_to_search
+        from .market_search import explicit_test
         if not asks_to_search(words):
+            return None
+        if (runtime.flight_bookings.enabled and not runtime.live_flight_checkouts.test_purchase_available
+                and explicit_test(words, None)):
+            # Preserve the existing model tool for the buyer's enrolled LetsFG sandbox.
             return None
         view = {"state": "no_source", "sources": []}
     if key and view["state"] == "no_source":

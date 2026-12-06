@@ -461,8 +461,9 @@ def test_dates_can_be_given_in_reverse_order_without_swapping_legs():
     assert (m["departure"], m["return_date"]) == ("2026-12-10", "2026-12-15")
 
 
-def test_buyer_can_start_by_typing_the_test_inventory_name(desk):
-    c, _, _, lane = desk
+def test_buyer_can_start_by_typing_the_test_inventory_name(desk, monkeypatch):
+    c, runtime, _, lane = desk
+    monkeypatch.setattr(runtime.flight_bookings, "enabled", False)
     first = send(c, "帮我查测试机票", "test-only-intro")
     assert first["live_flight_checkout"]["state"] == "no_source"
     result = send(c, "香港去羽田，10号出发，单程", "test-only-terms", first["conversation_id"])
