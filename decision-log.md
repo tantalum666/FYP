@@ -1271,3 +1271,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-06 · 启用 Nuitée 航旅，停止接入 LetsFG
 
 用户要求在可用范围内使用 Nuitée 与 Stripe／Link，停止 LetsFG。日常 Mac 切换文字和语音查航班、原报价及应用连接路由。Nuitée 航班沙盒和生产报价绑定各自环境。实际付款仍依据相关商户意图及确认。Link 测试设置已读回，生产收银需要供应商和商户共同验证。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。
+
+## 2026-12-07 · 申请 Nuitée 的 Hotels 与 Flights 权限
+
+用户要求开通可用的 Nuitée Connect 权限，优先酒店和航班。确认现有账户在 Sandbox。生产向导按真实商户资料、条款、商业模式及验证推进。工程交付先接入正常对话的酒店查价和生产密钥加密录入。Go Live 与生产 Flights 的权限须按后台及真实接口分别读回。[开通实况](output/qa/2026-12-07-nuitee-setup/verification.md)。

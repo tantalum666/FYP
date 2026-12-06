@@ -1,5 +1,9 @@
 # Group 2 Project Contract
 
+## 12 月 7 日 · Nuitée 酒店查价与生产开通
+
+日常 Alice 文字对话可查一间房的 Nuitée 酒店港币报价，使用明确的入住和退房日期、成人人数和旅客提供的国籍代码。明确指定沙盒时展示测试房价。生产航班和酒店使用独立加密的生产密钥。生产开通由真实商户资料、用户对条款的确认及供应商验证决定。[开通实况与验收](output/qa/2026-12-07-nuitee-setup/verification.md)。
+
 ## 12 月 6 日晚 · 航旅服务
 
 日常 Mac 的新航班查询走 Nuitée Connect，旧 LetsFG 查询和订单保留为本地历史。查实时票价用开通 Flights 的生产密钥和供应商核价接口。明确要求测试时可继续使用 Nuitée 沙盒和 FYP 的 Stripe 测试付款。正式支付应以供应商报价、适用的 Stripe 收银流程和单笔确认绑定。酒店接口及当前 Link 资格见[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md)。

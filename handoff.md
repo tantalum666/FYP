@@ -1,8 +1,12 @@
 # Group 2 · Current handoff
 
+## 12 月 7 日 · Nuitée 生产开通与酒店查价
+
+Mac 日常版已安装 `3d9e1223`。Alice 同一文字对话可查询 Nuitée 沙盒酒店房价，正式航班和酒店查价使用独立的生产 API 密钥。Connect 已登录现有账户并打开生产向导，第 1 步等待账户持有人填写实际注册资料、官网与地址并确认条款。下一步由账户持有人完成这一页，然后接续账务模式、账户验证和 Flights 权限核验。[当前步骤与验收](output/qa/2026-12-07-nuitee-setup/verification.md)。
+
 ## 12 月 6 日晚 · 航旅切换
 
-日常 Mac `7785458e` 已切到 Nuitée。原 Chrome 回读到已归档的 LetsFG 航班卡、对话与本地唤醒。新航班生产查询和核价已接入应用，等待本机接入已开通 Flights 的生产密钥。Nuitée 沙盒酒店目录、房价与 FYP 测试商户的 Link 设置已实读。下一步核对 Connect 后台的 Go Live、生产密钥和 Flights 开通状态。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open)。
+日常 Mac 在 `7785458e` 首次切到 Nuitée。原 Chrome 回读到已归档的 LetsFG 航班卡、对话与本地唤醒。新航班生产查询和核价已接入应用，等待本机接入已开通 Flights 的生产密钥。Nuitée 沙盒酒店目录、房价与 FYP 测试商户的 Link 设置已实读。下一步核对 Connect 后台的 Go Live、生产密钥和 Flights 开通状态。[查证与验收](output/qa/2026-12-06-nuitee-travel/verification.md) · [打开 Alice](http://127.0.0.1:8831/?page=assistant&conversation=open)。
 
 ## 12 月 6 日晚 · 语音选票与测试付款
 

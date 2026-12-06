@@ -1,5 +1,11 @@
 # Live flight offers and an owner-approved LetsFG booking
 
+## 7 December · Hotel quotes and enrolling a production key
+
+The ordinary signed-in text conversation can quote a one-room stay for adults in HKD. It uses the traveller's stated nationality, destination and both stay dates. A sandbox quote is labelled as such and must be requested as a test. Hotel prebooking and settlement require their own supplier acceptance.
+
+The existing operator enrollment script accepts `--production` to seal a `prod_` API key in a separate owner-only Vault directory. Point `DESK_NUITEE_PRODUCTION_PROFILE` to it when the account's Go Live wizard is complete. Then verify the real hotel and Flights quote endpoints independently. [Dashboard and app acceptance](../../output/qa/2026-12-07-nuitee-setup/verification.md).
+
 ## 6 December · Nuitée selected on the everyday Mac
 
 When `DESK_TRAVEL_SUPPLIER=nuitee`, the everyday conversation's real-flight searches and verification use the separate Nuitée Connect production profile. A missing key or denied Flights entitlement has its own state. A verified real fare is a quote while production payment is pending. The new profile is an operator-owned Vault directory containing an encrypted `account.sealed` with the production private key, selected by `DESK_NUITEE_PRODUCTION_PROFILE`. Sandbox credentials use the prior sandbox profile. Explicit test requests still open the Nuitée sandbox; the enrolled FYP Stripe merchant handles test payments.
