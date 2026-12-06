@@ -1,5 +1,9 @@
 # Group 2 · Shared Alice home
 
+## Web home layout · 6 December
+
+The regular Web home keeps the composer at the bottom and reserves a band for captions. Speech captions show up to two wrapped lines at a time. The finished reply has a one-line preview that opens the full conversation. The toolbar shows a reminder only while a cue is available. Open it for the full text and the same conversation, task or acknowledgement actions. On a narrow Web window, the calendar and to-do sections sit side by side with one preview each. [Browser checks](../../output/qa/2026-12-06-home-density/verification.md).
+
 ## Current order conversation · 21 November
 
 The home keeps the normal avatar and a short latest reply. A price or flight choice opens the regular conversation at the owner's request. Background order updates use the same line. The app can restore an authorized conversation without automatically opening its sheet. [Simulator comparison](../../output/qa/2026-11-21-quiet-order-followup/verification.md).
