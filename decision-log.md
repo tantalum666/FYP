@@ -1275,3 +1275,7 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-07 · 申请 Nuitée 的 Hotels 与 Flights 权限
 
 用户要求开通可用的 Nuitée Connect 权限，优先酒店和航班。确认现有账户在 Sandbox。生产向导按真实商户资料、条款、商业模式及验证推进。工程交付先接入正常对话的酒店查价和生产密钥加密录入。Go Live 与生产 Flights 的权限须按后台及真实接口分别读回。[开通实况](output/qa/2026-12-07-nuitee-setup/verification.md)。
+
+## 2026-12-07 · 在普通对话测试酒店预订与付款
+
+用户希望直接在日常 Alice 核对完整流程。工程选择复用原文字对话、Nuitée 沙盒核价和 Stripe 测试 Visa。用户核对并确认原报价后，卡片回读独立的订房与付款状态。订房结果不明时，使用原参考编号继续核对。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。

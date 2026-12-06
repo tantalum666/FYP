@@ -161,5 +161,7 @@ def assistant_routes(runtime, authenticated, operation_id):
         )
 
     from .flight_booking.checkout_routes import routes as checkout_routes
+    from .hotel_checkout_routes import routes as hotel_routes
     router.include_router(checkout_routes(runtime, authenticated))
+    router.include_router(hotel_routes(runtime, authenticated))
     return router

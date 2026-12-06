@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
 import { apiOrigin } from "../native";
 import type { Translate } from "../types";
-import type { LiveCheckout } from "./LiveFlightCheckout";
 import { formatCurrencyMinor } from "./commercePresentation";
 
 type CardSession = { publishable_key: string; client_secret: string };
@@ -44,20 +43,22 @@ function useTestCard() {
   return { frame, origin, confirm };
 }
 
-export function NuiteeSandboxCard({
+export function NuiteeSandboxCard<View extends { id?: string; version?: number; state: string }>({
   view,
   chat,
   amount,
   currency,
   t,
   onUpdate,
+  kind = "flight",
 }: {
-  view: LiveCheckout;
+  view: View;
   chat: string;
   amount: number;
   currency: string;
   t: Translate;
-  onUpdate: (chat: string, next: LiveCheckout) => void;
+  kind?: "flight" | "hotel";
+  onUpdate: (chat: string, next: View) => void;
 }) {
   const { frame, origin, confirm } = useTestCard();
   const [loaded, setLoaded] = useState(false);
@@ -66,7 +67,9 @@ export function NuiteeSandboxCard({
   const sending = useRef(false);
   const alive = useRef(true);
   const price = formatCurrencyMinor(amount, currency);
-  const confirmation = view.state === "reconfirm_original"
+  const confirmation = kind === "hotel"
+    ? t("Confirm test payment and book " + price, "确认测试付款并订房 " + price)
+    : view.state === "reconfirm_original"
     ? t("Reconfirm original fare " + price, "再次确认原票价 " + price)
     : t("Confirm test Visa payment " + price, "确认测试 Visa 付款 " + price);
   useEffect(() => {
@@ -80,9 +83,9 @@ export function NuiteeSandboxCard({
     sending.current = true;
     setBusy(true);
     setMessage("");
-    const path = "/assistant/flight-checkouts/" + view.id;
+    const path = "/assistant/" + kind + "-checkouts/" + view.id;
     try {
-      const result = await request<{ view: LiveCheckout; card?: CardSession }>(
+      const result = await request<{ view: View; card?: CardSession }>(
         path + "/test-card",
         {
           method: "POST",
@@ -104,7 +107,7 @@ export function NuiteeSandboxCard({
       if (!alive.current) return;
       onUpdate(
         chat,
-        await request<LiveCheckout>(path + "/actions", {
+        await request<View>(path + "/actions", {
           method: "POST",
           body: JSON.stringify({
             action: "status",

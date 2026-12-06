@@ -169,7 +169,9 @@ class Runtime:
         self.purchase_cards = PurchaseCardService(self)
         from .flight_booking.live_checkout import LiveFlightCheckouts
         self.live_flight_checkouts = LiveFlightCheckouts(self)
+        from .hotel_checkout import HotelCheckouts
         from .hotel_rates import HotelRates
+        self.hotel_checkouts = HotelCheckouts(self)
         self.hotel_rates = HotelRates()
         from .price_watches import PriceWatches
         self.price_watches=PriceWatches(self)

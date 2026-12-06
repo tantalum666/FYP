@@ -1,5 +1,9 @@
 # Group 2 Project Contract
 
+## 12 月 7 日 · 日常对话的酒店沙盒付款
+
+在原 Alice 文字对话明确请求测试酒店，选择房价后查看预约核对的房型、总价与可取得的退改信息。由用户确认后，同一 Nuitée 测试预订使用 Stripe 测试 Visa，界面回读原确认码和付款状态。[日常入口验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
 ## 12 月 7 日 · Nuitée 酒店查价与生产开通
 
 日常 Alice 文字对话可查一间房的 Nuitée 酒店港币报价，使用明确的入住和退房日期、成人人数和旅客提供的国籍代码。明确指定沙盒时展示测试房价。生产航班和酒店使用独立加密的生产密钥。生产开通由真实商户资料、用户对条款的确认及供应商验证决定。[开通实况与验收](output/qa/2026-12-07-nuitee-setup/verification.md)。

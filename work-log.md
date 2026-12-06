@@ -1574,3 +1574,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-07 · Nuitée 开通向导与酒店查价
 
 已在已登录账户打开生产模式向导。页面在商户资料及条款阶段，等到账户持有人核实。酒店的日期、入住人数、国籍校验、Nuitée test/live 划分和加密录入已接入。实际沙盒返回香港 5 家酒店报价。发现语音工具清单检查需明确排除新的文字酒店函数，补充该断言后 141 项后端与 450 项前端通过。冻结包在 Chrome 正常对话可读酒店、生产缺密钥提示及 Nuitée 航班卡。日常版 `3d9e1223` 已回读。[证据](output/qa/2026-12-07-nuitee-setup/verification.md)。
+
+## 2026-12-07 · 日常对话酒店沙盒预订
+
+在原对话加入已核对房价的酒店卡、Stripe 测试批准和原订房读回。隔离 Chrome 使用实际 Nuitée 沙盒与 Stripe 测试 Visa 走通 Cordis Superior 的一次订房，获 HK$2,740.24 的付款与酒店确认码。后端 230 项、前端 450 项、构建、Ruff 和差异检查通过。日常 Mac 安装 `fb757910` 后读回版本和会话数据。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。

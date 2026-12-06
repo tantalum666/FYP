@@ -1,10 +1,10 @@
 """Owner-scoped hotel rate search through Nuitée Connect."""
 
 import json
+import hashlib
 import os
 import re
 from datetime import date
-from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -12,6 +12,7 @@ from pydantic import Field, model_validator
 
 from .commerce_review import language_for
 from .flight_booking.market_search import real_fare_requested
+from .flight_booking.live_fares import minor_amount
 from .flight_booking.nuitee_sandbox import API, credentials
 from .recall import zone_of
 from .schemas import StrictModel
@@ -63,7 +64,7 @@ def _production_requested(words):
 
 def _sample(words):
     return not _production_requested(words) and bool(re.search(
-        r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)\s*(?:酒店|房价|房價|订房|訂房)"
+        r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬).{0,14}(?:酒店|房价|房價|预订房|預訂房|订房|訂房)"
         r"|(?:酒店|房价|房價|订房|訂房).{0,8}(?:用测试|仅测试|沙盒)"
         r"|\b(?:sandbox|test|demo)\s+(?:hotels?|hotel rates)\b",
         words,
@@ -125,6 +126,7 @@ class HotelRates:
             raise DomainError(
                 "HOTEL_SANDBOX_REQUIRED" if sandbox else "HOTEL_PRODUCTION_KEY_REQUIRED", 409,
             )
+        version = hashlib.sha256(keys["private"].encode()).hexdigest()
         try:
             with httpx.Client(
                 base_url=API + "/", headers={"X-API-Key": keys["private"]},
@@ -145,7 +147,7 @@ class HotelRates:
                     ):
                         names[ident] = " ".join(label.split())[:120]
                 if not names:
-                    return []
+                    return version, []
                 rates = self._request(client, "POST", "hotels/rates", json={
                     "hotelIds": list(names), "currency": "HKD", "guestNationality": query.nationality,
                     "checkin": query.checkin.isoformat(), "checkout": query.checkout.isoformat(),
@@ -169,9 +171,17 @@ class HotelRates:
                 amount = quote.get("amount")
                 if type(amount) not in (int, float) or not 0 < amount < 5_000_000:
                     continue
-                price = Decimal(str(amount))
-                prices[ident] = min(price, prices.get(ident, price))
-        return sorted((amount, names[ident]) for ident, amount in prices.items())[:5]
+                price = minor_amount(amount)
+                if not price:
+                    continue
+                offer = room.get("offerId")
+                if not isinstance(offer, str) or not re.fullmatch(r"[A-Za-z0-9_=.\-]{1,24000}", offer):
+                    offer = None
+                candidate = {"amount_minor": price, "name": names[ident], "offer": offer, "hotel": ident}
+                previous = prices.get(ident)
+                if not previous or (price, not offer) < (previous["amount_minor"], not previous["offer"]):
+                    prices[ident] = candidate
+        return version, sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"]))[:5]
 
 
 ERRORS = {
@@ -186,7 +196,7 @@ ERRORS = {
 }
 
 
-def present(runtime, principal, payload, request, *, chat=None):
+def present(runtime, principal, payload, request, *, chat=None, key=None):
     runtime.personal_context.require_visible(principal)
     query = HotelRateQuery.model_validate(request)
     zh = language_for(payload.message, payload.language) == "zh"
@@ -194,7 +204,7 @@ def present(runtime, principal, payload, request, *, chat=None):
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
     try:
-        options = runtime.hotel_rates.search(query, sandbox=sandbox)
+        version, options = runtime.hotel_rates.search(query, sandbox=sandbox)
     except DomainError as error:
         note_tool("hotel_rate_search", error.code)
         return reply(ERRORS.get(error.code, ERRORS["HOTEL_RATES_UNAVAILABLE"])[0 if zh else 1], clarify=True)
@@ -208,10 +218,17 @@ def present(runtime, principal, payload, request, *, chat=None):
     dates = f"{query.checkin.isoformat()} → {query.checkout.isoformat()}"
     party = f"1 间房 · {query.adults} 位成人" if zh else f"1 room · {query.adults} adult(s)"
     lines = [f"{label} · {query.city.strip()} · {dates} · {party}"]
-    lines.extend(f"{name} · HK${amount:,.2f}" for amount, name in options)
+    lines.extend(f"{option['name']} · HK${option['amount_minor'] / 100:,.2f}" for option in options)
     lines.append("这是查询报价。房型、税费和退改条款以预订核价为准。" if zh else
                  "These are search quotes. Confirm room type, fees and cancellation terms at prebooking.")
-    return reply("\n\n".join(lines))
+    result = reply("\n\n".join(lines))
+    if sandbox and chat and key:
+        bookable = [row for row in options if row["offer"]]
+        if bookable:
+            result["hotel_checkout"] = runtime.hotel_checkouts.attach(
+                principal, chat, key, query, version, bookable,
+            )
+    return result
 
 
 def reply(message, *, clarify=False):

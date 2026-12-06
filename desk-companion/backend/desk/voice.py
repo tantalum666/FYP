@@ -1536,6 +1536,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
         with (
             runtime.text_ai.lock,
             runtime.live_flight_checkouts.lock,
+            runtime.hotel_checkouts.lock,
             runtime.voice.conversations.lock,
             runtime.store.connection(write=True) as db,
         ):
@@ -1550,6 +1551,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)
+            runtime.hotel_checkouts.forget_chat(who, conversation_id, db)
         return {"cleared": True, "home_archived": archived}
 
     @router.post("/voice/work-drafts")
