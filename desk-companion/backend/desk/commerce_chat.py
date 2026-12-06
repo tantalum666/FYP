@@ -1,6 +1,6 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
-from . import commerce_aftercare, purchase_history, price_watches, shopify_catalogue
+from . import commerce_aftercare, hotel_rates, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
 from .commerce_review import language_for
 from .flight_booking import calendar_handoff, issued_calendar, preferences
@@ -273,6 +273,8 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
+    if request := reply.get("hotel_rate_query"):
+        return hotel_rates.present(runtime, principal, payload, request)
     if query := reply.get("shopify_query"):
         from .turn_activity import note_tool
         result=shopify_catalogue.present(runtime,principal,chat,key,query,payload.language)
@@ -518,6 +520,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if "hotel_rate_search" in tools:
+        instructions.append(
+            "Use hotel_rate_search for a hotel price or availability request. Ask for missing check-in, "
+            "check-out, destination, adults or traveller nationality. Never infer nationality from language "
+            "or location. This query supports one room and prices in HKD."
+        )
     if public_market == "catalogue" and "public_shop_search" in tools:
         instructions.append("The owner asked for real retail products. Use public_shop_search at the official Shopify Global Catalog with only product keywords, the chosen country and currency, and an explicit unit-price ceiling. Delivery and taxes are determined later. The returned merchant handoff is separate from an order.")
     elif public_market == "named":
