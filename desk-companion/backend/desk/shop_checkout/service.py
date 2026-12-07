@@ -120,10 +120,10 @@ class ShopOrders(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "SHOP")
         config = os.getenv("DESK_WOO_SANDBOX_CONFIG")
-        classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
-        self.provider = WooSandbox(config, classroom=classroom)
+        self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
+        self.provider = WooSandbox(config, classroom=self.classroom)
         new_store = os.getenv("DESK_CLASSROOM_MERCHANT_CONFIG")
-        self.classroom_provider = (self.provider if classroom else
+        self.classroom_provider = (self.provider if self.classroom else
                                    WooSandbox(new_store, classroom=True) if new_store else None)
         self.enabled = bool(config or new_store)
 

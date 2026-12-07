@@ -503,9 +503,15 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
     if not runtime.letsfg_enabled:
         tools -= {"sandbox_flight_quote", "revisit_flight_shortlist"}
     public_market = shopify_catalogue.seller_intent(message)
+    test_shop = not public_market and (
+        runtime.shop_orders.classroom or shopify_catalogue.test_shop_requested(message)
+    )
+    continuing_test_shop = not public_market and shopify_catalogue.recent_test_shop(context.get("turns", ()))
     if public_market:
         tools -= {"sandbox_shop_quote","sandbox_shop_search","sandbox_shop_revise"}
-    if public_market != "catalogue":
+    if not test_shop and not continuing_test_shop:
+        tools -= {"sandbox_shop_quote", "sandbox_shop_search"}
+    if test_shop or public_market == "named":
         tools.discard("public_shop_search")
     context["tools"] = [tool for tool in context["tools"] if tool["name"] in tools]
     if edit_target:
@@ -561,8 +567,21 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "hotel card to select a room and confirm a Stripe test payment here. "
             "This query supports one room and prices in HKD."
         )
-    if public_market == "catalogue" and "public_shop_search" in tools:
-        instructions.append("The owner asked for real retail products. Use public_shop_search at the official Shopify Global Catalog with only product keywords, the chosen country and currency, and an explicit unit-price ceiling. Delivery and taxes are determined later. The returned merchant handoff is separate from an order.")
+    if "public_shop_search" in tools:
+        instructions.append(
+            "Use public_shop_search for ordinary shopping and product comparisons. It looks up actual "
+            "Shopify sellers. Carry the current product details from prior messages when the owner adds "
+            "a color, size, quantity or budget. Interpret natural wording and ask one short question "
+            "if there is no product to search. Send product details, the delivery country and "
+            "currency, and an optional explicit per-item cap. Supply the requested quantity, color "
+            "and size as structured fields when known. Translate clothing options to the provider's "
+            "English labels, such as White and XL. Never send contact details. "
+            "Confirm the delivered total with the original merchant after the owner chooses a variant. "
+            "Continue a separately chosen simulated purchase only when these are its follow-up details. "
+            "A request to try the shopping feature alone still searches real items. "
+            "A Shopify test payment needs an enrolled development store with its own test gateway. "
+            "The live Shopify merchant quote remains bound to the live seller."
+        )
     elif public_market == "named":
         instructions.append("Use the owner's named public retailer or URL in the existing reviewed browser research. Keep its original source; the classroom test store cannot verify that seller.")
     if "live_flight_search" in tools:
@@ -587,7 +606,9 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         )
     if runtime.shop_orders.enabled and not public_market:
         if "sandbox_shop_search" in tools:
-            instructions.append("For a request to browse the test store, compare options or recommend products, call sandbox_shop_search. A general shop request can leave the search term empty. Use its delivered totals and actual catalogue items. Ask for exact SKU only if a specific requested variant remains ambiguous.")
+            instructions.append("When the owner explicitly chooses the test shop, use sandbox_shop_search to browse that shop. Continue its test mode on related follow-up details.")
+        if "sandbox_shop_quote" in tools:
+            instructions.append("Use sandbox_shop_quote only for that explicit simulated purchase. Give every exact product, quantity and required option, plus any budget. Keep the same product family and only allowed quantities when proposing other options.")
         if "sandbox_shop_revise" in tools:
             instructions.append("For 'add another', 'also include', 'remove', 'make that two', '再加', '改成', '去掉' or a changed budget on the open basket, call sandbox_shop_revise. Specify only the requested changes, keep untouched lines, and omit the budget unless the owner changes it. A fresh checkout is separate from an amendment.")
         orders = runtime.shop_orders.listing(principal, chat.id)
@@ -595,9 +616,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             context["test_shop_orders"] = [
                 {k: row[k] for k in ("quote", "state", "receipt")} for row in orders[:3]
             ]
-        instructions.append(
-            "For an owner asking to shop (买、购买 or 购物), call sandbox_shop_quote once with every exact product and quantity, budget_minor and currency, and all required variant attributes. For alternatives keep the same product family and only quantities the owner allowed. Ask about unclear constraints. The shop quotes the whole cart and Hong Kong delivery. For existing orders use the matching chat receipt. Its net deducts only settled refunds. Report pending funds separately, unknown amounts as unverified and last_verified amounts as historical. A buyer cancellation or refund is confirmed only by the local merchant/payment receipts. You cannot select a substitute, refund, pay or approve a revision."
-        )
+            instructions.append(
+                "For existing test orders use the matching receipt. Its net deducts only settled refunds. "
+                "Report pending funds separately and mark historical amounts. Only local merchant and "
+                "payment receipts can confirm cancellation or refund. The owner decides whether to pay, "
+                "accept a substitute, refund or approve a revision."
+            )
     if runtime.flight_bookings.enabled:
         if "revisit_flight_shortlist" in tools:
             instructions.append(

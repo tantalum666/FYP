@@ -23,6 +23,8 @@ class Catalog:
         self.variant_id = "gid://shopify/ProductVariant/37"
         self.on_detail = None
         self.fail = False
+        self.options = []
+        self.other_variant = None
 
     def handle(self, request):
         body = json.loads(request.content)
@@ -51,11 +53,13 @@ class Catalog:
             },
             "price": {"amount": self.amount, "currency": self.currency},
             "availability": {"available": self.stock},
+            "options": self.options,
+            "rating": {"value": 4.7, "scale_min": 1, "scale_max": 5, "count": 91},
         }
         product = {
             "id": "gid://shopify/p/321",
             "title": "Current paper notebook",
-            "variants": [variant],
+            "variants": ([{**variant, **self.other_variant}] if self.other_variant else []) + [variant],
         }
         b = {"ucp": {"status": "success", "version": "2026-08-25"}}
         if name == "get_product":
@@ -231,3 +235,59 @@ def test_natural_model_request_reaches_live_catalogue_and_never_creates_a_test_o
         and failure["error"] == "SHOPIFY_RATE_LIMIT"
         and "shopping_order" not in failure
     )
+
+
+def test_ordinary_shopping_keeps_color_size_and_quantity_in_shopify(catalog):
+    client, rt, supplier, model = catalog
+    rt.shop_orders.enabled = True
+    model.next_calls = []
+    model.final = "你想买哪种商品？"
+    first = send(client, "shopping", "我想测试一下买东西").json()
+    chat = first["conversation_id"]
+    model.final = "纯白 XL T 恤，要几件？"
+    send(client, "variant", "买tshirt，纯白，xl", conversation_id=chat).raise_for_status()
+    supplier.other_variant = {"id": "gid://shopify/ProductVariant/100",
+                              "options": [{"name": "Size", "label": "XXL"}, {"name":"Color", "label":"White"}]}
+    supplier.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "X-LARGE"}]
+    model.next_calls = [("public_shop_search", {
+        "query": "plain T-shirt", "color": "White", "size": "XL", "quantity": 2,
+    })]
+    third = send(client, "quantity", "2件", conversation_id=chat).json()
+    assert third["kind"] == "real_shop_catalog", third
+    names = {tool["name"] for call in model.creations for tool in call["agent"]["tools"]}
+    assert "public_shop_search" in names and {"sandbox_shop_quote", "sandbox_shop_search"}.isdisjoint(names)
+    handle = third["catalog_handle"]
+    assert handle["query"]["quantity"] == 2
+    assert supplier.calls[0][1]["filters"]["attributes"] == [
+        {"name": "Color", "values": ["White"]}, {"name": "Size", "values": ["XL"]},
+    ]
+    path = "/api/assistant/shopify-catalog/" + handle["token"]
+    params = {"conversation_id": chat}
+    offer, = client.get(path, params=params).json()["offers"]
+    assert offer["options"] == {"size": "X-LARGE", "color": "White"}
+    assert offer["rating"] == {"value": 4.7, "count": 91}
+    detail = client.get(path + "/choices/1", params=params).json()
+    assert detail["guest_checkout_available"] and "checkout_url" not in detail
+    supplier.options[-1]["label"] = "XXL"
+    assert client.get(path + "/choices/1", params=params).status_code == 409
+    model.next_calls = []
+    model.final = "Shopify 模拟付款需要接入开发店。"
+    pay = send(client, "switch-payment", "那就模拟付款", conversation_id=chat).json()
+    assert pay["kind"] == "reply" and "shopping_order" not in pay
+    with rt.store.connection() as db:
+        assert not db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0]
+
+
+def test_explicit_test_store_can_continue_in_same_conversation(catalog):
+    client, rt, supplier, model = catalog
+    rt.shop_orders.enabled = True
+    model.next_calls = []
+    first = send(client, "test-mode", "我想用测试店买点东西").json()
+    scope = model.creations[-1]["agent"]["tools"]
+    assert "public_shop_search" not in {tool["name"] for tool in scope}
+    assert "sandbox_shop_quote" in {tool["name"] for tool in scope}
+    follow = send(client, "test-mode-details", "两件纯白 XL T 恤", conversation_id=first["conversation_id"])
+    follow.raise_for_status()
+    scope = model.creations[-1]["agent"]["tools"]
+    assert {"sandbox_shop_quote", "public_shop_search"} <= {tool["name"] for tool in scope}
+    assert not supplier.calls

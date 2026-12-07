@@ -52,10 +52,15 @@ class CatalogQuery(StrictModel):
     country: str = Field(default="HK", pattern=r"^[A-Z]{2}$")
     currency: str = Field(default="HKD", pattern=r"^[A-Z]{3}$")
     max_unit_minor: int | None = Field(default=None, strict=True, gt=0, le=10**9)
+    quantity: int | None = Field(default=None, strict=True, ge=1, le=99)
+    color: str | None = Field(default=None, min_length=1, max_length=50)
+    size: str | None = Field(default=None, min_length=1, max_length=50)
 
-    @field_validator("query")
+    @field_validator("query", "color", "size")
     @classmethod
     def product_only(cls, value):
+        if value is None:
+            return None
         text = " ".join(value.split())
         if (
             not text
@@ -137,6 +142,38 @@ def seller_link(value, product_url, merchant_host=None):
     return None
 
 
+def variant_options(raw):
+    options = raw.get("options")
+    if not isinstance(options, list):
+        return {}
+    return {
+        name.casefold(): value
+        for option in options
+        if isinstance(option, dict)
+        and (name := label(option.get("name")))
+        and name.casefold() in {"color", "size"}
+        and (value := label(option.get("label")))
+    }
+
+
+def option_value(name, value):
+    normalized = unicodedata.normalize("NFKC", value).casefold().strip()
+    if name == "size" and normalized in {"x-large", "x large", "extra large"}:
+        return "xl"
+    if name == "color" and normalized in {"白色", "纯白", "純白", "pure white"}:
+        return "white"
+    return normalized
+
+
+def matches_options(raw, query):
+    values = variant_options(raw)
+    return all(
+        option_value(name, values.get(name, "")) == option_value(name, expected)
+        for name in ("color", "size")
+        if (expected := getattr(query, name)) is not None
+    )
+
+
 def merchant_variant(product, raw):
     if not isinstance(product, dict) or not isinstance(raw, dict):
         return None
@@ -183,6 +220,13 @@ def merchant_variant(product, raw):
         "currency": currency,
         "available": stock if type(stock) is bool else None,
     }
+    if options := variant_options(raw):
+        candidate["options"] = options
+    if isinstance(rating := raw.get("rating"), dict):
+        value, count = rating.get("value"), rating.get("count")
+        if (rating.get("scale_max") == 5 and type(value) in {int, float}
+                and 0 <= value <= 5 and type(count) is int and count > 0):
+            candidate["rating"] = {"value": value, "count": count}
     media = product.get("media") if isinstance(product.get("media"), list) else []
     image = next(
         (
@@ -267,6 +311,12 @@ class GlobalCatalog:
 
     def search(self, query, language):
         filters = {"available": True, "ships_to": {"country": query.country}}
+        attributes = [
+            {"name": name.title(), "values": [value]}
+            for name in ("color", "size") if (value := getattr(query, name))
+        ]
+        if attributes:
+            filters["attributes"] = attributes
         if query.max_unit_minor is not None:
             filters["price"] = {"max": query.max_unit_minor}
         data = self.call(
@@ -291,6 +341,8 @@ class GlobalCatalog:
             for raw in variants:
                 candidate = merchant_variant(product, raw)
                 if not candidate or candidate["ids"][1:] in seen:
+                    continue
+                if not matches_options(raw, query):
                     continue
                 offer = candidate["offer"]
                 if offer["available"] is not True:
@@ -321,6 +373,6 @@ class GlobalCatalog:
             return None
         for raw in product["variants"]:
             item = merchant_variant(product, raw)
-            if item and item["ids"][1:] == (variant_id, seller_id):
+            if item and item["ids"][1:] == (variant_id, seller_id) and matches_options(raw, query):
                 return item
         return None

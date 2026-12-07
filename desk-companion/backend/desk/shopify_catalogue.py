@@ -161,7 +161,7 @@ class ShopCatalogue:
                 offer["currency"] == entry.query.currency
                 and offer["amount_minor"] <= entry.query.max_unit_minor
             )
-            if latest["checkout"] and offer["available"] is True and under:
+            if latest["checkout"] and entry.query.quantity in (None, 1) and offer["available"] is True and under:
                 offer["checkout_url"] = latest["checkout"]
             return {
                 "number": number,
@@ -263,6 +263,17 @@ _OTHER = re.compile(
     r"https?://|(?:amazon|ebay|hktvmall|taobao|tmall|apple store)\b|京[东東]|淘[宝寶]|天[猫貓]|美[团團]",
     re.I,
 )
+_TEST_SHOP = re.compile(
+    r"(?:测试|測試|沙[盒箱])(?:商?店|商品|文具包|纸巾|紙巾)|沙[盒箱](?:购物|購物)"
+    r"|\b(?:sandbox|test) (?:shop|store|cart|basket)\b"
+    r"|\bFYP-(?:QA|CLASS)-[A-Z0-9-]+\b",
+    re.I,
+)
+_SKIP_TEST_SHOP = re.compile(
+    r"(?:不要|不用|[别別]|唔好).{0,4}(?:测试|測試|沙[盒箱]|模拟|模擬)"
+    r"|\b(?:skip|avoid|(?:do not|don.t) use) (?:the )?(?:test|sandbox)\b",
+    re.I,
+)
 
 
 def direct_keywords(message):
@@ -287,6 +298,23 @@ def seller_intent(message):
     if _REAL.search(words):
         return "catalogue"
     return None
+
+
+def test_shop_requested(message):
+    words = unicodedata.normalize("NFKC", message)
+    return not _SKIP_TEST_SHOP.search(words) and bool(_TEST_SHOP.search(words))
+
+
+def recent_test_shop(turns):
+    # Recent mode choices inform the model. Only a fresh explicit test request
+    # suppresses the public catalogue for the current turn.
+    for item in [turn for turn in turns if turn.get("role") == "user"][:3]:
+        words = item.get("body", "")
+        if _SKIP_TEST_SHOP.search(words) or seller_intent(words):
+            return False
+        if test_shop_requested(words):
+            return True
+    return False
 
 
 def present(runtime, principal, chat, key, query, language):
@@ -320,9 +348,9 @@ def present(runtime, principal, chat, key, query, language):
     )
     if not count:
         message = (
-            "当前市场和筛选条件下没有符合要求的在售款式。"
+            "本次 Shopify 查询未核实到符合这些条件的在售款式。"
             if language == "zh"
-            else "No available variant matched this market and filter."
+            else "This Shopify search did not verify an available variant that matches."
         )
     return {
         "kind": "real_shop_catalog",

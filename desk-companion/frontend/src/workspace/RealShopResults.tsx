@@ -9,6 +9,9 @@ export type RealShopQuery = {
   country: string;
   currency: string;
   max_unit_minor?: number;
+  quantity?: number;
+  color?: string;
+  size?: string;
 };
 export type CatalogHandle = {
   token: string;
@@ -26,6 +29,8 @@ type Offer = {
   amount_minor: number;
   currency: string;
   available: boolean | null;
+  options?: Partial<Record<"color" | "size", string>>;
+  rating?: { value: number; count: number };
 };
 type Catalog = CatalogHandle & {
   offers: Offer[];
@@ -200,6 +205,9 @@ export function RealShopResults({
         query: keywords.trim(),
         country: market,
         currency,
+        ...(handle.query.quantity == null ? {} : { quantity: handle.query.quantity }),
+        ...(keywords.trim() === handle.query.query && handle.query.color ? { color: handle.query.color } : {}),
+        ...(keywords.trim() === handle.query.query && handle.query.size ? { size: handle.query.size } : {}),
         ...(ceiling == null ? {} : { max_unit_minor: ceiling }),
       });
   }
@@ -216,6 +224,9 @@ export function RealShopResults({
       </header>
       <p>
         {handle.query.query}
+        {handle.query.color && ` · ${handle.query.color}`}
+        {handle.query.size && ` · ${handle.query.size}`}
+        {handle.query.quantity && ` · × ${handle.query.quantity}`}
         {handle.query.max_unit_minor != null && (
           <>
             {" "}
@@ -267,6 +278,12 @@ export function RealShopResults({
                       <span>
                         <b>{offer.title}</b>
                         <small>{offer.seller}</small>
+                        {(offer.options?.color || offer.options?.size) && (
+                          <small>{[offer.options.color, offer.options.size].filter(Boolean).join(" · ")}</small>
+                        )}
+                        {offer.rating && (
+                          <small>{offer.rating.value}/5 · {t(`${offer.rating.count} ratings`, `${offer.rating.count} 条评分`)}</small>
+                        )}
                       </span>
                       <strong>
                         {amount(offer.amount_minor, offer.currency)}
@@ -278,8 +295,8 @@ export function RealShopResults({
               {!catalog.offers.length && (
                 <p>
                   {t(
-                    "No available variants matched.",
-                    "当前条件下没有符合要求的在售款式。",
+                    "This search did not verify an available match.",
+                    "本次查询未核实到符合条件的在售款式。",
                   )}
                 </p>
               )}
@@ -358,6 +375,7 @@ export function RealShopResults({
                   currency={detail.currency}
                   expires={expires}
                   existingQuantity={detail.existing_quantity}
+                  requestedQuantity={handle.query.quantity}
                   t={t}
                   recheck={() => void inspect(detail.number)}
                 />
