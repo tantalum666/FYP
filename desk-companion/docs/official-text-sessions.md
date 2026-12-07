@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 7 December · Hotel language and reply timing
+
+Free-form hotel requests and partial follow-ups use the configured text model and its hotel lookup function. The function's typed environment carries whether the user wants a rehearsal or real prices. An explicit shortcut with verified stay details can reuse them on the desk. When opened, turn details show the desk shortcut or the OpenAI session with its model, and the Nuitée lookup when it runs. OpenAI timing measures the submitted session work up to an observed result. The recorded Nuitée time covers the subsequent hotel lookup.
+
 ## 2 December · Word order and a change of destination
 
 For a standalone weather question, location, weather subject and date or range can appear in any order. A short follow-up may replace the location or the date of the immediately preceding weather exchange. The verified arguments are held in the scoped in-memory chat and checked against its last assistant operation. Another topic, chat, hidden context or expired session drops that shortcut. The normal OpenAI Sessions and Functions path handles broader natural language. Exact geographic identities take precedence over fuzzy district matches. Location ambiguity returns a choice. When the online geocoder cannot resolve a place, the desk can match public city aliases, coordinates and IANA zones in the GeoNames data shipped with the application. [Worldwide tests and source provenance](../../output/qa/2026-12-02-language-and-agenda/verification.md).
@@ -11,6 +15,8 @@ One explicit destination and a supported forecast range use the existing weather
 ## 1 December 2026 · Retained home and turn evidence
 
 The visible home is a single ongoing conversation when local history is enabled. Earlier turns can be paged by a cursor bound to that retained thread. The short-lived provider and login contexts still rotate on privacy, expiry or authority changes. Trace data is limited to observed steps, outcomes, safe source references and elapsed time. It follows the retained assistant message and is removed with it. Screen sharing and purchase authority are never recovered from a displayed message. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+
+An ordinary HTTP text send displays the user's bubble before the reply arrives. The returned receipt supplies its canonical timeline entry. When delivery is uncertain, the existing delivery check reuses the original operation key. When the desk refuses the send, the typed draft can be corrected in the composer.
 
 21 November 2026. Ordinary Sessions use `agent.text.format` with a JSON Schema for `delivery` and `message`. The same generated answer carries the text and its presentation cue. Only decoded message text appears in partial or final previews. The final application reply also exposes the bounded cue to the resident avatar. Locally authoritative tool results keep their own receipts. The existing provider, model, cost checks, and session lifecycle apply. [Official create reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/create) · [FYP verification](../../output/qa/2026-11-21-alice-expressive-conversation/verification.md).
 

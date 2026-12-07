@@ -14,6 +14,7 @@ class HotelAction(StrictModel):
     version: int = Field(strict=True, ge=1)
     action: Literal["select", "status"]
     number: int | None = Field(default=None, strict=True, ge=1, le=5)
+    nationality: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
 
 def routes(runtime, authenticated):
@@ -36,8 +37,10 @@ def routes(runtime, authenticated):
     def action(ident: str, payload: HotelAction, request: Request, principal=Depends(who)):
         require_secure_form(request)
         if payload.action == "select" and payload.number is not None:
-            return private(service.select(principal, payload.conversation_id, ident, payload.version, payload.number))
-        if payload.action == "status" and payload.number is None:
+            return private(service.select(
+                principal, payload.conversation_id, ident, payload.version, payload.number, payload.nationality,
+            ))
+        if payload.action == "status" and payload.number is None and payload.nationality is None:
             return private(service.status(principal, payload.conversation_id, ident))
         raise DomainError("HOTEL_REVIEW_CHANGED", 409)
 

@@ -5,11 +5,13 @@ import sys
 
 from fastapi.testclient import TestClient
 import httpx
+import pytest
 
 from desk.app import create_app
 from desk.flight_booking.nuitee_sandbox import credentials
 from desk.vault import Vault
 from session_protocol_fixture import install_session_protocol
+from test_home_continuity import preferences
 from test_market_flight_conversation import send
 from test_nuitee_card import NOW
 
@@ -156,3 +158,138 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
     assert key not in capsys.readouterr().out
     assert credentials(path, production=True) == {"private": key}
     assert credentials(path) is None
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained):
+    client, runtime, model = start(tmp_path, monkeypatch)
+    if retained:
+        preferences(client).raise_for_status()
+    calls = []
+
+    def supplier(request):
+        assert request.headers["x-api-key"].startswith("sand_")
+        calls.append(request.method)
+        if request.method == "GET":
+            assert request.url.params["cityName"] == "Guangzhou"
+            assert request.url.params["hotelName"] == "Four Seasons"
+            return httpx.Response(200, json={"data": [
+                {"id": "lp123", "name": "Four Seasons Hotel Guangzhou", "country": "CN"},
+            ]})
+        assert json.loads(request.content)["guestNationality"] == "CN"
+        return rates(1500)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+
+    def message(words, key, chat=None):
+        response = client.post(
+            "/api/assistant/messages", headers={"X-Operation-Id": key},
+            json={"message": words, "language": "zh", "continue_home": retained, "conversation_id": chat},
+        )
+        response.raise_for_status()
+        return response.json()
+
+    model.next_calls = []
+    first = message("帮我订测试酒店", "intent")
+    assert first["kind"] == "clarify" and "酒店沙盒" in first["message"]
+    assert [step["tool"] for step in first["turn_work"]["steps"]] == ["local_hotel_request"]
+    assert not calls and not model.requests
+    if retained:
+        runtime.voice.conversations.entries.clear()
+    model.next_calls = [("hotel_rate_search", {
+        **QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "Four Seasons", "nationality": "CN",
+    })]
+    result = message("广州四季酒店", "property-only", None if retained else first["conversation_id"])
+    assert "Nuitée 沙盒酒店报价" in result["message"]
+    assert "Four Seasons Hotel Guangzhou" in result["message"]
+    assert calls == ["GET", "POST"]
+    assert model.requests
+    steps = {s["tool"]: s for s in result["turn_work"]["steps"]}
+    assert steps["openai_sessions"]["model"] == runtime.text_ai.config.model
+    assert "local_hotel_request" not in steps
+    assert steps["nuitee_hotel_rates"]["outcome"] == "ok"
+    real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
+    assert "生产密钥" in real["message"] and len(calls) == 2
+
+
+def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "hotel_name": "Fixture Harbour"})]
+    received = []
+
+    def supplier(req):
+        assert req.headers["x-api-key"].startswith("sand_")
+        received.append(req.method)
+        if req.method == "GET":
+            assert req.url.params["hotelName"] == "Fixture Harbour"
+            return catalogue(req)
+        assert json.loads(req.content)["checkin"] == QUERY["checkin"]
+        return rates(1200)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    live = send(client, "香港的 Fixture Harbour 酒店，19号入住21号离店，1位成人，国籍代码HK", "hotel")
+    assert "生产密钥" in live["message"] and not received
+    model_requests = len(model.requests)
+    demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
+    assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
+    assert received == ["GET", "POST"] and len(model.requests) == model_requests
+    assert [step["tool"] for step in demo["turn_work"]["steps"]] == [
+        "local_hotel_request", "nuitee_hotel_rates",
+    ]
+
+    # A short test instruction in a different conversation has no effect on this stay.
+    send(client, "那我们走一遍测试", "different-chat")
+    assert len(received) == 2
+
+
+@pytest.mark.parametrize("words, environment", [
+    ("真要下单先等等。香港那家的订房流程，咱们用假资料练一次。", "sandbox"),
+    ("报价呢，能在现在实际订得到的那种，我先看看。", "production"),
+])
+def test_model_supplies_hotel_mode_from_natural_language(tmp_path, monkeypatch, words, environment):
+    client, runtime, model = start(tmp_path, monkeypatch, production=True)
+    calls = []
+    sandbox = environment == "sandbox"
+
+    def supplier(request):
+        assert request.headers["x-api-key"].startswith("sand_" if sandbox else "prod_")
+        calls.append(request.method)
+        return catalogue(request) if request.method == "GET" else rates(1200, sandbox=sandbox)
+
+    def legacy_mode(*args):
+        pytest.fail("A typed provider result must not be reclassified by text matching")
+
+    from desk import hotel_rates
+
+    monkeypatch.setattr(hotel_rates, "_sandbox_for_turn", legacy_mode)
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": environment})]
+    result = send(client, words, "natural-language")
+    assert ("沙盒酒店报价" if sandbox else "Nuitée 酒店查询报价") in result["message"]
+    assert calls == ["GET", "POST"] and model.creations
+    function = next(tool for tool in model.creations[0]["agent"]["tools"]
+                    if tool.get("name") == "hotel_rate_search")
+    assert function["parameters"]["properties"]["environment"]["anyOf"][0]["enum"] == [
+        "sandbox", "production",
+    ]
+
+
+def test_structured_test_mode_carries_to_the_next_query_without_repeating_it(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch, production=True)
+    calls = []
+
+    def supplier(request):
+        sandbox = request.headers["x-api-key"].startswith("sand_")
+        calls.append(sandbox)
+        return catalogue(request) if request.method == "GET" else rates(1200, sandbox=sandbox)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "sandbox"})]
+    start_test = send(client, "只拿虚拟订单练一遍，细节就按之前说的。", "natural-language-test")
+    model.next_calls = [("hotel_rate_search", {**QUERY, "checkin": "2030-04-20"})]
+    follow = send(client, "还是同一个地方，改成四月二十号入住。", "change-date", start_test["conversation_id"])
+    assert "2030-04-20" in follow["message"]
+    assert "沙盒酒店报价" in follow["message"] and calls == [True] * 4
+    model.next_calls = [("hotel_rate_search", {**QUERY, "checkin": "2030-04-20", "environment": "production"})]
+    real = send(client, "现在要看能订得到的价钱了。", "explicit-switch", follow["conversation_id"])
+    assert "Nuitée 酒店查询报价" in real["message"] and calls == [True] * 4 + [False] * 2

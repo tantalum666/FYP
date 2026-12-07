@@ -16,6 +16,7 @@ export function requestDeadline(path: string) {
     return path.includes("/checkout?") ? 50000 : 30000;
   }
   if (path.startsWith("/assistant/purchases/") && new URLSearchParams(path.split("?")[1]).get("verify") === "true") return 75000;
+  if (/^\/assistant\/hotel-checkouts\/[^/]+\/(actions|test-card)$/.test(path)) return 75000;
   return [
     "/assistant/messages",
     "/assistant/retained-messages",

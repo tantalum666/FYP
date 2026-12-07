@@ -9,6 +9,7 @@ from .calendar import iso
 from .commerce_review import ChatReviews
 from .flight_booking.live_fares import minor_amount
 from .flight_booking.nuitee_sandbox import valid_keys
+from .hotel_rates import supplier_error
 from .store import DomainError
 
 
@@ -43,8 +44,10 @@ class HotelCheckouts(ChatReviews):
             with httpx.Client(base_url=BOOK, headers={"X-API-Key": self.card.keys["private"]},
                               timeout=24, trust_env=False, follow_redirects=False, transport=self.transport) as client:
                 response = client.request(method, path, **params)
-                response.raise_for_status()
                 data = response.json()
+                if path == "rates/prebook" and supplier_error(data) in {2001, 4012, 4020}:
+                    raise DomainError("HOTEL_RATE_UNAVAILABLE", 409)
+                response.raise_for_status()
         except (httpx.HTTPError, ValueError):
             raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502) from None
         if not isinstance(data, dict) or "data" not in data:
@@ -64,7 +67,8 @@ class HotelCheckouts(ChatReviews):
         self.card.require_account(account_version)
         row = self.insert(
             {"stay": {k: v for k, v in query.model_dump(mode="json").items() if k in {"checkin", "checkout", "adults"}},
-             "options": options, "account_version": account_version},
+             "options": options, "account_version": account_version,
+             "city": query.city, "nationality": query.nationality},
             f"test-hotel/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state="offers",
         )
         return self._view(row)
@@ -72,7 +76,7 @@ class HotelCheckouts(ChatReviews):
     def _view(self, row):
         return {
             "id": row["id"], "version": row["version"], "state": row["state"],
-            "stay": row["stay"], "currency": "HKD",
+            "stay": row["stay"], "currency": "HKD", "city": row.get("city"),
             "options": [
                 {"number": i, "name": option["name"], "amount_minor": option["amount_minor"]}
                 for i, option in enumerate(row["options"], start=1)
@@ -93,19 +97,49 @@ class HotelCheckouts(ChatReviews):
     def _session(self, row):
         return self.card.unseal(row["payment_session"])
 
-    def select(self, principal, chat, ident, version, number):
+    def _prebook(self, row, option):
+        return self._supplier(row, "POST", "rates/prebook", json={
+            "offerId": option["offer"], "usePaymentSdk": True,
+        })
+
+    def _refresh_option(self, row, nationality, option):
+        if not nationality:
+            raise DomainError("HOTEL_REFRESH_NATIONALITY_REQUIRED", 409)
+        self.card.require_account(row["account_version"])
+        return self.runtime.hotel_rates.refresh_option(
+            self.card.keys, row["stay"], nationality, option,
+        )
+
+    def select(self, principal, chat, ident, version, number, nationality=None):
         with self.lock:
             row = self._get(ident, self.owner(principal), chat)
             if row["version"] != version or row["state"] not in {"offers", "review"}:
                 raise DomainError("HOTEL_REVIEW_CHANGED", 409)
             if not 1 <= number <= len(row["options"]):
                 raise DomainError("HOTEL_REVIEW_CHANGED", 409)
-            if row.get("selected") == number and row.get("expires", "") > iso(self.store.clock()):
+            known_nationality = row.get("nationality")
+            if nationality and known_nationality and nationality != known_nationality:
+                raise DomainError("HOTEL_REVIEW_CHANGED", 409)
+            if not nationality and row.get("selected") == number and row.get("expires", "") > iso(self.store.clock()):
                 return self._view(row)
+            nationality = known_nationality or nationality
             option = row["options"][number - 1]
-            response = self._supplier(row, "POST", "rates/prebook", json={
-                "offerId": option["offer"], "usePaymentSdk": True,
-            })
+            if nationality and not known_nationality:
+                # Older cards did not retain nationality. Requote for the traveller's
+                # explicit input, so the previous price never authorizes the new stay terms.
+                option = self._refresh_option(row, nationality, option)
+                response = self._prebook(row, option)
+            else:
+                try:
+                    response = self._prebook(row, option)
+                except DomainError as error:
+                    if error.code != "HOTEL_RATE_UNAVAILABLE":
+                        raise
+                    refreshed = self._refresh_option(row, nationality, option)
+                    if refreshed["offer"] == option["offer"]:
+                        raise
+                    option = refreshed
+                    response = self._prebook(row, option)
             prebook = self._record(response)
             amount = minor_amount(prebook.get("price"))
             if (
@@ -145,7 +179,10 @@ class HotelCheckouts(ChatReviews):
             }
             if self.card.intent(session, {"total_minor": amount, "currency": "HKD"})["status"] != "requires_payment_method":
                 raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
+            options = list(row["options"])
+            options[number - 1] = option
             self._write(principal, row, selected=number, quote=review, state="review",
+                        options=options, nationality=nationality,
                         expires=iso(self.store.clock() + REVIEW_LIFETIME), payment_session=self.card.seal(session))
             return self._view(row)
 

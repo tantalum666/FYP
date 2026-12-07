@@ -30,6 +30,7 @@ class Conversation:
     attachment_ids: list[str] = field(default_factory=list)
     home_generation: int | None = None
     flight_intake: tuple[str, dict] | None = None
+    hotel_turn: tuple[str, dict] | None = None
     weather_turn: tuple[str, dict] | None = None
     work_receipts: dict[str, dict] = field(default_factory=dict)
 
@@ -50,12 +51,21 @@ class Conversation:
                 return args
         return None
 
+    def preceding_hotel(self):
+        if self.hotel_turn and self.items:
+            key, query = self.hotel_turn
+            last = self.items[-1]
+            if last.get("role") == "assistant" and last.get("operation_id") == key:
+                return query
+        return None
+
     def clear_context(self):
         self.items.clear()
         self.work_receipts.clear()
         self.recall_id = None
         self.weather_turn = None
         self.flight_intake = None
+        self.hotel_turn = None
         self.attachments.clear()
         self.attachment_ids.clear()
 

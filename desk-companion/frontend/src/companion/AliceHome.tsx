@@ -125,7 +125,7 @@ export function AliceHome({
           compactHome={surface === "web"}
           expanded={expanded}
           onExpandedChange={setExpanded}
-          suspended={!visible || obscured || !scene.visible}
+          suspended={!visible || obscured || (surface !== "web" && !scene.visible)}
           taskId={task?.id}
           taskTitle={task?.title}
           onClearTask={onClearTask}
