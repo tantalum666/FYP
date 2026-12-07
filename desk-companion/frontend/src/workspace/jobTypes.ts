@@ -59,6 +59,7 @@ export interface ComputerJob {
     apps_verified?: string[];
     outcome?: "review_ready" | "needs_owner" | "step_limit";
     quality?: string;
+    query_failure?: "access_denied";
     readback?: {
       quote?: Quote;
       reason?: string;

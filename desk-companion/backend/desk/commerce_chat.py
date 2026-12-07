@@ -513,6 +513,10 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         tools -= {"sandbox_shop_quote", "sandbox_shop_search"}
     if test_shop or public_market == "named":
         tools.discard("public_shop_search")
+    if "hotel_rate_search" in tools and hotel_rates.prefers_connect(
+        message, context.get("turns", ()),
+    ):
+        tools -= hotel_rates.BROWSER_TOOLS
     context["tools"] = [tool for tool in context["tools"] if tool["name"] in tools]
     if edit_target:
         service = runtime.shop_orders
@@ -553,7 +557,9 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
     instructions = []
     if "hotel_rate_search" in tools:
         instructions.append(
-            "Use hotel_rate_search for a hotel price or availability request. Ask for missing check-in, "
+            "Use hotel_rate_search for ordinary hotel booking, price or availability requests. "
+            "Use the public browser for a hotel only when the owner explicitly asks for that website. "
+            "If Nuitée cannot quote, report its actual result. Ask for missing check-in, "
             "check-out, destination, adults or traveller nationality. Never infer nationality from language "
             "or location. Keep a named hotel as hotel_name in English when the owner specifies "
             "a property. When the owner asks to test the same hotel request, carry its existing "

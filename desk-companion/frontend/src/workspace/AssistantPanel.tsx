@@ -102,6 +102,8 @@ import {
   focusedOrderTurn,
   conversationWithFindings,
   latestAssistantReply,
+  placeCardAtReply,
+  spokenReplyAnchor,
   showOrderOnHome,
   type ConversationTurn,
 } from "./conversationTranscript";
@@ -377,7 +379,7 @@ export function AssistantPanel({
     };
   },[ownerView, data?.personal_context_visible, !!data, taskId, suspended, reconnecting]);
   async function selectOriginal(source: {proposal_id?: string; job_id?: string}) {
-    if (await liveFlight.select(source)) {
+    if (await liveFlight.select(source, {id:`flight-review:${crypto.randomUUID()}`,at:new Date().toISOString()})) {
       setView("chat");
       if (immersive && !suspended) onExpandedChange?.(true);
     }
@@ -499,7 +501,9 @@ export function AssistantPanel({
     if (!immersive || expanded || !turn.jobId) return turn.body;
     const job = jobs.find((item) => item.id === turn.jobId);
     return job
-      ? `${jobStateLabel(job.state, t)} · ${job.request.title}`
+      ? `${job.result?.query_failure === "access_denied"
+        ? t("Search failed · site refused access", "查询失败 · 网站拒绝访问")
+        : jobStateLabel(job.state, t)} · ${job.request.title}`
       : t(
           "Open the conversation for this action’s details.",
           "打开对话查看这项操作的详情。",
@@ -802,6 +806,7 @@ export function AssistantPanel({
       const googleRefreshEpoch = scope ? pending?.refreshEpoch : undefined;
       const submittedFiles = pendingHttp.current?.files ?? [];
       const userText = pendingHttp.current?.display ?? submitted;
+      const id = Date.now();
       chatFiles.sent(pendingHttp.current?.fileKeys ?? []);
       setReply(result.google_refresh_scope || result.approval_summary ? null : result);
       if (immersive && !suspended)
@@ -818,7 +823,9 @@ export function AssistantPanel({
         if (immersive && !suspended) onExpandedChange?.(true);
       }
       if(result.conversation_id && result.live_flight_checkout){
-        receiveFlight(result.conversation_id,result.live_flight_checkout);
+        receiveFlight(result.conversation_id,result.live_flight_checkout,{
+          id: result.history_ids?.[1] ?? id+1, at: result.history_at ?? new Date(id).toISOString(),
+        });
         if(immersive && !suspended) onExpandedChange?.(true);
       }
       if (result.hotel_checkout && immersive && !suspended) onExpandedChange?.(true);
@@ -843,7 +850,6 @@ export function AssistantPanel({
       setError(
         result.permission_error ? new ApiError(result.permission_error) : null,
       );
-      const id = Date.now();
       if (result.catalog_handle && result.conversation_id) {
         rememberCatalogue(result.catalog_handle,result.conversation_id,taskId,result.history_ids?.[1] ?? id+1);
       }
@@ -958,7 +964,7 @@ export function AssistantPanel({
       ["offers","searching","review","seller_only"].includes(ownerFlight?.view.state ?? "") &&
       /最便宜|最[低平]|最快|最短|cheapest|lowest (?:total|fare|price)|fastest|shortest (?:flight|travel)/i.test(submitted) &&
       !/商品|购物|購物|哪款|哪件|product|shopping/i.test(submitted);
-    const replyingToFlight = ownerFlight?.chat === conversationId.current && lastTurn?.kind === "live_flight_checkout";
+    const replyingToFlight = !!flightTurn && flightTurn === lastTurn;
     const opensCommerce = asksRetail || replyingToFlight || comparingFlights || opensPurchaseHistory(submitted) || browsesTestShop(submitted) || repeatsShop(submitted);
     const statusAsk = asksApprovalStatus(submitted);
     const catchUp = quietChatIntent(submitted);
@@ -1362,6 +1368,7 @@ export function AssistantPanel({
         }
         if (event.type === "history_pair" && event.history_ids && Number.isSafeInteger(event.caption_group)) {
           const [userId, assistantId] = event.history_ids;
+          liveFlight.linkHistory(`voice:${transcriptSession}:${event.caption_group}:assistant`, assistantId);
           setTurns(old => old.map(turn => turn.voiceSession === transcriptSession && turn.voiceGroup === event.caption_group
             ? {...turn,historyId:turn.role === "user" ? userId : assistantId} : turn));
         }
@@ -1399,8 +1406,21 @@ export function AssistantPanel({
           if (immersive && !suspended) onExpandedChange?.(true);
         }
         if(event.type === "flight_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.live_flight_checkout){
-          receiveFlight(event.conversation_id,event.live_flight_checkout);
+          receiveFlight(event.conversation_id,event.live_flight_checkout,
+            spokenReplyAnchor(transcriptSession, event.caption_group));
           if(immersive && !suspended) onExpandedChange?.(true);
+        }
+        if (event.type === "hotel_checkout" && event.conversation_id && event.conversation_id === conversationId.current) {
+          const { conversation_id: chat, hotel_checkout: hotel, message } = event;
+          const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
+          setTurns((old) => {
+            const { turns: located, reply } = placeCardAtReply(old, anchor);
+            return located.map(turn => turn === reply ? {
+              ...turn, commerceChat: chat, hotelQuote: message,
+              hotelReview: hotel ? { id: hotel.id, chat } : undefined,
+            } : turn).slice(-40);
+          });
+          if (immersive && !suspended) onExpandedChange?.(true);
         }
         if(event.type === "shopping_checkout" && event.conversation_id && event.conversation_id === conversationId.current && event.shopping_order){
           commerce.receive(event.conversation_id,{...event.shopping_order,kind:"shop"},taskId);
@@ -1576,13 +1596,16 @@ export function AssistantPanel({
     commerce.tracked.current === activeChat
       ? commerce.rows
       : [];
-  const visibleTurns = withSavedTurns(home.saved, turns).filter(turn =>
+  const liveCard = !suspended && !reconnecting && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
+    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} canTestPayment={data?.test_purchases?.flights} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
+    : null;
+  const {turns:visibleTurns, reply:flightTurn} = placeCardAtReply(withSavedTurns(home.saved, turns).filter(turn =>
     (turn.googleRefreshEpoch === undefined || refreshFence.accepts(turn.googleRefreshEpoch)) &&
     (!turn.commerceChat || (privateOrdersVisible &&
       (turn.kind !== "quiet_catch_up" || turn.commerceChat === activeChat))) &&
     (turn.approvalTask === undefined ||
       (turn.approvalTask === (taskId ?? null) && turn.commerceChat === activeChat))
-  );
+  ), liveCard ? ownerFlight?.anchor : undefined);
   const latestCatchUp = visibleTurns.filter(turn =>
     turn.kind === "quiet_catch_up" && turn.role === "assistant"
   ).at(-1);
@@ -1633,14 +1656,12 @@ export function AssistantPanel({
       ? t("Review flight calendar times", "核对航班日程")
       : orderStatus(homeOrder, t)
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
-  const liveTurn = visibleTurns.filter(turn=>turn.kind === "live_flight_checkout" && turn.commerceChat===activeChat).at(-1);
-  const liveCard = !suspended && privateOrdersVisible && ownerFlight && ownerFlight.chat === activeChat && ownerFlight.task === taskId
-    ? <LiveFlightCheckout key={ownerFlight.view.id ?? ownerFlight.chat} view={ownerFlight.view} canTestPayment={data?.test_purchases?.flights} chat={ownerFlight.chat} t={t} onOpenCalendar={onOpenCalendar} onUpdate={updateFlight} onPriceWatch={openPriceWatches} onSource={(id)=>selectOriginal({proposal_id:id})}/>
-    : null;
   function turnBody(turn: ConversationTurn) {
     if (turn.hotelReview && privateOrdersVisible && !suspended) return (
       <HotelSandboxCheckout key={turn.hotelReview.id} review={turn.hotelReview} t={t} />
     );
+    if (turn.hotelQuote && privateOrdersVisible && !suspended)
+      return <p>{turn.hotelQuote}</p>;
     if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
       <RealShopResults key={turn.catalogHandle.token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
         onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} /> : <p>{turn.body}</p>;
@@ -1661,7 +1682,10 @@ export function AssistantPanel({
         </button>
       </>;
     }
-    if (turn === liveTurn && liveCard) return liveCard;
+    if (turn === flightTurn && liveCard) return <>
+      {turn.body && turn.kind !== "live_flight_checkout" && <p>{turn.body}</p>}
+      {liveCard}
+    </>;
     if (turn.jobId && !turn.body) return null;
     if (
       turn === focusTurn &&
@@ -1924,7 +1948,6 @@ export function AssistantPanel({
                   jobs.filter((job) => job.id === turn.jobId).map(jobCard)}
               </div>
             );})}
-          {(!immersive || expanded) && !liveTurn && liveCard}
           {(!immersive || expanded) && !reconnecting && outgoingText && (
             <div className="assistant-turn user"><p>{outgoingText}</p></div>
           )}

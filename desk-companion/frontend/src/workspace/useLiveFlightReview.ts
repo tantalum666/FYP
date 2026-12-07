@@ -10,8 +10,9 @@ import {
   selectFlightSource,
   type LiveCheckout,
 } from "./LiveFlightCheckout";
+import type { ReplyAnchor } from "./conversationTranscript";
 
-type Review = { chat: string; task?: string; view: LiveCheckout };
+type Review = { chat: string; task?: string; view: LiveCheckout; anchor?: ReplyAnchor };
 const markerKey = "desk-owner-flight-review";
 
 export function useLiveFlightReview(
@@ -23,29 +24,39 @@ export function useLiveFlightReview(
 ) {
   const [current, setCurrent] = useState<Review | null>(null);
   const epoch = useRef(0);
+  const received = useRef(0);
   const clear = useCallback(() => {
     epoch.current++;
     setCurrent(null);
     sessionStorage.removeItem(markerKey);
   }, []);
   const receive = useCallback(
-    (conversation: string, view: LiveCheckout) => {
-      setCurrent({ chat: conversation, task, view });
-      if (view.id)
-        sessionStorage.setItem(
-          markerKey,
-          JSON.stringify({ chat: conversation, task, id: view.id }),
-        );
-      else sessionStorage.removeItem(markerKey);
+    (conversation: string, view: LiveCheckout, anchor?: ReplyAnchor) => {
+      received.current++;
+      setCurrent({ chat: conversation, task, view, anchor });
     },
     [task],
   );
+  useEffect(() => {
+    if (!owner || !visible || !available || !current || current.chat !== chat.current || current.task !== task)
+      return;
+    const { id } = current.view;
+    if (id) sessionStorage.setItem(markerKey, JSON.stringify({
+      chat: current.chat, task, id, anchor: current.anchor,
+    }));
+    else sessionStorage.removeItem(markerKey);
+  }, [owner, visible, available, current, chat, task]);
+  const linkHistory = useCallback((id: string, historyId: string) => {
+    setCurrent(prior => prior?.anchor?.id === id
+      ? { ...prior, anchor: { ...prior.anchor, historyId } } : prior);
+  }, []);
   useEffect(() => {
     window.addEventListener("desk:session", clear);
     window.addEventListener("desk:auth-required", clear);
     if (owner !== undefined && (!owner || !visible)) clear();
     if (owner && visible && available) {
       const generation = epoch.current;
+      const alreadyReceived = received.current;
       try {
         const marker = JSON.parse(sessionStorage.getItem(markerKey) ?? "null");
         if (
@@ -58,11 +69,16 @@ export function useLiveFlightReview(
             .then((view) => {
               if (
                 generation !== epoch.current ||
+                alreadyReceived !== received.current ||
                 (chat.current && chat.current !== marker.chat)
               )
                 return;
               chat.current = marker.chat;
-              receive(marker.chat, view);
+              const anchor = marker.anchor?.id != null && Number.isFinite(Date.parse(marker.anchor.at))
+                ? marker.anchor as ReplyAnchor
+                : view.id && view.opened_at
+                  ? { id: `flight-review:${view.id}`, at: view.opened_at } : undefined;
+              receive(marker.chat, view, anchor);
             })
             .catch(() => {});
         }
@@ -77,12 +93,13 @@ export function useLiveFlightReview(
     };
   }, [owner, visible, available, task, chat, receive, clear]);
   const select = useCallback(
-    async (source: { proposal_id?: string; job_id?: string }) => {
+    async (source: { proposal_id?: string; job_id?: string }, anchor: ReplyAnchor) => {
       const generation = epoch.current;
+      const alreadyReceived = received.current;
       const reply = await selectFlightSource(chat.current, task, source);
-      if (generation !== epoch.current) return false;
+      if (generation !== epoch.current || alreadyReceived !== received.current) return false;
       chat.current = reply.conversation_id;
-      receive(reply.conversation_id, reply.live_flight_checkout);
+      receive(reply.conversation_id, reply.live_flight_checkout, anchor);
       return true;
     },
     [chat, task, receive],
@@ -100,5 +117,5 @@ export function useLiveFlightReview(
     },
     [chat, task],
   );
-  return { current, clear, select, receive, update };
+  return { current, clear, select, receive, update, linkHistory };
 }

@@ -403,11 +403,10 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
             {"id": "voice_fixture"} if finish == "stop" else "marin"
         )
         tools = setup["delegation"]["responses"]["tools"]
-        # Regular Live can reopen a fare review. Text hotel rates and classroom
-        # shopping and flight searches stay out of this ordinary voice session.
+        # Regular owner Live can open a hotel quote, including an unconfigured
+        # provider result. Other quote tools still follow their enrollment.
         voice_capabilities = set(CAPABILITIES) - {
             "live_flight_search",
-            "hotel_rate_search",
             "sandbox_flight_quote",
             "sandbox_shop_quote",
             "sandbox_shop_search",
@@ -576,7 +575,9 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
         principal = service.consume(service.ticket(owner)["ticket"])
         await asyncio.wait_for(service.run(client, principal, "zh"), timeout=6)
         assert [m["audio"] for m in client.messages if m["type"] == "audio"] == [full["delta"]]
-        assert any(m["type"] == "flight_checkout" for m in client.messages)
+        card, = [m for m in client.messages if m["type"] == "flight_checkout"]
+        spoken, = [m for m in client.messages if m["type"] == "transcript" and m["role"] == "user"]
+        assert card["caption_group"] == spoken["caption_group"]
         captions = [m["text"] for m in client.messages if m["type"] == "transcript" and m["role"] == "assistant"]
         assert all("我来" not in text for text in captions)
         assert any("我正在查航班。" in text for text in captions)

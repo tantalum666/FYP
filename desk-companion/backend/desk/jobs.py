@@ -368,6 +368,11 @@ class JobService:
             cancel_requested=bool(row["cancel_requested"]),
             result=json.loads(row["result"]) if row["result"] else None,
         )
+        if request.get("engine") == "managed" and view["result"]:
+            from .managed_browser import managed_query_failure
+
+            if failure := managed_query_failure(view["result"]):
+                view["result"]["query_failure"] = failure
         if not review and view["result"]:
             view["result"].pop("readback", None)
             view["result"].pop("owner_input", None)

@@ -1,7 +1,7 @@
 """Owner-only checkout from an original Kiwi research receipt. Models can open a review only."""
 
 from contextlib import nullcontext
-from datetime import timedelta
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -224,7 +224,7 @@ class LiveFlightCheckouts(ChatReviews):
             if self.runtime.voice.conversations.entries.get(chat.id) is not chat:
                 raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
             return self.insert(
-                {"proposal_id": proposal["id"], "active": False},
+                {"proposal_id": proposal["id"], "active": False, "opened_at": iso(self.store.clock())},
                 key,
                 principal,
                 chat,
@@ -271,6 +271,7 @@ class LiveFlightCheckouts(ChatReviews):
         with self.lock:
             provider = provider or self.live_supplier
             data = market_search.initial(request, self.store.clock())
+            data["opened_at"] = iso(self.store.clock())
             if price_watch_origin:
                 data["price_watch_origin"]=price_watch_origin
             if self.classroom or agency:
@@ -321,11 +322,19 @@ class LiveFlightCheckouts(ChatReviews):
         return sources.payable(self._offer_source(row, offer), offer)
 
     def _view(self, row):
+        opened = row.get("opened_at")
+        if not opened and row.get("market") and row.get("search_deadline"):
+            # Older quotes stored the start of the supplier window as its deadline.
+            try:
+                opened = iso(datetime.fromisoformat(row["search_deadline"]) - market_search.SEARCH_WINDOW)
+            except (TypeError, ValueError):
+                pass
         if self._retired(row):
             # The original receipt and trip still exist locally. Remove all
             # action-bearing references from the old seller's presentation.
             return {
                 "id": row["id"], "version": row["version"], "state": "retired_supplier",
+                **({"opened_at": opened} if opened else {}),
                 "provider": "letsfg", "market": row.get("market"),
                 "source": {k: v for k, v in (row.get("source") or {}).items() if k == "request"},
                 "selected": row.get("selected"),
@@ -341,6 +350,7 @@ class LiveFlightCheckouts(ChatReviews):
                  else [])
         return {
             "id": row["id"],
+            **({"opened_at": opened} if opened else {}),
             "version": row["version"],
             "state": row["state"],
             **({"market": row["market"], "routes": [

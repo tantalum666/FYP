@@ -268,6 +268,7 @@ def test_approved_job_gets_one_final_report_and_confirmed_deletion(world):
     done = result(world, job)
     assert done["state"] == "succeeded"
     assert done["result"]["quality"] == "not_goal_completion"
+    assert "query_failure" not in done["result"]
     report = done["result"]["readback"]
     assert report["report"].startswith("The first book") and "I will look" not in report["report"]
     assert report["activity_count"] == 1 and report["cost_receipt"] == "unknown"
@@ -283,6 +284,25 @@ def test_approved_job_gets_one_final_report_and_confirmed_deletion(world):
     raw = r.jobs.managed_browser.root / job["id"] / "managed-result.json"
     raw.write_text(raw.read_text().replace("GBP51.77", "GBP0.00"))
     assert r.jobs.managed_browser.verify(done["request"])["verified"] is False
+
+
+def test_readable_report_of_site_denial_is_marked_as_failed_lookup(world):
+    r, provider, _, _ = world
+    provider.report = (
+        "The hotel's site returned “Access Denied” before I could search. "
+        "Availability remains unknown. I couldn't verify room types or prices."
+    )
+    job = prepare(world)
+    approve(r, job)
+    r.jobs.run_one()
+    detail = result(world, job)
+    assert detail["state"] == "succeeded"
+    assert detail["result"]["verified"] is True
+    assert detail["result"]["query_failure"] == "access_denied"
+    assert detail["result"]["readback"]["report"] == provider.report
+    summary = r.jobs.detail(job["id"])
+    assert summary["result"]["query_failure"] == "access_denied"
+    assert "readback" not in summary["result"]
 
 
 def test_expired_owner_never_creates_a_managed_session(world):

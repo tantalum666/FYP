@@ -116,6 +116,7 @@ def test_either_airport_keeps_party_date_and_bag_through_verified_prices(desk):
     assert reply["kind"] == "live_flight_checkout", reply
     view = reply["live_flight_checkout"]
     assert view["state"] == "offers", view
+    assert view["opened_at"] == r.store.clock().isoformat(timespec="microseconds").replace("+00:00", "Z")
     assert [q["destination"] for q in lane.searches] == ["NRT", "HND"]
     assert all(
         q["origin"] == "TPE" and q["adults"] == 1 and q["date_from"] == DAY for q in lane.searches

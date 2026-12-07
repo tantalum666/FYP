@@ -17,6 +17,7 @@ export type ConversationTurn = {
   historyId?: string;
   browserProposal?: string;
   hotelReview?: { id: string; chat: string };
+  hotelQuote?: string;
   catalogHandle?: import("./RealShopResults").CatalogHandle;
   turn_work?: import("./TurnWork").TurnWork;
   orderKey?: string;
@@ -32,6 +33,47 @@ export type ConversationTurn = {
   voiceGroup?: number;
   files?: Array<{ id: string; name: string }>;
 };
+
+export type ReplyAnchor = Pick<
+  ConversationTurn,
+  "id" | "voiceSession" | "voiceGroup" | "historyId"
+> & { at: string };
+
+export function spokenReplyAnchor(session: string, group?: number): ReplyAnchor {
+  const at = new Date().toISOString();
+  return group !== undefined && Number.isSafeInteger(group) && group >= 0
+    ? { id: `voice:${session}:${group}:assistant`, at, voiceSession: session, voiceGroup: group }
+    : { id: `review:${crypto.randomUUID()}`, at };
+}
+
+/** Find or place the reply associated with a tool receipt. */
+export function placeCardAtReply(
+  turns: ConversationTurn[],
+  anchor: ReplyAnchor | undefined,
+) {
+  if (!anchor) return { turns, reply: undefined };
+  const existing = turns.find((turn) => turn.role === "assistant" && (
+    turn.id === anchor.id ||
+    (anchor.historyId && (turn.id === anchor.historyId || turn.historyId === anchor.historyId))
+  ));
+  if (existing) return { turns, reply: existing };
+
+  const question = anchor.voiceSession === undefined ? -1 : turns.findIndex((turn) =>
+    turn.role === "user" && turn.voiceSession === anchor.voiceSession && turn.voiceGroup === anchor.voiceGroup
+  );
+  const at = question >= 0 ? turns[question].at ?? anchor.at : anchor.at;
+  const timestamp = Date.parse(at);
+  if (!Number.isFinite(timestamp)) return { turns, reply: undefined };
+  const later = turns.findIndex((turn) => {
+    const time = turn.at ? Date.parse(turn.at) : Number(turn.id);
+    return time > timestamp;
+  });
+  const index = question >= 0 ? question + 1 : later < 0 ? turns.length : later;
+  const reply: ConversationTurn = {
+    ...anchor, at, role: "assistant", body: "",
+  };
+  return { turns: [...turns.slice(0, index), reply, ...turns.slice(index)], reply };
+}
 
 type TimelineItem = { turn: ConversationTurn } | { finding: InitiativeFinding };
 export function conversationWithFindings(turns: ConversationTurn[], findings: InitiativeFinding[]): TimelineItem[] {

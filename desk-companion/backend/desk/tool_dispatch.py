@@ -68,7 +68,7 @@ class ToolDispatcher:
             message=owner_message(kind_for(code), self.language),
         )
 
-    def submit(self, event):
+    def submit(self, event, *, refusal=None):
         if self.closed:
             return
         # A queued result must keep its interruption fence even if its completed
@@ -132,6 +132,11 @@ class ToolDispatcher:
         grant = self.runtime.permissions.capture(self.principal, self.task_id) if self.principal else None
         call = Invocation(event, signature, grant=grant)
         self.calls[call_id] = call
+        if refusal is not None:
+            self._audit_reject(event, refusal["error"])
+            call.result = refusal
+            self._enqueue(event, refusal)
+            return
         call.task = asyncio.create_task(self._run(call))
 
     def _discard(self, result):

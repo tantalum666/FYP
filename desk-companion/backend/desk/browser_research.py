@@ -182,6 +182,9 @@ def status(runtime, arguments, *, session_hash=None):
     result["job"] = {
         k: job[k] for k in ("id", "state", "title", "error", "cancel_requested", "updated_at")
     }
+    if (job.get("result") or {}).get("query_failure") == "access_denied":
+        return {**result, "record_verified": False, "query_failure": "access_denied",
+                "message": "The website refused access. This lookup has no verified result."}
     if job["state"] != "succeeded" or not (job.get("result") or {}).get("verified"):
         result["record_verified"] = False
         if (job.get("result") or {}).get("owner_input") and job["state"] == "running":

@@ -69,6 +69,29 @@ _STAY_DETAILS = re.compile(
     r"入住|退房|房[间間]|住宿|国籍|國籍|\b(?:check[- ]?(?:in|out)|stay|room|nationality)\b",
     re.I,
 )
+_STAY_FOLLOW_UP = re.compile(
+    r"\d{1,2}\s*(?:月|号|號|日)|[一二三四五六七八九十]+\s*(?:月|号|號)|"
+    r"(?:\d+|[一两兩二三四])\s*(?:位|个|個|名)(?:成人|人|入住)|\b(?:nights?|guests?)\b",
+    re.I,
+)
+_WEBSITE_REQUEST = re.compile(
+    r"(?:打开|打開|访问|訪問|浏览|瀏覽|进入|進入|用|在|到|去|查)[^，。；！？\n]{0,16}(?:官网|官網|网站|網站|网页|網頁|浏览器|瀏覽器|https?://)"
+    r"|(?:官网|官網|网页|網頁)(?:上)?(?:查|看)|\b(?:open|visit|browse|use|check|on)\b.{0,40}"
+    r"(?:\b(?:website|official site|browser)\b|https?://)",
+    re.I,
+)
+_AVOID_WEBSITE = re.compile(
+    r"(?:不用|不要|别|別|唔好)[^，。；！？\n]{0,16}(?:官网|官網|网站|網站|网页|網頁|浏览器|瀏覽器)"
+    r"|\b(?:don.t|do not|avoid)\b.{0,25}\b(?:browser|website|official site)\b",
+    re.I,
+)
+BROWSER_TOOLS = frozenset({"browser_research_draft", "read_public_page"})
+USE_CONNECT = {
+    "error": "HOTEL_USE_NUITEE",
+    "message": "Use hotel_rate_search for this stay, or ask for the missing stay details. "
+               "Use a website when the owner asks to use that website.",
+    "saved": False,
+}
 _TEST_CONTINUATION = re.compile(
     r"(?:(?:那(?:就|么|麼)?|我[们們]|先|就|[请請]|[帮幫]我|好的?)[\s,，]*)*"
     r"(?:[走跑做来來试試](?:一遍|一轮|一輪|一下|一次|个|個)?)?"
@@ -85,6 +108,26 @@ _BARE_HOTEL_TEST = re.compile(
 
 def _test_continuation(words):
     return bool(_TEST_CONTINUATION.fullmatch(words.strip(" .,，。!！?？")))
+
+
+def prefers_connect(words, recent_turns=()):
+    if _WEBSITE_REQUEST.search(words) and not _AVOID_WEBSITE.search(words):
+        return False
+    if _HOTEL_TOPIC.search(words):
+        return True
+    if not (_STAY_DETAILS.search(words) or _STAY_FOLLOW_UP.search(words)):
+        return False
+    for turn in recent_turns:
+        prior = turn.get("text", turn.get("body", ""))
+        if turn.get("role") != "user":
+            continue
+        if _WEBSITE_REQUEST.search(prior) and not _AVOID_WEBSITE.search(prior):
+            return False
+        if _HOTEL_TOPIC.search(prior):
+            return True
+        if not (_STAY_DETAILS.search(prior) or _STAY_FOLLOW_UP.search(prior)):
+            break
+    return False
 
 
 def follow_up(runtime, payload, principal, chat):
