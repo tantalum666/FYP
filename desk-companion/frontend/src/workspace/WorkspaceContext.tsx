@@ -95,9 +95,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     live.current = true;
     void refresh();
+    let visibleSince = 0;
     const tick = () => {
       if (!document.hidden) {
-        const age = Date.now() - lastSuccess.current;
+        const age = Date.now() - Math.max(lastSuccess.current, visibleSince);
         if (age > 2500) setStale(true);
         if (age > requestDeadline("/workspace") + 1500) setVerifying(true);
         void refresh();
@@ -110,8 +111,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       tick();
     };
     const onVisibility = () => {
-      if (!document.hidden && Date.now() - lastSuccess.current > 2500) revalidate();
-      else tick();
+      if (document.hidden) return;
+      // Background tabs skip polling. Check the saved owner immediately on
+      // return, without treating the unpolled interval as a failed connection.
+      visibleSince = Date.now();
+      if (visibleSince - lastSuccess.current > 2500) setStale(true);
+      void refresh();
     };
     const onOffline = () => { snapshotEpoch.current++; setOffline(true); setStale(true); };
     const timer = setInterval(tick, 1500);

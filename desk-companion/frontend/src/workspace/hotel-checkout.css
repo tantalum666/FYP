@@ -1,0 +1,62 @@
+.hotel-options {
+  display: grid;
+  gap: 6px;
+  margin-block: 8px 2px;
+}
+
+.hotel-checkout .hotel-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 11px;
+  text-align: left;
+  line-height: 1.35;
+}
+
+.hotel-option-name {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hotel-option-price {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hotel-option-hint {
+  font-size: .85em;
+  opacity: .78;
+}
+
+.hotel-checkout-issue {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.hotel-nationality {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hotel-nationality input {
+  width: 4em;
+}
+
+@media (max-width: 440px) {
+  .hotel-checkout .hotel-option {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  .hotel-option > svg {
+    display: none;
+  }
+}

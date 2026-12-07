@@ -195,6 +195,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
         return result
     if result := calendar_handoff.turn(runtime.flight_bookings, payload, principal, chat):
         return result
+    if result := hotel_rates.follow_up(payload, principal, chat):
+        return result
     if result := preferences.chat_turn(runtime, payload, principal, chat):
         return result
     if result := live_chat.turn(runtime, payload, principal, chat, key=key):
@@ -547,7 +549,9 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         instructions.append(
             "Use hotel_rate_search for a hotel price or availability request. Ask for missing check-in, "
             "check-out, destination, adults or traveller nationality. Never infer nationality from language "
-            "or location. This query supports one room and prices in HKD."
+            "or location. Keep a named hotel as hotel_name in English when the owner specifies "
+            "a property. When the owner asks to test the same hotel request, carry its existing "
+            "destination, hotel, dates and guests forward. This query supports one room and prices in HKD."
         )
     if public_market == "catalogue" and "public_shop_search" in tools:
         instructions.append("The owner asked for real retail products. Use public_shop_search at the official Shopify Global Catalog with only product keywords, the chosen country and currency, and an explicit unit-price ceiling. Delivery and taxes are determined later. The returned merchant handoff is separate from an order.")

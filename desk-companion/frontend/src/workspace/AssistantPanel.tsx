@@ -405,6 +405,15 @@ export function AssistantPanel({
   useEffect(() => {
     if (suspended) setMediaOpen(null);
   }, [suspended]);
+  useEffect(() => {
+    const stopBackgroundVision = () => {
+      if (!document.hidden) return;
+      setMediaOpen(null);
+      audio.current?.stopVision();
+    };
+    document.addEventListener("visibilitychange", stopBackgroundVision);
+    return () => document.removeEventListener("visibilitychange", stopBackgroundVision);
+  }, []);
   const speechText = useRef({ user: "", assistant: "" });
   const activityReading = useRef(false);
   const reading = useRef(false);

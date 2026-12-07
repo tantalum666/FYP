@@ -27,13 +27,18 @@ class HotelRateQuery(StrictModel):
     checkout: date
     adults: int = Field(ge=1, le=8, strict=True, description="Number of adults sharing one room.")
     nationality: str = Field(pattern=r"^[A-Z]{2}$", description="ISO nationality code supplied by the traveller.")
+    hotel_name: str | None = Field(
+        default=None, min_length=1, max_length=120,
+        description="Named hotel in English, only when the traveller asks for a specific property.",
+    )
 
     @model_validator(mode="after")
     def stay(self):
         if not 1 <= (self.checkout - self.checkin).days <= 30:
             raise ValueError("Choose a stay of one to thirty nights")
-        if not self.city.strip() or not re.fullmatch(r"[^<>/\\\r\n]{1,80}", self.city):
-            raise ValueError("Enter a city name")
+        for name in (self.city, self.hotel_name):
+            if name is not None and (not name.strip() or not re.fullmatch(r"[^<>/\\\r\n]+", name)):
+                raise ValueError("Enter a city or hotel name")
         return self
 
 
@@ -54,6 +59,29 @@ _STAY_DETAILS = re.compile(
     r"入住|退房|房[间間]|住宿|国籍|國籍|\b(?:check[- ]?(?:in|out)|stay|room|nationality)\b",
     re.I,
 )
+_TEST_CONTINUATION = re.compile(
+    r"(?:(?:那(?:就|么|麼)?|我[们們]|先|就|[请請]|[帮幫]我|好的?)[\s,，]*)*"
+    r"(?:[走跑做来來试試](?:一遍|一轮|一輪|一下|一次|个|個)?)?"
+    r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)(?:模式|流程|一遍|一下|吧)?"
+    r"|(?:switch to |use |let['’]s (?:do|run) (?:a )?)?(?:the )?(?:sandbox|test)(?: mode| run)?",
+    re.I,
+)
+
+
+def _test_continuation(words):
+    return bool(_TEST_CONTINUATION.fullmatch(words.strip(" .,，。!！?？")))
+
+
+def follow_up(payload, principal, chat):
+    if (
+        not chat or not principal or principal.get("kind") != "owner"
+        or payload.selected_commerce_card or payload.flight_review or payload.shopping_review
+        or payload.attachment_ids or chat.attachment_ids or not _test_continuation(payload.message)
+    ):
+        return None
+    if query := chat.preceding_hotel():
+        return {"hotel_rate_query": query, "saved": False}
+    return None
 
 
 def _production_requested(words):
@@ -73,8 +101,15 @@ def _sample(words):
 
 
 def _sandbox_for_turn(words, chat):
-    if _production_requested(words) or _HOTEL_TOPIC.search(words):
-        return _sample(words)
+    if _production_requested(words):
+        return False
+    if _sample(words):
+        return True
+    testing = _test_continuation(words)
+    if testing and chat and chat.preceding_hotel():
+        return True
+    if _HOTEL_TOPIC.search(words) and not _STAY_DETAILS.search(words):
+        return False
     # A reply with dates or guests can complete the same hotel request.
     # Stop at the latest hotel request or an intervening unrelated exchange.
     continuing_stay = False
@@ -83,10 +118,13 @@ def _sandbox_for_turn(words, chat):
         if item.get("role") == "assistant":
             continuing_stay = bool(_STAY_DETAILS.search(text))
         elif item.get("role") == "user":
-            if _HOTEL_TOPIC.search(text) or _production_requested(text):
-                return _sample(text)
+            if _HOTEL_TOPIC.search(text):
+                return testing or _sample(text)
+            if _production_requested(text):
+                return False
             if not continuing_stay:
                 break
+            testing = testing or _test_continuation(text)
             continuing_stay = False
     return False
 
@@ -94,6 +132,12 @@ def _sandbox_for_turn(words, chat):
 def _list(obj, field):
     result = obj.get(field) if isinstance(obj, dict) else None
     return result if isinstance(result, list) else []
+
+
+def supplier_error(payload):
+    error = payload.get("error") if isinstance(payload, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if type(code) is int else None
 
 
 class HotelRates:
@@ -115,9 +159,17 @@ class HotelRates:
                     raise DomainError("HOTEL_RATES_UNAVAILABLE", 502)
                 body.extend(block)
         value = json.loads(body)
+        if endpoint == "hotels/rates" and supplier_error(value) == 2001:
+            return None
         if not isinstance(value, dict) or not isinstance(value.get("data"), list):
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502)
         return value
+
+    def _client(self, keys):
+        return httpx.Client(
+            base_url=API + "/", headers={"X-API-Key": keys["private"]},
+            trust_env=False, follow_redirects=False, timeout=15, transport=self.transport,
+        )
 
     def search(self, query, *, sandbox):
         profile = self.profiles[sandbox]
@@ -128,13 +180,13 @@ class HotelRates:
             )
         version = hashlib.sha256(keys["private"].encode()).hexdigest()
         try:
-            with httpx.Client(
-                base_url=API + "/", headers={"X-API-Key": keys["private"]},
-                trust_env=False, follow_redirects=False, timeout=15, transport=self.transport,
-            ) as client:
-                listings = self._request(client, "GET", "data/hotels", params={
+            with self._client(keys) as client:
+                filters = {
                     "cityName": query.city.strip(), "countryCode": query.country, "limit": 8,
-                })
+                }
+                if query.hotel_name:
+                    filters["hotelName"] = query.hotel_name.strip()
+                listings = self._request(client, "GET", "data/hotels", params=filters)
                 names = {}
                 for hotel in listings["data"][:8]:
                     if not isinstance(hotel, dict):
@@ -146,15 +198,34 @@ class HotelRates:
                         and str(hotel.get("country", "")).upper() == query.country
                     ):
                         names[ident] = " ".join(label.split())[:120]
-                if not names:
-                    return version, []
-                rates = self._request(client, "POST", "hotels/rates", json={
-                    "hotelIds": list(names), "currency": "HKD", "guestNationality": query.nationality,
-                    "checkin": query.checkin.isoformat(), "checkout": query.checkout.isoformat(),
-                    "occupancies": [{"adults": query.adults}], "timeout": 10, "maxRatesPerHotel": 8,
-                })
+                stay = query.model_dump(mode="json")
+                return version, self._rates(client, names, stay, query.nationality, sandbox)
         except (httpx.HTTPError, ValueError) as error:
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502) from error
+
+    def refresh_option(self, keys, stay, nationality, option):
+        try:
+            with self._client(keys) as client:
+                rows = self._rates(
+                    client, {option["hotel"]: option["name"]}, stay, nationality,
+                    sandbox=True, bookable=True,
+                )
+        except (httpx.HTTPError, ValueError) as error:
+            raise DomainError("HOTEL_RATES_UNAVAILABLE", 502) from error
+        if not rows:
+            raise DomainError("HOTEL_RATE_UNAVAILABLE", 409)
+        return rows[0]
+
+    def _rates(self, client, names, stay, nationality, sandbox, *, bookable=False):
+        if not names:
+            return []
+        rates = self._request(client, "POST", "hotels/rates", json={
+            "hotelIds": list(names), "currency": "HKD", "guestNationality": nationality,
+            "checkin": stay["checkin"], "checkout": stay["checkout"],
+            "occupancies": [{"adults": stay["adults"]}], "timeout": 10, "maxRatesPerHotel": 8,
+        })
+        if rates is None:
+            return []
         # The published response marks sandbox results; never present them as live prices.
         marker = rates.get("sandbox")
         if (sandbox and marker is not True) or (not sandbox and marker is not None and marker is not False):
@@ -177,11 +248,13 @@ class HotelRates:
                 offer = room.get("offerId")
                 if not isinstance(offer, str) or not re.fullmatch(r"[A-Za-z0-9_=.\-]{1,24000}", offer):
                     offer = None
+                if bookable and not offer:
+                    continue
                 candidate = {"amount_minor": price, "name": names[ident], "offer": offer, "hotel": ident}
                 previous = prices.get(ident)
                 if not previous or (price, not offer) < (previous["amount_minor"], not previous["offer"]):
                     prices[ident] = candidate
-        return version, sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"]))[:5]
+        return sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"].casefold()))[:5]
 
 
 ERRORS = {
@@ -203,6 +276,8 @@ def present(runtime, principal, payload, request, *, chat=None, key=None):
     sandbox = _sandbox_for_turn(payload.message, chat)
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
+    if chat and key:
+        chat.hotel_turn = key, query.model_dump(mode="json")
     try:
         version, options = runtime.hotel_rates.search(query, sandbox=sandbox)
     except DomainError as error:
@@ -214,6 +289,11 @@ def present(runtime, principal, payload, request, *, chat=None, key=None):
         "Nuitée sandbox hotel quotes" if sandbox else "Nuitée hotel search quotes"
     )
     if not options:
+        if query.hotel_name:
+            return reply(
+                f"{label}。{query.hotel_name} 在指定日期暂无可核对的报价。"
+                if zh else f"{label}. No verifiable rate for {query.hotel_name} on these dates."
+            )
         return reply(f"{label}。指定日期内暂无可展示的房价。" if zh else f"{label}. No displayable rates were returned.")
     dates = f"{query.checkin.isoformat()} → {query.checkout.isoformat()}"
     party = f"1 间房 · {query.adults} 位成人" if zh else f"1 room · {query.adults} adult(s)"

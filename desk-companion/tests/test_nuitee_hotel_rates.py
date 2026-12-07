@@ -156,3 +156,30 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
     assert key not in capsys.readouterr().out
     assert credentials(path, production=True) == {"private": key}
     assert credentials(path) is None
+
+
+def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "hotel_name": "Fixture Harbour"})]
+    received = []
+
+    def supplier(req):
+        assert req.headers["x-api-key"].startswith("sand_")
+        received.append(req.method)
+        if req.method == "GET":
+            assert req.url.params["hotelName"] == "Fixture Harbour"
+            return catalogue(req)
+        assert json.loads(req.content)["checkin"] == QUERY["checkin"]
+        return rates(1200)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    live = send(client, "香港的 Fixture Harbour 酒店，19号入住21号离店，1位成人，国籍代码HK", "hotel")
+    assert "生产密钥" in live["message"] and not received
+    model_requests = len(model.requests)
+    demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
+    assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
+    assert received == ["GET", "POST"] and len(model.requests) == model_requests
+
+    # A short test instruction in a different conversation has no effect on this stay.
+    send(client, "那我们走一遍测试", "different-chat")
+    assert len(received) == 2
