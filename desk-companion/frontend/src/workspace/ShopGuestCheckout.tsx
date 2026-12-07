@@ -98,6 +98,7 @@ export function ShopGuestCheckout({
   currency,
   expires,
   existingQuantity,
+  requestedQuantity,
   t,
   recheck,
 }: {
@@ -107,10 +108,11 @@ export function ShopGuestCheckout({
   currency: string;
   expires: number;
   existingQuantity?: number | null;
+  requestedQuantity?: number;
   t: Translate;
   recheck: () => void;
 }) {
-  const [quantity, setQuantity] = useState(String(existingQuantity ?? 1));
+  const [quantity, setQuantity] = useState(String(existingQuantity ?? requestedQuantity ?? 1));
   const [busy, setBusy] = useState(!!existingQuantity);
   const [checkout, setCheckout] = useState<SellerCheckout | null>(null);
   const [error, setError] = useState("");

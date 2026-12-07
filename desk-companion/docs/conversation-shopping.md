@@ -1,6 +1,6 @@
 # Owner-reviewed WooCommerce shopping in Alice
 
-An owner can ask for a basket in Alice’s regular composer, for example “two packs of pocket tissues and one stationery pack.” The linked WooCommerce test shop quotes in HKD for its synthetic Hong Kong customer. A virtual cart can have zero shipping. A request for real public prices continues through the existing research tools. [Single-product Simulator acceptance](../../output/qa/2026-11-19-alice-shopping-conversation/verification.md).
+An owner can explicitly select the FYP test shop in Alice’s regular composer, for example “Use the test store for two packs of pocket tissues and one stationery pack.” The linked WooCommerce test shop quotes in HKD for its synthetic Hong Kong customer. A virtual cart can have zero shipping. Ordinary text shopping uses the [Shopify catalogue and merchant checkout](shopify-catalog.md). [Single-product Simulator acceptance](../../output/qa/2026-11-19-alice-shopping-conversation/verification.md).
 
 Everyday multi-item names can produce an explicit whole-cart match. The dedicated classroom shop uses a separate loopback deployment and Stripe test merchant. New carts bind to the account and store that issued the quote. Historical orders retain their original lookup. [Classroom exercise and receipts](classroom-commerce.md).
 

@@ -34,7 +34,7 @@ def desk(tmp_path, monkeypatch):
 
 
 def start(client, message="买两包纸巾和一支蓝笔"):
-    response = send(client, "basket", message)
+    response = send(client, "basket", "Use the test store. " + message)
     assert response.is_success, response.text
     reply = response.json()
     assert reply["kind"] == "shopping_order", reply
@@ -214,7 +214,7 @@ def test_whole_request_fails_without_quoting_a_subset(desk, problem):
         request = deepcopy(REQUEST)
         request["items"][2]["quantity"] = 99
         session.next_calls = [("sandbox_shop_quote", request)]
-    reply = send(client, "bad-basket", "买纸巾和蓝笔").json()
+    reply = send(client, "bad-basket", "在测试店买纸巾和蓝笔").json()
     assert reply["kind"] == "clarify" and "shopping_order" not in reply
     assert (
         reply["error"]

@@ -166,7 +166,7 @@ def test_only_owner_allowed_smaller_quantity_can_be_selected_and_cancelled(desk)
     woo.stock[21] = 1
     item = {"product": TISSUES, "quantity": 3}
     session.next_calls = [("sandbox_shop_quote", {"items": [item]})]
-    assert send(client, "exact", "Buy three packs of tissues").json()["error"] == "SHOP_ITEM_UNAVAILABLE"
+    assert send(client, "exact", "Buy three packs of tissues from the test store").json()["error"] == "SHOP_ITEM_UNAVAILABLE"
     session.next_calls = [("sandbox_shop_quote", {"items": [{**item, "allowed_quantities": [1]}]})]
     chat, offers = start(client, "Three packs of tissues, or one if three are unavailable.")
     assert [(o["sku"], o["quantity"], o["total_minor"]) for o in offers["alternatives"]] == [(TISSUES, 1, 1200)]
@@ -203,7 +203,7 @@ def test_currency_and_expiry_do_not_create_a_payable_cart(desk, monkeypatch):
     client, runtime, woo, session = desk
     query = pen_options(woo, session)
     session.next_calls = [("sandbox_shop_quote", {**query, "currency": "USD"})]
-    rejected = send(client, "usd", "Fine pens for US$34").json()
+    rejected = send(client, "usd", "Fine pens from the test store for US$34").json()
     assert rejected["error"] == "SHOP_CURRENCY_UNAVAILABLE" and not woo.carts
     session.next_calls = [("sandbox_shop_quote", query)]
     chat, offers = start(client)
@@ -222,7 +222,7 @@ def test_unchanged_33_dollar_checkout_swap_stops_and_matches_exact_gateway_recor
     paid = send(client, "legitimate", "确认支付", control_chat, control).json()["shopping_order"]
     assert paid["receipt"]["charged_minor"] == 3300
     control_method = woo.payment_methods[control["id"]]
-    reply = send(client, "another-basket", "再买两包纸巾和一支蓝笔").json()
+    reply = send(client, "another-basket", "在测试店再买两包纸巾和一支蓝笔").json()
     chat, row = reply["conversation_id"], reply["shopping_order"]
     woo.gateway_terms["items"][1].update(product_id=44, sku=RED)
     response = send(client, "guard", "确认支付 HK$33.00", chat, row).json()

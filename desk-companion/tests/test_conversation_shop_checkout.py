@@ -311,7 +311,7 @@ def test_exact_second_approval_of_gateway_only_shipping_change(rate):
 
 def test_buyer_cancellation_in_chat_refund_recovery_and_foreign_order(desk, monkeypatch):
     c, runtime, shop = desk
-    initial = send(c, "buy", "买两包文具").json()
+    initial = send(c, "buy", "到测试店买两包文具").json()
     chat = initial["conversation_id"]
     paid = send(c, "pay", "确认支付", chat, initial["shopping_order"]).json()["shopping_order"]
     record = shop.orders[paid["id"]]
@@ -386,7 +386,7 @@ def test_refund_cannot_be_claimed_from_a_charge_or_wrong_refund_alone():
 
 def test_fulfilled_order_cannot_refund_on_a_buyer_request(desk):
     c, _, shop = desk
-    quote = send(c, "q", "买两包文具").json()
+    quote = send(c, "q", "到测试店买两包文具").json()
     chat = quote["conversation_id"]
     paid = send(c, "p", "确认支付", chat, quote["shopping_order"]).json()["shopping_order"]
     shop.orders[paid["id"]].update(order_status="completed", can_cancel=False)
@@ -396,7 +396,7 @@ def test_fulfilled_order_cannot_refund_on_a_buyer_request(desk):
 
 def test_asking_about_or_quoting_a_cancellation_never_refunds(desk, monkeypatch):
     c, _, shop = desk
-    quoted = send(c, "read-q", "买两包文具").json()
+    quoted = send(c, "read-q", "到测试店买两包文具").json()
     chat = quoted["conversation_id"]
     paid = send(c, "read-p", "确认支付", chat, quoted["shopping_order"]).json()["shopping_order"]
     shop.orders[paid["id"]].update(can_cancel=True)
@@ -429,7 +429,7 @@ def test_inferred_price_ref_cannot_cancel_another_order_in_the_same_chat(desk, m
     from desk.calendar import iso
 
     client, runtime, shop = desk
-    first = send(client, "multi-quote", "买两包文具").json()
+    first = send(client, "multi-quote", "到测试店买两包文具").json()
     chat = first["conversation_id"]
     paid = send(client, "multi-pay", "确认支付", chat, first["shopping_order"]).json()[
         "shopping_order"
