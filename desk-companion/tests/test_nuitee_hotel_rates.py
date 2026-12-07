@@ -1,4 +1,5 @@
 import importlib.util
+import asyncio
 import json
 from pathlib import Path
 import sys
@@ -293,3 +294,100 @@ def test_structured_test_mode_carries_to_the_next_query_without_repeating_it(tmp
     model.next_calls = [("hotel_rate_search", {**QUERY, "checkin": "2030-04-20", "environment": "production"})]
     real = send(client, "现在要看能订得到的价钱了。", "explicit-switch", follow["conversation_id"])
     assert "Nuitée 酒店查询报价" in real["message"] and calls == [True] * 4 + [False] * 2
+
+
+def test_hotel_details_use_connect_unless_the_owner_names_a_website(tmp_path, monkeypatch):
+    c, runtime, model = start(tmp_path, monkeypatch)
+    runtime.jobs.computer_use.enabled = True
+    model.next_calls = []
+    model.final = "你打算哪天入住、哪天退房？"
+    first = send(c, "帮我订广州的W酒店", "hotel-w")
+    names = set(t["name"] for t in model.creations[-1]["agent"]["tools"])
+    assert "hotel_rate_search" in names and "browser_research_draft" not in names
+    send(c, "19号入住，21号离店，一位成人，中国国籍", "hotel-dates", first["conversation_id"])
+    names = set(t["name"] for t in model.creations[-1]["agent"]["tools"])
+    assert "hotel_rate_search" in names and "browser_research_draft" not in names
+    send(c, "请打开万豪官网查广州W酒店", "explicit-site", first["conversation_id"])
+    names = set(t["name"] for t in model.creations[-1]["agent"]["tools"])
+    assert "browser_research_draft" in names
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_voice_hotel_uses_the_same_connector_instead_of_opening_a_browser(tmp_path, monkeypatch, sandbox):
+    from desk.app import COOKIE
+    from desk.openai_live import OPENAI_LIVE_ENDPOINT
+    from desk.voice import VoiceConfig
+    from voice_fixtures import Provider, Socket
+
+    c, runtime, _ = start(tmp_path, monkeypatch)
+    query = {**QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "W Guangzhou",
+             "nationality": "CN", "environment": "sandbox" if sandbox else "production"}
+    calls = []
+
+    def supplier(request):
+        calls.append(request.method)
+        if request.method == "GET":
+            assert request.url.params["hotelName"] == "W Guangzhou"
+            return httpx.Response(200, json={"data":[{"id":"lp123","name":"W Guangzhou","country":"CN"}]})
+        p = rates(1300).json()
+        p["data"][0]["roomTypes"][-1]["offerId"] = "test-room"
+        return httpx.Response(200, json=p)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    runtime.jobs.computer_use.enabled = True
+    service = runtime.voice
+    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin")
+
+    async def play_turn():
+        class Live(Provider):
+            async def send(self, raw):
+                event = json.loads(raw)
+                self.sent.append(event)
+                if event["type"] == "session.start":
+                    self.queue.put_nowait({"type": "session.started"})
+                if event["type"] == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 2}})
+
+        provider = Live()
+
+        def speak():
+            words = "帮我查广州W酒店，19号到21号，一个人，中国国籍"
+            if sandbox:
+                words += "，我想用测试酒店。"
+            provider.queue.put_nowait({"type": "session.input_transcript.delta", "delta": words,
+                                       "start_ms":100, "end_ms":1200})
+            def event(body):
+                provider.queue.put_nowait({"type":"response.event", "delegation_id":"dlg", "event":body})
+            event({"type":"response.created", "response":{"id":"quote-1"}})
+            for name, identity, args in (
+                ("browser_research_draft", "browser", {"title":"W Guangzhou",
+                 "goal":"Check room rates", "start_url":"https://example.com"}),
+                ("hotel_rate_search", "rates", query),
+            ):
+                event({"type":"response.function_call_arguments.done", "name":name,
+                       "arguments":json.dumps(args), "call_id":identity, "response_id":"quote-1"})
+            event({"type":"response.completed", "response":{"id":"quote-1","status":"completed",
+                   "usage":{"input_tokens":1,"output_tokens":1}}})
+
+        class Browser(Socket):
+            async def send_json(self, event):
+                await super().send_json(event)
+                if event["type"] == "hotel_checkout":
+                    self.queue.put_nowait({"type":"stop"})
+
+        browser = Browser(when_ready=speak)
+        service.connector = lambda *args, **kwargs: provider
+        who = {"kind": "owner", "session": c.cookies[COOKIE]}
+        principal = service.consume(service.ticket(who)["ticket"])
+        await asyncio.wait_for(service.run(browser, principal, "zh"), timeout=7)
+        card, = [event for event in browser.messages if event["type"] == "hotel_checkout"]
+        intake, = [event for event in browser.messages if event["type"] == "transcript"]
+        assert card["caption_group"] == intake["caption_group"]
+        assert all(event["type"] != "proposal" for event in browser.messages)
+        assert ("沙盒酒店报价" if sandbox else "生产密钥") in card["message"]
+        assert bool(card.get("hotel_checkout")) == sandbox
+
+    asyncio.run(play_turn())
+    assert calls == (["GET", "POST"] if sandbox else [])
+    with runtime.store.connection() as db:
+        assert db.execute("SELECT outcome FROM tool_calls WHERE tool='browser_research_draft'").fetchone()[0] == "HOTEL_USE_NUITEE"

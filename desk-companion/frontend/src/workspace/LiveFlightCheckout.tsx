@@ -68,6 +68,7 @@ function quoteLabel(option: FareDisplay, t: Translate) {
 }
 export type LiveCheckout = {
   id?: string;
+  opened_at?: string;
   version?: number;
   state: string;
   provider?: "letsfg" | "nuitee_sandbox" | "nuitee_production";

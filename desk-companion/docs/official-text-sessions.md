@@ -1,5 +1,11 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 7 December · Travel cards and website lookup outcomes
+
+The typed and spoken hotel routes use the same Nuitée rates tool. A normal request and its stay details keep that source. A website lookup requires an explicit website request from the owner. The desktop reports the live or sandbox result from Nuitée and shows the sandbox hotel review in the originating reply. Flight cards use their originating reply or spoken caption group and keep their place when a supplier update arrives. A reopened justified review matches its saved reply or uses the recorded request time.
+
+A managed browser can return a readable report that documents a refused lookup. Such a refusal appears as a visible search failure on the original action card. The underlying browser report remains available as evidence.
+
 ## 7 December · Hotel language and reply timing
 
 Free-form hotel requests and partial follow-ups use the configured text model and its hotel lookup function. The function's typed environment carries whether the user wants a rehearsal or real prices. An explicit shortcut with verified stay details can reuse them on the desk. When opened, turn details show the desk shortcut or the OpenAI session with its model, and the Nuitée lookup when it runs. OpenAI timing measures the submitted session work up to an observed result. The recorded Nuitée time covers the subsequent hotel lookup.

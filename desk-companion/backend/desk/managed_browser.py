@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from dataclasses import replace
 
 from .application_runtime import read_regular
@@ -20,6 +21,31 @@ from .provider_policy import OPENAI_BROWSER_MODELS
 from .openai_spend import HOSTED_BROWSER, TEXT_SESSION, managed_estimate, token_estimate
 from .managed_browser_auth import ManagedBrowserAuth
 from .store import DomainError, encode
+
+
+_ACCESS_DENIED = re.compile(
+    r"\b(?:returned|showed|displayed|received|encountered)[^.!?\n]{0,45}\b(?:access denied|403 forbidden)\b"
+    r"|(?:官网|網站|网站|网页|網頁|页面|頁面)[^。！？\n]{0,25}(?:拒绝访问|拒絕存取|访问被拒|訪問被拒)",
+    re.I,
+)
+_RESULT_MISSING = re.compile(
+    r"\bbefore I could (?:search|check|verify|look)|\b(?:availability|rates?) (?:remains?|are|is) unknown"
+    r"|\b(?:could not|couldn.t|unable to) (?:search|check|verify|find|access|read)"
+    r"|(?:未能|不能|无法|無法|未查到|没有查到)(?:查|核实|核實|读取|讀取|结果|結果|报价|報價|房价|房價)",
+    re.I,
+)
+
+
+def managed_query_failure(result):
+    """A verified report can still explicitly document a blocked lookup."""
+    if not result or result.get("quality") != "not_goal_completion":
+        return None
+    receipt = result.get("readback") or {}
+    report = receipt.get("report")
+    if not receipt.get("quote") and isinstance(report, str):
+        if _ACCESS_DENIED.search(report) and _RESULT_MISSING.search(report):
+            return "access_denied"
+    return None
 
 
 class ManagedBrowserExecutor(ComputerUseExecutor):

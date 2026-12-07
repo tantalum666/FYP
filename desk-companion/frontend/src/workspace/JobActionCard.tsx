@@ -1,4 +1,4 @@
-import { Check, FileText, LoaderCircle, Hand, Monitor } from "lucide-react";
+import { Check, CircleAlert, FileText, LoaderCircle, Hand, Monitor } from "lucide-react";
 import { useState } from "react";
 import { ApiError, errorText } from "../api";
 import type { Translate } from "../types";
@@ -50,6 +50,7 @@ export function JobActionCard({
   const [exportError, setExportError] = useState<unknown>(null);
   const application = isApplicationAction(job.action);
   const computer = job.action === "computer_use";
+  const accessDenied = computer && job.result?.query_failure === "access_denied";
   const connector =
     job.request.quote_request?.kind === "flight" &&
     job.request.quote_request.provider === "kiwi";
@@ -79,11 +80,13 @@ export function JobActionCard({
       : t("Desk Companion notes", "Desk Companion 笔记");
   return (
     <article
-      className={`assistant-action-card state-${job.state}`}
+      className={`assistant-action-card state-${accessDenied ? "failed" : job.state}`}
       aria-label={job.request.title}
     >
       <header>
-        {signingIn || (computer && job.result?.outcome === "needs_owner") ? (
+        {accessDenied ? (
+          <CircleAlert size={18} />
+        ) : signingIn || (computer && job.result?.outcome === "needs_owner") ? (
           <Hand size={18} />
         ) : job.state === "succeeded" ? (
           <Check size={18} />
@@ -96,7 +99,9 @@ export function JobActionCard({
         )}
         <div>
           <span className="action-state">
-            {signingIn
+            {accessDenied
+              ? t("Search failed", "查询失败")
+              : signingIn
               ? t("Waiting for sign-in", "等待登录")
               : job.state === "review"
                 ? t("Permission needed", "需要你的允许")
@@ -113,6 +118,12 @@ export function JobActionCard({
           <h4>{job.request.title}</h4>
         </div>
       </header>
+      {accessDenied && (
+        <p role="status" aria-live="polite">
+          {t("The website refused access. Alice could not verify this search result.",
+             "网站拒绝访问，Alice 没有核实到这次查询的结果。")}
+        </p>
+      )}
       {!application && !computer && (
         <p>
           {writing
@@ -349,14 +360,19 @@ export function JobActionCard({
           <><CommerceQuote quote={job.result.readback.quote} t={t} />
             {connector && job.result.readback.quote.offer && onBuyFlight && <button type="button" className="secondary" disabled={busy || !fresh} onClick={()=>onBuyFlight(job.id)}>{t("Prepare purchase", "准备购买这张机票")}</button>}</>
         ) : (
-          job.result.readback?.report && (
+          job.result.readback?.report && (accessDenied ? (
+            <details className="computer-use-report">
+              <summary>{t("Browser report", "浏览报告")}</summary>
+              <p>{job.result.readback.report}</p>
+            </details>
+          ) : (
             <section
               className="computer-use-report"
               aria-label={t("Research result", "查找结果")}
             >
               <p>{job.result.readback.report}</p>
             </section>
-          )
+          ))
         ))}
       {application &&
         step &&

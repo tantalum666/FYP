@@ -1,6 +1,6 @@
 """Show spoken purchase requests in the same owner review used by typed chat."""
 
-from . import hkd, shopify_catalogue
+from . import hkd, hotel_rates, shopify_catalogue
 from .flight_booking import live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
@@ -10,7 +10,7 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = set()
+    names = {"hotel_rate_search"}
     if runtime.shop_orders.enabled:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
@@ -44,15 +44,30 @@ def flight_follow_up(runtime, principal, chat, key, words, lang):
 
 
 def prepare(runtime, principal, chat, call_key, result, words, lang):
-    tool = ("sandbox_shop_quote" if "shop_quote" in result else
-            "sandbox_shop_revise" if "shop_revision_request" in result else "live_flight_search")
+    if "hotel_rate_query" in result:
+        tool = "hotel_rate_search"
+    else:
+        tool = ("sandbox_shop_quote" if "shop_quote" in result else
+                "sandbox_shop_revise" if "shop_revision_request" in result else "live_flight_search")
     if (
         tool not in quote_tools(runtime, principal)
         or not chat
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if "shop_quote" in result or "shop_revision_request" in result:
+    if tool == "hotel_rate_search":
+        from .assistant import AssistantMessage
+
+        payload = AssistantMessage(message=words.strip()[:3000] or "Hotel rates",
+                                   language=lang, task_id=chat.task_id)
+        hotel = hotel_rates.present(runtime, principal, payload, result["hotel_rate_query"],
+                                    chat=chat, key=call_key)
+        sentence = spoken = hotel["message"]
+        row = {"state": hotel["kind"]}
+        event = {"type": "hotel_checkout"}
+        if hotel.get("hotel_checkout"):
+            event["hotel_checkout"] = hotel["hotel_checkout"]
+    elif "shop_quote" in result or "shop_revision_request" in result:
         if shopify_catalogue.seller_intent(words) is not None:
             raise DomainError("SHOP_DIFFERENT_SELLER", 409)
         if "shop_quote" in result:

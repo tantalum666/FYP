@@ -4,8 +4,53 @@ import {
   appendLiveTranscript,
   asksApprovalStatus,
   latestAssistantReply,
+  placeCardAtReply,
   type ConversationTurn,
 } from "../src/workspace/conversationTranscript.ts";
+
+test("a late flight review belongs to its original spoken question", () => {
+  let turns: ConversationTurn[] = [];
+  for (const [caption_group, role, text] of [
+    [1, "user", "广州飞温哥华"],
+    [2, "user", "我想订广州的酒店"],
+    [2, "assistant", "哪天入住？"],
+    [3, "user", "我想买个 U 盘"],
+    [3, "assistant", "你想要多大的容量？"],
+  ] as const)
+    turns = appendLiveTranscript(turns, "voice-test", { caption_group, role, text });
+  const anchor = {
+    id: "voice:voice-test:1:assistant", voiceSession: "voice-test", voiceGroup: 1,
+    at: new Date().toISOString(),
+  };
+  let placed = placeCardAtReply(turns, anchor);
+  assert.equal(placed.turns[1], placed.reply);
+  assert.equal(latestAssistantReply(placed.turns), "你想要多大的容量？");
+  turns = appendLiveTranscript(turns, "voice-test",
+    { caption_group: 1, role: "assistant", text: "这是广州飞温哥华的价格" });
+  placed = placeCardAtReply(turns, anchor);
+  assert.equal(placed.reply?.body, "这是广州飞温哥华的价格");
+  assert.equal(placed.turns[1], placed.reply);
+  assert.equal(placed.turns.length, turns.length);
+});
+
+test("a restored review recovers its saved narration or the original time", () => {
+  const turns: ConversationTurn[] = [
+    { id: "saved-fare", at: "2026-12-07T06:22:00Z", role: "assistant", body: "航班报价" },
+    { id: "saved-hotel", at: "2026-12-07T06:23:00Z", role: "user", body: "我想问酒店" },
+    { id: "saved-usb", at: "2026-12-07T06:24:00Z", role: "assistant", body: "你要找什么 U 盘？" },
+  ];
+  const linked = placeCardAtReply(turns, {
+    id: "previous-voice-turn", at: "2026-12-07T06:22:00Z", historyId: "saved-fare",
+  });
+  assert.equal(linked.reply, turns[0]);
+  assert.equal(linked.turns, turns);
+  const legacy = placeCardAtReply(turns, {
+    id: "legacy-quote", at: "2026-12-07T06:22:20Z",
+  });
+  assert.equal(legacy.turns[1], legacy.reply);
+  assert.equal(latestAssistantReply(legacy.turns), "你要找什么 U 盘？");
+  assert.equal(placeCardAtReply(turns, undefined).reply, undefined);
+});
 
 test("two spoken questions remain two exchanges and home shows only the newest answer", () => {
   let turns: ConversationTurn[] = [];

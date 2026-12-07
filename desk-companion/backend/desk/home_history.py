@@ -140,6 +140,12 @@ class HomeHistory:
                             "UPDATE conversation_messages SET content=? WHERE id=? AND conversation_id=? AND context_allowed=1",
                             (content[:8000], ident, thread),
                         )
+                    if hotel_review:
+                        db.execute(
+                            """UPDATE conversation_messages SET proposal_id=?,proposal_kind='hotel_checkout'
+                               WHERE id=? AND conversation_id=? AND proposal_kind IS NULL""",
+                            (hotel_review, ids[1], thread),
+                        )
                 return ids
             now = iso(self.store.clock())
             if not thread:
@@ -407,6 +413,12 @@ class SpokenHomeTurns:
             for group in self.changed:
                 self.groups.pop(group, None)
             self.changed.clear()
+        elif event["type"] == "hotel_checkout":
+            group = event.get("caption_group")
+            review = (event.get("hotel_checkout") or {}).get("id")
+            if type(group) is int and group in self.groups and isinstance(review, str):
+                self.groups[group]["hotel_review"] = review
+                self.changed.add(group)
         elif event["type"] == "transcript":
             group, role, text = event.get("caption_group"), event.get("role"), event.get("text")
             if (
@@ -439,6 +451,7 @@ class SpokenHomeTurns:
                         pair["assistant"],
                         self.language,
                         spoken=True,
+                        hotel_review=pair.get("hotel_review"),
                         turn_work=event.get("turn_work")
                         if group == event.get("caption_group")
                         else None,

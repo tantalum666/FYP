@@ -27,7 +27,7 @@ from fastapi import APIRouter, Depends, WebSocket, Request
 from starlette.websockets import WebSocketDisconnect
 from starlette import websockets as starlette_websockets
 
-from . import hkd
+from . import hkd, hotel_rates
 from .conversation import Conversations, draft_context, memory_context, task_context
 from .home_history import SpokenHomeTurns
 from . import approval_status, quiet_chat
@@ -347,6 +347,10 @@ class VoiceService:
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
                 instructions += (" The owner can ask for a private shopping or flight quote in this conversation. "
+                                 "For ordinary hotel searches, use hotel_rate_search through Nuitée. Keep the "
+                                 "same hotel and test or live environment as the traveller supplies stay details. "
+                                 "Ask only for missing details, including nationality. Only use a public website "
+                                 "when the traveller explicitly asks for that website. "
                                  "Use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
                                  "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
                                  "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
@@ -397,6 +401,7 @@ class VoiceService:
                 return {"error": "TOOL_CANCELLED", "saved": False}
             if turn_id == flight_review_turn and flight_review_result:
                 return flight_review_result
+            caption_group = getattr(protocol, "input_group", None)
             from hashlib import sha256
             from .flight_booking.live_chat import describe
 
@@ -426,6 +431,7 @@ class VoiceService:
             if expected_turn is not None and (not turns.current or turns.current.id != expected_turn):
                 return {"error": "TOOL_CANCELLED", "saved": False}
             await send_client({"type":"flight_checkout", "conversation_id":conversation.id,
+                               **({"caption_group":caption_group} if caption_group is not None else {}),
                                "message":sentence, "live_flight_checkout":view})
             if isinstance(protocol, OpenAILiveProtocol):
                 source = view.get('source') or {}
@@ -1071,7 +1077,15 @@ class VoiceService:
                                     **event,
                                     "_turn_id": turns.tool(event["id"], event["name"]),
                                 }
-                                dispatcher.submit(event)
+                                browser_for_hotel = (
+                                    event["name"] in hotel_rates.BROWSER_TOOLS
+                                    and "hotel_rate_search" in (dispatcher.classroom_quotes or ())
+                                    and hotel_rates.prefers_connect(
+                                        getattr(protocol, "input_words", ""),
+                                        reversed(getattr(conversation, "items", ())[-8:]),
+                                    )
+                                )
+                                dispatcher.submit(event, refusal=dict(hotel_rates.USE_CONNECT) if browser_for_hotel else None)
                                 if waiting := turns.work_wait(event["_turn_id"]):
                                     await send_client(waiting)
                                 continue
@@ -1203,16 +1217,23 @@ class VoiceService:
                             if grounded is not None:
                                 result.clear()
                                 result.update(grounded)
-                        if result.get("shop_quote") or result.get("market_flight_request") or result.get("shop_revision_request"):
+                        if any(result.get(key) for key in (
+                            "shop_quote", "market_flight_request", "shop_revision_request", "hotel_rate_query",
+                        )):
                             from hashlib import sha256
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
+                            caption_group = getattr(protocol, "input_group", None)
                             try:
                                 review, grounded = await asyncio.to_thread(
                                     voice_commerce.prepare, self.runtime, principal, conversation, key, result,
                                     getattr(protocol, "input_words", ""), language)
                                 if dispatcher.current_result(event, result).get("error"):
                                     raise DomainError("TOOL_CANCELLED", 409)
+                                if review["type"] in {"flight_checkout", "hotel_checkout"} and caption_group is not None:
+                                    review["caption_group"] = caption_group
                                 await send_client(review)
+                                if spoken_history is not None and not image_count and review["type"] == "hotel_checkout":
+                                    spoken_history.delivered(review)
                             except DomainError as error:
                                 grounded = {"error": error.code, "saved": False}
                             result.clear()
