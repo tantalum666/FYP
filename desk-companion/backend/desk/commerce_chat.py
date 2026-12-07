@@ -551,7 +551,10 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "check-out, destination, adults or traveller nationality. Never infer nationality from language "
             "or location. Keep a named hotel as hotel_name in English when the owner specifies "
             "a property. When the owner asks to test the same hotel request, carry its existing "
-            "destination, hotel, dates and guests forward. This query supports one room and prices in HKD."
+            "destination, hotel, dates and guests forward. A reply containing only the hotel name "
+            "continues the current request and its test mode. The conversation can show a sandbox "
+            "hotel card to select a room and confirm a Stripe test payment here. "
+            "This query supports one room and prices in HKD."
         )
     if public_market == "catalogue" and "public_shop_search" in tools:
         instructions.append("The owner asked for real retail products. Use public_shop_search at the official Shopify Global Catalog with only product keywords, the chosen country and currency, and an explicit unit-price ceiling. Delivery and taxes are determined later. The returned merchant handoff is separate from an order.")

@@ -6,6 +6,8 @@ An explicit hotel test request makes selectable sandbox offers available in ordi
 
 A short “let's run the test” in the same chat can repeat the preceding complete hotel request in the sandbox. It carries forward the original dates, party, nationality and named hotel. The catalogue request uses Nuitée's hotel-name filter when the traveller specifies a property. Hotel rows show totals from lowest to highest. If prebooking reports unavailable inventory, Alice can request a fresh rate for that same hotel and stay and display the new total for approval. A saved card from before nationality was retained asks for the traveller’s country code when needed to refresh it. An approved or uncertain booking continues through the original order status workflow. [Hotel catalogue parameters](https://docs.nuitee.com/reference/get_data-hotels) · [Nuitée booking errors](https://docs.nuitee.com/reference/api-errors-for-hotel-booking-workflow).
 
+The hotel environment is chosen on the desk. An explicit sandbox request carries through a reply that supplies only a hotel name, and through the rest of that hotel discussion. An explicit request for real prices uses production credentials. A reopened home conversation can recover the relevant context from the owner's authorized text history.
+
 ## 7 December · Hotel quotes and enrolling a production key
 
 The ordinary signed-in text conversation can quote a one-room stay for adults in HKD. It uses the traveller's stated nationality, destination and both stay dates. A sandbox quote is labelled as such and must be requested as a test.

@@ -100,7 +100,7 @@ def _sample(words):
     ))
 
 
-def _sandbox_for_turn(words, chat):
+def _sandbox_for_turn(words, chat, retained=()):
     if _production_requested(words):
         return False
     if _sample(words):
@@ -108,21 +108,20 @@ def _sandbox_for_turn(words, chat):
     testing = _test_continuation(words)
     if testing and chat and chat.preceding_hotel():
         return True
-    if _HOTEL_TOPIC.search(words) and not _STAY_DETAILS.search(words):
-        return False
-    # A reply with dates or guests can complete the same hotel request.
-    # Stop at the latest hotel request or an intervening unrelated exchange.
+    # A property name, dates or guests can arrive as separate replies.
+    # Use the latest explicit environment in this hotel discussion.
     continuing_stay = False
-    for item in reversed(getattr(chat, "items", ())):
-        text = item.get("text", "")
+    for item in reversed(getattr(chat, "items", ()) or retained):
+        text = item.get("text", item.get("body", ""))
         if item.get("role") == "assistant":
-            continuing_stay = bool(_STAY_DETAILS.search(text))
+            continuing_stay = bool(_STAY_DETAILS.search(text) or _HOTEL_TOPIC.search(text))
         elif item.get("role") == "user":
-            if _HOTEL_TOPIC.search(text):
-                return testing or _sample(text)
             if _production_requested(text):
                 return False
-            if not continuing_stay:
+            if _HOTEL_TOPIC.search(text):
+                if testing or _sample(text):
+                    return True
+            elif not continuing_stay:
                 break
             testing = testing or _test_continuation(text)
             continuing_stay = False
@@ -273,7 +272,12 @@ def present(runtime, principal, payload, request, *, chat=None, key=None):
     runtime.personal_context.require_visible(principal)
     query = HotelRateQuery.model_validate(request)
     zh = language_for(payload.message, payload.language) == "zh"
-    sandbox = _sandbox_for_turn(payload.message, chat)
+    retained = (
+        runtime.home_history.provider_turns(principal, "text")
+        if chat and not chat.items and chat.home_generation is not None
+        and payload.continue_home and payload.task_id is None else ()
+    )
+    sandbox = _sandbox_for_turn(payload.message, chat, retained)
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
     if chat and key:

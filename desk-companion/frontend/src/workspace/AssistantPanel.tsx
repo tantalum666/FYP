@@ -286,6 +286,7 @@ export function AssistantPanel({
   const [text, setText] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
+  const [outgoingText, setOutgoingText] = useState<string | null>(null);
   const [readError, setReadError] = useState<unknown>(null);
   const pending = pendingWrite();
   const pendingAction =
@@ -343,6 +344,7 @@ export function AssistantPanel({
       conversationId.current = undefined;
       typedCommerceReview.current = undefined;
       setTurns([]);
+      setOutgoingText(null);
     }
     priorHomeGeneration.current = generation;
   }, [data?.home_history?.generation, taskId]);
@@ -391,6 +393,7 @@ export function AssistantPanel({
     refreshEpoch: number;
     message: string;
     display?: string;
+    draft?: string;
     fileKeys: string[];
     files: ChatFileReference[];
   } | null>(null);
@@ -597,6 +600,7 @@ export function AssistantPanel({
     const renewed = (event: Event) => {
       submissionGeneration.current += 1;
       pendingHttp.current = null;
+      setOutgoingText(null);
       setLiveMessage("");
       if ((event as CustomEvent<{reason?:string}>).detail?.reason !== "connected") commerce.clear();
       typedCommerceReview.current=undefined;
@@ -633,6 +637,7 @@ export function AssistantPanel({
       fileContext.current = false;
       submissionGeneration.current += 1;
       pendingHttp.current = null;
+      setOutgoingText(null);
       setLiveMessage("");
       setBusy(false);
     }
@@ -648,6 +653,7 @@ export function AssistantPanel({
     if (previousTask.current === taskId) return;
     previousTask.current = taskId;
     submissionGeneration.current += 1;
+    setOutgoingText(null);
     if (pendingSubmission.current) setText(pendingSubmission.current);
     pendingSubmission.current = null;
     finishTranscript(true);
@@ -889,7 +895,7 @@ export function AssistantPanel({
         ];
       setTurns(old => withSavedTurns(old, newTurns).slice(-40));
       if (result.history_ids) home.remember(newTurns);
-      setText((current) => (current === submitted ? "" : current));
+      setOutgoingText(null);
       pendingHttp.current = null;
     },
     [chatFiles.sent, commerce.receive, home.remember, receiveFlight, immersive, suspended, onExpandedChange, taskId, t, refreshScope, refreshFence],
@@ -913,7 +919,14 @@ export function AssistantPanel({
       )
         return;
       void showHttpReply(pending.message, result)
-        .then(() => { if (result.kind !== "quiet_catch_up" && result.kind !== "approval_status") return reload(); })
+        .then(() => {
+          if (pending.generation !== submissionGeneration.current) return;
+          if (pendingHttp.current === pending) {
+            pendingHttp.current = null;
+            setOutgoingText(null);
+          }
+          if (result.kind !== "quiet_catch_up" && result.kind !== "approval_status") return reload();
+        })
         .catch(setError);
     };
     window.addEventListener("desk:write-recovered", recovered);
@@ -930,7 +943,8 @@ export function AssistantPanel({
       busy ||
       (!choice && !text.trim() && !chatFiles.files.length) ||
       reconnecting ||
-      pendingAction
+      pendingAction ||
+      pendingMessage
     )
       return;
     wake.pause();
@@ -978,6 +992,12 @@ export function AssistantPanel({
     const previousHttp = pendingHttp.current;
     const generation = ++submissionGeneration.current;
     const refreshEpoch = refreshFence.capture();
+    const draft = choice ? undefined : text;
+    if (!useOmni) {
+      setOutgoingText(choice?.display ?? submitted);
+      if (draft !== undefined) setText("");
+      if (immersive && !suspended) onExpandedChange?.(true);
+    }
     setBusy(true);
     setError(null);
     setNotice("");
@@ -1033,6 +1053,7 @@ export function AssistantPanel({
         refreshEpoch,
         message: submitted,
         display: choice?.display,
+        draft,
         fileKeys: uploaded.keys,
         files: uploaded.references,
       };
@@ -1048,6 +1069,11 @@ export function AssistantPanel({
       )) as Reply;
       if (!alive.current || generation !== submissionGeneration.current) return;
       await showHttpReply(submitted, result);
+      if (!alive.current || generation !== submissionGeneration.current) return;
+      if (pendingHttp.current?.generation === generation) {
+        pendingHttp.current = null;
+        setOutgoingText(null);
+      }
       if (!catchUp && !statusAsk && result.kind !== "approval_status") {
         void reload();
         window.dispatchEvent(new Event("desk:jobs"));
@@ -1065,7 +1091,16 @@ export function AssistantPanel({
         pendingHttp.current = previousHttp;
         if (previousHttp) previousHttp.generation = generation;
       }
-      if (!useOmni)
+      if (!useOmni) {
+        // Keep the bubble for an uncertain delivery. The existing recovery
+        // button checks its stored operation instead of sending a second message.
+        if (e instanceof ApiError && e.code === "PENDING_WRITE" ||
+            pendingWrite()?.path !== "/assistant/messages/stream") {
+          setOutgoingText(null);
+          if (draft !== undefined) setText(current => current || draft);
+          if (pendingHttp.current?.generation === generation && pendingHttp.current !== previousHttp)
+            pendingHttp.current = null;
+        }
         setError(
           e instanceof ApiError && e.code === "CONNECTION_LOST"
             ? new ApiError("CHAT_DELIVERY_UNCONFIRMED")
@@ -1075,7 +1110,7 @@ export function AssistantPanel({
                   e instanceof Error ? e.message : "CHAT_FILE_FORMAT",
                 ),
         );
-      else {
+      } else {
         // No text was admitted yet. Keep the specific connection notice instead
         // of the generic HTTP-write "unknown result" warning.
         setError(null);
@@ -1124,8 +1159,15 @@ export function AssistantPanel({
         if (!quietChatIntent(body.message ?? "") && !asksApprovalStatus(body.message ?? "")) void reload();
       }
     } catch (failure) {
-      if (alive.current && generation === submissionGeneration.current)
+      if (alive.current && generation === submissionGeneration.current) {
+        if (pendingWrite()?.path !== "/assistant/messages/stream") {
+          const draft = pendingHttp.current?.draft;
+          pendingHttp.current = null;
+          setOutgoingText(null);
+          if (draft !== undefined) setText(current => current || draft);
+        }
         setError(failure);
+      }
     } finally {
       if (generation === submissionGeneration.current) setBusy(false);
     }
@@ -1883,6 +1925,9 @@ export function AssistantPanel({
               </div>
             );})}
           {(!immersive || expanded) && !liveTurn && liveCard}
+          {(!immersive || expanded) && !reconnecting && outgoingText && (
+            <div className="assistant-turn user"><p>{outgoingText}</p></div>
+          )}
           {immersive && !expanded && (openOrder
             ? <button type="button" className="assistant-latest commerce-open" aria-live="polite" onClick={()=>onExpandedChange?.(true)}>
                 {homeAnswer} <span aria-hidden="true"> ›</span>
@@ -2218,7 +2263,7 @@ export function AssistantPanel({
                 ) : text.trim() || chatFiles.files.length ? (
                   <button
                     className="assistant-mic"
-                    disabled={busy || reconnecting || !!pendingAction}
+                    disabled={busy || reconnecting || !!pendingAction || pendingMessage}
                     aria-label={t("Send message", "发送消息")}
                   >
                     <Send size={20} />

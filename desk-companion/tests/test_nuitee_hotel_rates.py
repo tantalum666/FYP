@@ -5,11 +5,13 @@ import sys
 
 from fastapi.testclient import TestClient
 import httpx
+import pytest
 
 from desk.app import create_app
 from desk.flight_booking.nuitee_sandbox import credentials
 from desk.vault import Vault
 from session_protocol_fixture import install_session_protocol
+from test_home_continuity import preferences
 from test_market_flight_conversation import send
 from test_nuitee_card import NOW
 
@@ -156,6 +158,52 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
     assert key not in capsys.readouterr().out
     assert credentials(path, production=True) == {"private": key}
     assert credentials(path) is None
+
+
+@pytest.mark.parametrize("retained", [False, True])
+def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained):
+    client, runtime, model = start(tmp_path, monkeypatch)
+    if retained:
+        preferences(client).raise_for_status()
+    calls = []
+
+    def supplier(request):
+        assert request.headers["x-api-key"].startswith("sand_")
+        calls.append(request.method)
+        if request.method == "GET":
+            assert request.url.params["cityName"] == "Guangzhou"
+            assert request.url.params["hotelName"] == "Four Seasons"
+            return httpx.Response(200, json={"data": [
+                {"id": "lp123", "name": "Four Seasons Hotel Guangzhou", "country": "CN"},
+            ]})
+        assert json.loads(request.content)["guestNationality"] == "CN"
+        return rates(1500)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+
+    def message(words, key, chat=None):
+        response = client.post(
+            "/api/assistant/messages", headers={"X-Operation-Id": key},
+            json={"message": words, "language": "zh", "continue_home": retained, "conversation_id": chat},
+        )
+        response.raise_for_status()
+        return response.json()
+
+    model.next_calls = []
+    model.final = "你想订哪一家酒店？也请告诉我入住日期和旅客国籍。"
+    first = message("帮我订测试酒店", "intent")
+    assert not calls
+    if retained:
+        runtime.voice.conversations.entries.clear()
+    model.next_calls = [("hotel_rate_search", {
+        **QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "Four Seasons", "nationality": "CN",
+    })]
+    result = message("广州四季酒店", "property-only", None if retained else first["conversation_id"])
+    assert "Nuitée 沙盒酒店报价" in result["message"]
+    assert "Four Seasons Hotel Guangzhou" in result["message"]
+    assert calls == ["GET", "POST"]
+    real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
+    assert "生产密钥" in real["message"] and len(calls) == 2
 
 
 def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
