@@ -6,6 +6,8 @@ import os
 import re
 from datetime import date
 from pathlib import Path
+from time import monotonic
+from typing import Literal
 
 import httpx
 from pydantic import Field, model_validator
@@ -31,6 +33,14 @@ class HotelRateQuery(StrictModel):
         default=None, min_length=1, max_length=120,
         description="Named hotel in English, only when the traveller asks for a specific property.",
     )
+    environment: Literal["sandbox", "production"] | None = Field(
+        default=None,
+        description=(
+            "Use sandbox for a test or a rehearsal, including a stay the traveller already "
+            "started as a test. Use production only when the traveller asks for actual prices. "
+            "Leave null when the conversation establishes no environment."
+        ),
+    )
 
     @model_validator(mode="after")
     def stay(self):
@@ -47,7 +57,7 @@ TOOL = {
     "description": (
         "Look up Nuitée hotel prices in HKD for a one-room stay. Use a city, country, both dates, "
         "adult count and the traveller's stated nationality. Ask for missing details. "
-        "The desk chooses test inventory only when the owner explicitly asks for a test. "
+        "Read the owner's intent and the stay's conversation to identify the requested environment. "
         "This function only quotes and cannot reserve rooms or process a payment."
     ),
     "parameters": HotelRateQuery.model_json_schema(),
@@ -66,22 +76,44 @@ _TEST_CONTINUATION = re.compile(
     r"|(?:switch to |use |let['’]s (?:do|run) (?:a )?)?(?:the )?(?:sandbox|test)(?: mode| run)?",
     re.I,
 )
+_BARE_HOTEL_TEST = re.compile(
+    r"(?:(?:[请請]|[帮幫]我)\s*)*(?:[查订訂]|[预預][订訂]|查[询詢])?\s*(?:测试|測試|沙[盒箱])酒店"
+    r"|(?:(?:book|find|search for) (?:a )?)?(?:test|sandbox) hotels?",
+    re.I,
+)
 
 
 def _test_continuation(words):
     return bool(_TEST_CONTINUATION.fullmatch(words.strip(" .,，。!！?？")))
 
 
-def follow_up(payload, principal, chat):
+def follow_up(runtime, payload, principal, chat):
     if (
         not chat or not principal or principal.get("kind") != "owner"
         or payload.selected_commerce_card or payload.flight_review or payload.shopping_review
-        or payload.attachment_ids or chat.attachment_ids or not _test_continuation(payload.message)
+        or payload.attachment_ids or chat.attachment_ids
     ):
         return None
-    if query := chat.preceding_hotel():
-        return {"hotel_rate_query": query, "saved": False}
-    return None
+    bare_request = _BARE_HOTEL_TEST.fullmatch(payload.message.strip(" .,，。!！?？"))
+    previous = chat.preceding_hotel()
+    if not bare_request and not (previous and _test_continuation(payload.message)):
+        return None
+    if not previous and (chat.items or (
+        chat.home_generation is not None and payload.continue_home and payload.task_id is None
+        and runtime.home_history.provider_turns(principal, "text")
+    )):
+        # A request to test may refer to details which still need interpretation.
+        return None
+    runtime.personal_context.require_visible(principal)
+    note_tool("local_hotel_request", "ok")
+    if previous:
+        return {"hotel_rate_query": {**previous, "environment": "sandbox"}, "saved": False}
+    zh = language_for(payload.message, payload.language) == "zh"
+    return reply(
+        "可以在这里走酒店沙盒。你想订哪一家酒店？请告诉我入住和退房日期、成人数和旅客国籍。"
+        if zh else "We can use the hotel sandbox here. Which hotel or city, check-in and check-out dates, adult count, and traveller nationality should I use?",
+        clarify=True,
+    )
 
 
 def _production_requested(words):
@@ -106,8 +138,12 @@ def _sandbox_for_turn(words, chat, retained=()):
     if _sample(words):
         return True
     testing = _test_continuation(words)
-    if testing and chat and chat.preceding_hotel():
-        return True
+    previous = chat.preceding_hotel() if chat else None
+    if previous:
+        if testing:
+            return True
+        if previous.get("environment"):
+            return previous["environment"] == "sandbox"
     # A property name, dates or guests can arrive as separate replies.
     # Use the latest explicit environment in this hotel discussion.
     continuing_stay = False
@@ -272,23 +308,28 @@ def present(runtime, principal, payload, request, *, chat=None, key=None):
     runtime.personal_context.require_visible(principal)
     query = HotelRateQuery.model_validate(request)
     zh = language_for(payload.message, payload.language) == "zh"
-    retained = (
-        runtime.home_history.provider_turns(principal, "text")
-        if chat and not chat.items and chat.home_generation is not None
-        and payload.continue_home and payload.task_id is None else ()
-    )
-    sandbox = _sandbox_for_turn(payload.message, chat, retained)
+    if query.environment is None:
+        # Older Function results lack mode. Reuse the authorized context for these receipts.
+        retained = (
+            runtime.home_history.provider_turns(principal, "text")
+            if chat and not chat.items and chat.home_generation is not None
+            and payload.continue_home and payload.task_id is None else ()
+        )
+        query.environment = "sandbox" if _sandbox_for_turn(payload.message, chat, retained) else "production"
+    sandbox = query.environment == "sandbox"
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
     if chat and key:
         chat.hotel_turn = key, query.model_dump(mode="json")
+    started = monotonic()
     try:
         version, options = runtime.hotel_rates.search(query, sandbox=sandbox)
     except DomainError as error:
-        note_tool("hotel_rate_search", error.code)
+        if error.code not in {"HOTEL_PRODUCTION_KEY_REQUIRED", "HOTEL_SANDBOX_REQUIRED"}:
+            note_tool("nuitee_hotel_rates", error.code, duration_ms=round((monotonic() - started) * 1000))
         return reply(ERRORS.get(error.code, ERRORS["HOTEL_RATES_UNAVAILABLE"])[0 if zh else 1], clarify=True)
     runtime.personal_context.require_visible(principal)
-    note_tool("hotel_rate_search", "ok")
+    note_tool("nuitee_hotel_rates", "ok", duration_ms=round((monotonic() - started) * 1000))
     label = ("Nuitée 沙盒酒店报价" if sandbox else "Nuitée 酒店查询报价") if zh else (
         "Nuitée sandbox hotel quotes" if sandbox else "Nuitée hotel search quotes"
     )

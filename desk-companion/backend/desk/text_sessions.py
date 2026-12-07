@@ -20,6 +20,7 @@ from .openai_spend import TEXT_STAGE, token_estimate
 from .openai_sessions import SESSION_ID, SessionAPI, SessionEvents, creation_limit_rejected, digest
 from .store import DomainError, encode
 from .text_session_store import TextSessionStore
+from .turn_activity import note_tool
 from .tool_policy import (
     ends_text_turn,
     execute_tool,
@@ -223,6 +224,8 @@ class TextSessions:
         sid = turn_id = usage_id = None
         keep = False
         creating = False
+        request_started = None
+        observed_reply = False
         responder = TextFunctions(
             self, payload, key, names, on_event, allow_memory, permission_version, principal, chat
         )
@@ -277,6 +280,7 @@ class TextSessions:
                     observer.open(sid)
                 check()
                 try:
+                    request_started = time.monotonic()
                     api.submit(
                         sid,
                         [{"type": "agent.session.input.message", "input": [message]}],
@@ -289,6 +293,7 @@ class TextSessions:
                 controls = self.creation_budget(usage_id)
                 try:
                     creating = True
+                    request_started = time.monotonic()
                     snapshot = api.request(
                         "POST",
                         body={
@@ -353,6 +358,7 @@ class TextSessions:
             turn_id, reply = self.observe(
                 api, observer, sid, record["last_turn"], check, responder, on_event, usage_id
             )
+            observed_reply = True
             keep = bool(
                 chat and not authority[1] and responder.reusable and not responder.local_reply
             )
@@ -430,6 +436,11 @@ class TextSessions:
                 )}
             return fallback
         finally:
+            if request_started is not None:
+                note_tool(
+                    "openai_sessions", "ok" if observed_reply or responder.local_reply else "unavailable",
+                    model=config.model, duration_ms=round((time.monotonic() - request_started) * 1000),
+                )
             observer.close()
             api.client.close()
             if record:

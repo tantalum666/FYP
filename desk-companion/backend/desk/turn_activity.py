@@ -17,7 +17,8 @@ class TurnActivity:
     def elapsed(self):
         return max(0, round((self.clock() - self.started) * 1000))
 
-    def record(self, tool, outcome, saved=False, risk="read", *, source=None):
+    def record(self, tool, outcome, saved=False, risk="read", *, source=None,
+               model=None, duration_ms=None):
         if len(self.steps) < 32:
             step = {
                 "tool": tool,
@@ -28,6 +29,10 @@ class TurnActivity:
             }
             if source:
                 step["source"] = source
+            if model:
+                step["model"] = model
+            if duration_ms is not None:
+                step["duration_ms"] = duration_ms
             self.steps.append(step)
 
     def snapshot(self):
@@ -44,7 +49,8 @@ def measure_turn():
         _active.reset(token)
 
 
-def note_tool(tool, outcome, saved=False, risk="read", *, source=None):
+def note_tool(tool, outcome, saved=False, risk="read", *, source=None,
+              model=None, duration_ms=None):
     activity = _active.get()
     if activity is not None:
-        activity.record(tool, outcome, saved, risk, source=source)
+        activity.record(tool, outcome, saved, risk, source=source, model=model, duration_ms=duration_ms)

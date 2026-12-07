@@ -14,6 +14,8 @@ export interface TurnWork {
     saved: boolean;
     risk?: string;
     source?: string;
+    model?: string;
+    duration_ms?: number;
   }[];
 }
 
@@ -28,7 +30,10 @@ const names: Record<string, [string, string]> = {
   desk_vision_open: ["Open desk vision", "打开桌面识别"],
   connected_app_query: ["Check connected app", "查询已连接应用"],
   live_flight_search: ["Search flights", "查询航班"],
-  hotel_rate_search: ["Search hotel rates", "查询酒店房价"],
+  hotel_rate_search: ["Prepare hotel lookup", "整理酒店查询"],
+  local_hotel_request: ["Handle hotel request on this Mac", "本机处理酒店请求"],
+  openai_sessions: ["OpenAI Sessions", "OpenAI 文字会话"],
+  nuitee_hotel_rates: ["Look up Nuitée room rates", "Nuitée 查询房价"],
 };
 
 function duration(ms: number, t: Translate) {
@@ -113,7 +118,10 @@ export function TurnWorkDetails({
         <ol>
           {steps.map((step, index) => (
             <li key={index}>
-              <span>{label(step.tool)}</span>
+              <span>
+                {label(step.tool)}
+                {step.model && ` · ${step.model}`}
+              </span>
               <span>
                 {step.outcome === "ok"
                   ? step.saved
@@ -122,7 +130,7 @@ export function TurnWorkDetails({
                       ? t("Prepared for review", "已准备，待确认")
                       : t("Completed", "已完成")
                   : t("Failed", "失败")}{" "}
-                · {duration(step.at_ms, t)}
+                · {duration(step.duration_ms ?? step.at_ms, t)}
               </span>
               {step.source?.startsWith("https://") && (
                 <a href={step.source} target="_blank" rel="noreferrer">

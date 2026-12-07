@@ -56,7 +56,7 @@ def test_expired_offer_reprices_the_same_hotel_and_keeps_approval_separate(tmp_p
         "id": "pi_review", "livemode": False, "amount": 130000,
         "currency": "hkd", "status": "requires_payment_method",
     }))
-    reply = send(client, "帮我查沙盒酒店", "old-quote")
+    reply = send(client, "帮我查沙盒酒店，香港，4月19日入住21日退房，1位成人，国籍代码HK", "old-quote")
     review = reply["hotel_checkout"]
     if legacy:
         with runtime.store.connection(write=True) as db:

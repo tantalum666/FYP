@@ -190,9 +190,10 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
         return response.json()
 
     model.next_calls = []
-    model.final = "你想订哪一家酒店？也请告诉我入住日期和旅客国籍。"
     first = message("帮我订测试酒店", "intent")
-    assert not calls
+    assert first["kind"] == "clarify" and "酒店沙盒" in first["message"]
+    assert [step["tool"] for step in first["turn_work"]["steps"]] == ["local_hotel_request"]
+    assert not calls and not model.requests
     if retained:
         runtime.voice.conversations.entries.clear()
     model.next_calls = [("hotel_rate_search", {
@@ -202,6 +203,11 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
     assert "Nuitée 沙盒酒店报价" in result["message"]
     assert "Four Seasons Hotel Guangzhou" in result["message"]
     assert calls == ["GET", "POST"]
+    assert model.requests
+    steps = {s["tool"]: s for s in result["turn_work"]["steps"]}
+    assert steps["openai_sessions"]["model"] == runtime.text_ai.config.model
+    assert "local_hotel_request" not in steps
+    assert steps["nuitee_hotel_rates"]["outcome"] == "ok"
     real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
     assert "生产密钥" in real["message"] and len(calls) == 2
 
@@ -227,7 +233,63 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
     demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
     assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
     assert received == ["GET", "POST"] and len(model.requests) == model_requests
+    assert [step["tool"] for step in demo["turn_work"]["steps"]] == [
+        "local_hotel_request", "nuitee_hotel_rates",
+    ]
 
     # A short test instruction in a different conversation has no effect on this stay.
     send(client, "那我们走一遍测试", "different-chat")
     assert len(received) == 2
+
+
+@pytest.mark.parametrize("words, environment", [
+    ("真要下单先等等。香港那家的订房流程，咱们用假资料练一次。", "sandbox"),
+    ("报价呢，能在现在实际订得到的那种，我先看看。", "production"),
+])
+def test_model_supplies_hotel_mode_from_natural_language(tmp_path, monkeypatch, words, environment):
+    client, runtime, model = start(tmp_path, monkeypatch, production=True)
+    calls = []
+    sandbox = environment == "sandbox"
+
+    def supplier(request):
+        assert request.headers["x-api-key"].startswith("sand_" if sandbox else "prod_")
+        calls.append(request.method)
+        return catalogue(request) if request.method == "GET" else rates(1200, sandbox=sandbox)
+
+    def legacy_mode(*args):
+        pytest.fail("A typed provider result must not be reclassified by text matching")
+
+    from desk import hotel_rates
+
+    monkeypatch.setattr(hotel_rates, "_sandbox_for_turn", legacy_mode)
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": environment})]
+    result = send(client, words, "natural-language")
+    assert ("沙盒酒店报价" if sandbox else "Nuitée 酒店查询报价") in result["message"]
+    assert calls == ["GET", "POST"] and model.creations
+    function = next(tool for tool in model.creations[0]["agent"]["tools"]
+                    if tool.get("name") == "hotel_rate_search")
+    assert function["parameters"]["properties"]["environment"]["anyOf"][0]["enum"] == [
+        "sandbox", "production",
+    ]
+
+
+def test_structured_test_mode_carries_to_the_next_query_without_repeating_it(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch, production=True)
+    calls = []
+
+    def supplier(request):
+        sandbox = request.headers["x-api-key"].startswith("sand_")
+        calls.append(sandbox)
+        return catalogue(request) if request.method == "GET" else rates(1200, sandbox=sandbox)
+
+    runtime.hotel_rates.transport = httpx.MockTransport(supplier)
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "sandbox"})]
+    start_test = send(client, "只拿虚拟订单练一遍，细节就按之前说的。", "natural-language-test")
+    model.next_calls = [("hotel_rate_search", {**QUERY, "checkin": "2030-04-20"})]
+    follow = send(client, "还是同一个地方，改成四月二十号入住。", "change-date", start_test["conversation_id"])
+    assert "2030-04-20" in follow["message"]
+    assert "沙盒酒店报价" in follow["message"] and calls == [True] * 4
+    model.next_calls = [("hotel_rate_search", {**QUERY, "checkin": "2030-04-20", "environment": "production"})]
+    real = send(client, "现在要看能订得到的价钱了。", "explicit-switch", follow["conversation_id"])
+    assert "Nuitée 酒店查询报价" in real["message"] and calls == [True] * 4 + [False] * 2
