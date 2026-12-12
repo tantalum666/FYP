@@ -9,7 +9,6 @@ export function ConversationScroll({
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const lastScrollTop = useRef(0);
 
   useLayoutEffect(() => {
     const node = viewport.current;
@@ -27,7 +26,6 @@ export function ConversationScroll({
         top = Math.min(top, node.scrollTop + start - boundary - 6);
       }
       node.scrollTo({ top, behavior: "instant" });
-      lastScrollTop.current = node.scrollTop;
     };
     // Captions, job details and fonts can resize after a React commit.
     const observer = new ResizeObserver(follow);
@@ -41,13 +39,24 @@ export function ConversationScroll({
     <div
       className="assistant-conversation"
       ref={viewport}
+      onWheel={({ currentTarget: node, deltaY }) => {
+        if (deltaY < 0 || (deltaY > 0 && node.scrollHeight - node.scrollTop > node.clientHeight + 2))
+          followLatest.current = false;
+      }}
+      onTouchMove={() => { followLatest.current = false; }}
+      onPointerDown={({ target, currentTarget }) => {
+        if (target === currentTarget) followLatest.current = false;
+      }}
+      onKeyDown={({ key }) => {
+        if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home"].includes(key))
+          followLatest.current = false;
+      }}
       onScroll={({ currentTarget: node }) => {
         if (!node.clientHeight) return;
+        // Loading a card, replacing a pending message and browser scroll
+        // anchoring can all emit scroll events without reader input.
         if (node.scrollHeight - node.scrollTop - node.clientHeight <= 2)
           followLatest.current = true;
-        else if (Math.abs(node.scrollTop - lastScrollTop.current) > 1)
-          followLatest.current = false;
-        lastScrollTop.current = node.scrollTop;
       }}
     >
       <div className="assistant-transcript-content" ref={content}>
