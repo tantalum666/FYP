@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 6 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 12 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1578,3 +1578,9 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-07 · 日常对话酒店沙盒预订
 
 在原对话加入已核对房价的酒店卡、Stripe 测试批准和原订房读回。隔离 Chrome 使用实际 Nuitée 沙盒与 Stripe 测试 Visa 走通 Cordis Superior 的一次订房，获 HK$2,740.24 的付款与酒店确认码。后端 230 项、前端 450 项、构建、Ruff 和差异检查通过。日常 Mac 安装 `fb757910` 后读回版本和会话数据。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
+## 2026-12-12 · 日常 Alice 购物与航旅
+
+核对 Nuitée Connect、邮件及生产向导，确认目前仍处于沙盒。试用个人助理的购物、机票及酒店流程，恢复失效的独立 Stripe 测试商户。正式购物调用 Shopify，测试购物和航班代收走独立测试商户，酒店由 Nuitée 的测试支付流程核实。修复语音和文字的报价选择、房型和日期恢复、跨机场先后返回、比较与确认、回执恢复以及刷新后的阅读位置。
+
+以 `3ba2b72a` 为基础，在独立分支 `codex/alice-commerce-continuity-20261212` 完成并安装 `db7389b7`。分批后端 3,441 项通过，最终前端 456 项和 19 项界面检查通过。日常 Mac 读回 12 个入口资源，旧版和升级前快照保留。核对 43 条订单和查询记录未变。独立测试数据中，原服务可核实两件商品、双人往返机票和广州四季订房的测试回执。语言工具使用回放，未调用付费模型。正式航旅权限、自有 Shopify 测试店及原生设备仍待独立核验。[本轮验证与后续工作](output/qa/2026-12-12-commerce-continuity/verification.md)。

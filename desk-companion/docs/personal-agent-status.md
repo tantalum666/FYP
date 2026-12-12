@@ -1,5 +1,9 @@
 # Group 2 · Personal agent delivery status
 
+## 12 December · Shopping and travel
+
+The [current verification record](../../output/qa/2026-12-12-commerce-continuity/verification.md) covers real Shopify variant prices and unpaid guest checkout, a separate WooCommerce test purchase, Nuitée Air tickets and a hotel stay. In the isolated browser, each approved test transaction matched an independent supplier read. The language interfaces used recorded or scripted protocol events. Real model recognition, native iPhone capture, Pi operation, Shopify test-store enrolment and commercial travel activation remain distinct acceptance steps.
+
 ## 6 December · Fare and notification update
 
 Everyday Mac build `b12a3fa2` displayed the first HKG–HND live fare batch in 8.4 seconds for the test itinerary and played a complete search acknowledgement with A3 v9. The owner’s renewed Chrome subscription delivered one live test to the macOS notification service. [Verification](../../output/qa/2026-12-06-flight-voice-notifications/verification.md).

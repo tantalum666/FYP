@@ -1,6 +1,6 @@
 # Group 2 Decision Log
 
-Updated: 10 November 2026. Current state: [handoff](handoff.md). Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/decision-log.md).
+Updated 12 December 2026. See the [handoff](handoff.md) for current status and the [archive](archive/senplate/decision-log.md) for the earlier Senplate project.
 
 ## 2026-09-25 用户推翻 Senplate，研究智能工作台新方向
 
@@ -1279,3 +1279,11 @@ Owner decision: remove new-chat and standalone timing/tool menus from the ordina
 ## 2026-12-07 · 在普通对话测试酒店预订与付款
 
 用户希望直接在日常 Alice 核对完整流程。工程选择复用原文字对话、Nuitée 沙盒核价和 Stripe 测试 Visa。用户核对并确认原报价后，卡片回读独立的订房与付款状态。订房结果不明时，使用原参考编号继续核对。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
+## 2026-12-12 · 购物与航旅在一段对话里接续
+
+用户要求跟进 Nuitée Connect 并持续提高购物、订票和订酒店的成功率。工程决定沿用 OpenAI Sessions 和 GPT‑Live 委派处理自然语言。只有明确且范围已知的操作可以直接复用原查询。业务服务核对登录、意图对应的候选、可用性和最终确认，保留用户明确区分的实货与测试路径。
+
+Nuitée 支持团队确认托管航班沙盒在出票后只保留授权，不能无限等待实扣。测试商户另行收款的航班仍要求原测试支付的捕获凭据。酒店核实预订和测试付款后才展示两者已完成。商户切换、选项变化或超时必须重新核对，不用新交易代替回执读取。信用卡直连未在沙盒实证，沿用现有隔离付款组件。
+
+本人已启用的聊天记录可保存选购问题和比价摘要。新增的文字选购记录仅用于展示，敏感结账数据和下单权限由原服务校验。[日常对话验收](output/qa/2026-12-12-commerce-continuity/verification.md)。

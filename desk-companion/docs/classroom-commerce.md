@@ -1,4 +1,10 @@
-# Shopping and tickets in everyday Alice
+# Shopping, tickets and hotel reservations in everyday Alice
+
+## 12 December · One conversation
+
+Ordinary shopping starts with real Shopify products. The merchant can return a guest checkout for review. Say “换到测试商店，纯白色 XL T 恤要两件” to request the separate WooCommerce test order. The prices and payment belong to that store. Test flights and hotels use Nuitée. Say “帮我查测试机票” or “帮我订测试酒店”, then supply the trip details. “那我们走一遍测试” can reuse the immediately preceding trip. Select an option by its displayed number or by clicking. A payment still requires a separate confirmation of the verified total.
+
+The 12 December Stripe CLI test enrolment expires on 19 December 2026. Check the merchant and Stripe test Visa again before relying on an older configuration. Expired credentials stop an unsubmitted purchase. A replacement merchant cannot inherit an earlier decision. [Latest checks](../../output/qa/2026-12-12-commerce-continuity/verification.md)
 
 Open [the normal Mac conversation](http://127.0.0.1:8831/?page=assistant&conversation=open). Type “逛测试商店” to compare the enrolled WooCommerce merchant’s delivered prices. For flights, type “帮我买机票” and answer with the route and date, for example “香港去羽田，10号出发，单程”. Alice looks up the ordinary seller’s inventory. To try ticketing, type “用测试卡” after the results. Alice searches Nuitée Air test inventory for the same itinerary and shows a new price for approval.
 
@@ -41,7 +47,7 @@ The enrolled test agency accepts one or two fictional adults. The two-person far
 
 ## Find a previous purchase
 
-Open **Purchase history** in the conversation menu or type “我的购买记录”. Shopping and flight filters show purchases submitted by the current desk login in that workspace. Open an entry to see its original merchant order, refunds, or the ticket numbers and booking reference. **Verify original purchase** reads the seller, airline and payment records again. Opening the history or verifying a receipt never submits, captures, cancels or refunds an order. Another login and a forgotten conversation have separate access boundaries. The classroom and everyday desk keep independent data.
+Open **Purchase history** in the conversation menu or type “我的购买记录”. Shopping, flight and hotel filters show purchases submitted by the current desk login in that workspace. An entry can show the original merchant order, refund, ticket numbers, hotel confirmation, room and dates. **Verify original purchase** reads the original supplier and payment records again. Opening the history or verifying a receipt never submits, captures, cancels or refunds an order. Another login and a forgotten conversation have separate access boundaries.
 
 ## A repeat order with a fresh price
 
