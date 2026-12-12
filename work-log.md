@@ -1592,3 +1592,9 @@ The final normal call used one keyword and one real A3 connection. It retained t
 日常 Mac 从 `db7389b7` 更新到 `13bbdc1a`，随后补上 `59535047` 的唤醒修正。首个版本 251 个后端测试文件共 3,507 项通过。唤醒补丁只涉及三个后端文件和两份测试，复用未受影响的结果。唤醒补丁通过 94 项。后台语音实测分别在 Chrome 149 和 158 完成口算与真实目录比价。随后修复图片加载及变体照片选择，发布 `f79e688f`。最终相关后端分别通过 257 和 353 项检查，前端 457 项和 Chrome 交互 19 项通过。端口 8831 的入口和 12 个资源与发布清单一致，43 条订单及搜索记录逐条不变。原有设备连接和会话保留。三轮本地录音均识别四声，未验证真实房间的拾音和外放。只更新日常 Mac，iPhone 和 Pi 版本未变。
 
 [验收证据](output/qa/2026-12-12-connect-shopify-live/verification.md) · [当前交接](handoff.md) · [PR #216](https://github.com/tantalum666/FYP/pull/216)。商户开通尚需本人处理绑定真实支付卡的步骤和供应商批准。用户要求暂停的 Shopify 登录按本机说明继续。
+
+## 2026-12-13 · Shopify 组织资料及测试结账
+
+接手 Chrome 中的注册流程，核对地区和联系资料。完成原列表切换到测试的状态修复、完整交易核验和错误恢复。Chrome 协议回放经过刷新及原单核验，真实 Sol 与 Shopify 公开目录完成倒装查货、选款及切换，未向原卖家下单。真实网关回执尚待，详见[本轮验收](output/qa/2026-12-13-shopify-development-store/verification.md)。
+
+日常 Mac 已运行 `404f746b`。349 项后端、457 项前端、19 项 Chrome 交互检查通过，原有 43 条交易及查询记录保持一致。软件分支推至 [#216](https://github.com/tantalum666/FYP/pull/216)，未合并。

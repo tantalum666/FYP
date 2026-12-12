@@ -26,6 +26,10 @@ The desk assigns one UUID per checkout attempt. An uncertain acknowledgement can
 
 ## Test payment on a development store
 
+An owner can switch a current live list to test checkout by voice, text or an explicit test draft request. The list retains the same seller numbering, quantity and selection. A test-only list hides the guest checkout and rejects late merchant responses. Starting an independent search can still return normal seller links.
+
+After payment, the transaction list must agree with an exact Shopify transaction count. Earlier failed attempts are allowed. Two successful captures, an incomplete list or an estimated count leave the payment unverified. See the [test checkout verification](../../output/qa/2026-12-13-shopify-development-store/verification.md).
+
 Set `DESK_SHOPIFY_DEV_PROFILE` to an owner-only directory outside the application tree. This selects Shopify for new shopping. A missing or invalid enrolment leaves catalogue access available and test payment unavailable. Old WooCommerce receipts and separate agency flight settlement can still use their original account.
 
 1. Create a **Dev** store in [Shopify Dev Dashboard](https://dev.shopify.com/dashboard/). On that store only, search Payments for `Bogus` and activate Shopify’s **Test payment gateway**. Keep live stores untouched. [Dev stores](https://shopify.dev/docs/apps/build/stores/development-stores) · [Test gateway](https://help.shopify.com/en/manual/checkout-settings/test-orders/payments-test-mode)
