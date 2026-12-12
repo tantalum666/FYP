@@ -358,16 +358,20 @@ class VoiceService:
                                  "When the buyer changes quantity, keep the product and use the new quantity. "
                                  "Distinguish a whole-order budget from a per-item price limit using currency minor units. "
                                  "For a follow-up about a displayed Shopify product, hotel or flight use review_current_offer. "
-                                 "Only for the explicitly chosen test shop use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
-                                 "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
-                                 "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
+                                 "Use live_flight_search with the owner's exact route, dates, party and checked baggage. "
                                  "For flights set environment to sandbox for a test or rehearsal, production for actual fares, and retain it during clarifications. Ask when essential details "
                                  "are missing. Read the grounded spoken_summary once. "
                                  "Purchases use a separate private confirmation.")
                 if self.runtime.shop_orders.shopify_only:
-                    instructions += (" For a test purchase search the real catalog with public_shop_search "
-                                     "and test_checkout=true. Only the separate Shopify dev store handles "
-                                     "test payment. Never send the buyer to the live merchant for a test.")
+                    instructions += (" For a test payment on an existing Shopify list use review_current_offer "
+                                     "with category product and action test_checkout. Preserve the checked seller "
+                                     "and position. Do not repeat the product search to change payment mode. "
+                                     "For a new test purchase use public_shop_search with test_checkout=true. "
+                                     "Test checkout uses a separate development store. Stop at the on-screen review.")
+                elif "sandbox_shop_search" in protocol.classroom_quotes:
+                    instructions += (" Only for the explicitly chosen test shop use sandbox_shop_search for browsing, "
+                                     "sandbox_shop_quote for a named basket, and sandbox_shop_revise for changes "
+                                     "to the same unpaid basket. Test shop prices are simulated.")
         conversation = None
         work_session_ref = None
         assistant_text = ""

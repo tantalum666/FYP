@@ -134,7 +134,10 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     if tool in {"public_shop_search", "review_current_offer"}:
         if tool == "public_shop_search":
-            reply = shopify_catalogue.present(runtime, principal, chat, call_key, result["shopify_query"], lang)
+            reply = shopify_catalogue.present(
+                runtime, principal, chat, call_key, result["shopify_query"], lang,
+                voice_turn=voice_turn,
+            )
         else:
             choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
             reply = offer_review.review(runtime, principal, chat, choice, lang, voice_turn=voice_turn)

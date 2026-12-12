@@ -3,6 +3,7 @@
 import asyncio
 import json
 import httpx
+import pytest
 
 from desk.app import COOKIE
 from desk.openai_live import OPENAI_LIVE_ENDPOINT
@@ -178,6 +179,61 @@ def test_voice_uses_real_catalogue_then_rechecks_the_same_selection(catalog):  #
     assert [call[0] for call in shop.calls] == ["search_catalog", "get_product"]
     assert not runtime.live_flight_checkouts._rows(owner, chat)
     assert "checkout_url" not in json.dumps(follow)
+
+
+@pytest.mark.parametrize("call", ["repeat_number", "same_search", "conflict", "new_quantity"])
+def test_spoken_switch_to_shopify_test_uses_the_checked_offer(catalog, call):  # noqa: F811
+    from desk.shopify_development import DevStore
+    from test_shopify_development import ACCOUNT, Shopify
+    from test_shopify_catalogue import original
+
+    client, runtime, shop, _ = catalog
+    runtime.shop_orders.shopify_only = True
+    test_store = Shopify()
+    runtime.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(test_store.handle))
+    principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
+    query = {"query": "plain short sleeve T-shirt", "quantity": 1, "country": "HK",
+             "currency": "HKD", "color": "Pure White", "size": "XL"}
+    result, path, scope = original(client, query)
+    chat = scope["conversation_id"]
+    assert client.get(path + "/choices/1", params=scope).json()["guest_checkout_available"]
+    if call in {"same_search", "new_quantity"}:
+        tool = ("public_shop_search", {**query, "test_checkout": True,
+                                      "quantity": 2 if call == "new_quantity" else 1})
+    else:
+        tool = ("review_current_offer", {"action": "test_checkout", "category": "product",
+                                         "number": 2 if call == "conflict" else 1})
+    follow = asyncio.run(spoken(runtime, principal, chat, "那就用测试卡,帮我模拟付款吧", [tool]))
+    handle = follow["catalog_handle"]
+    assert handle["query"]["test_checkout"] is True and not test_store.writes
+    if call == "new_quantity":
+        assert handle["token"] != result["catalog_handle"]["token"]
+        assert handle["query"]["quantity"] == 2 and not handle.get("show_test")
+        return
+    assert handle["token"] == result["catalog_handle"]["token"]
+    view = client.get(path, params=scope).json()
+    assert [op for op, args in shop.calls] == ["search_catalog", "get_product"]
+    if call == "conflict":
+        assert not view.get("checked_offer") and not handle.get("show_test")
+    else:
+        assert handle["show_test"] is True and view["checked_offer"]["number"] == 1
+        assert "checkout_url" not in view["checked_offer"]
+    with runtime.store.connection() as db:
+        assert not db.execute("SELECT count(*) FROM shopify_test_checkouts").fetchone()[0]
+        assert not db.execute("SELECT count(*) FROM tool_calls WHERE outcome='TOOL_ARGUMENTS_INVALID'").fetchone()[0]
+
+
+def test_only_product_test_review_can_repeat_a_displayed_number():
+    from desk.offer_review import OfferChoice
+
+    assert OfferChoice(category="product", action="test_checkout", number=1).number == 1
+    for source, action in [("flight", "test_checkout"), ("hotel", "test_checkout"),
+                           ("product", "more"), ("product", "compare")]:
+        with pytest.raises(ValueError):
+            OfferChoice(category=source, action=action, number=1)
+    with pytest.raises(ValueError):
+        OfferChoice(category="product", action="inspect")
 
 
 def test_voice_switches_only_the_previous_stay_then_reopens_without_searching(

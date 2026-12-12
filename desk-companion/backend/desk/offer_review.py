@@ -34,8 +34,10 @@ class OfferChoice(StrictModel):
 
     @model_validator(mode="after")
     def valid_choice(self):
-        if (self.action == "inspect") != (self.number is not None):
-            raise ValueError("Supply a single displayed position only for inspect.")
+        if self.action == "inspect" and self.number is None:
+            raise ValueError("Supply the displayed position to inspect.")
+        if self.number is not None and self.action not in {"inspect", "test_checkout"}:
+            raise ValueError("Only inspection and test checkout use a displayed position.")
         if self.category != "product" and (
             self.action in {"highest_rating", "most_reviewed", "more", "test_checkout"} or (self.number or 0) > 10
         ):
@@ -56,7 +58,8 @@ TOOL = {
         "For a specific option use inspect with its displayed one-based number. "
         "For questions about value or the differences between options use compare. "
         "Use more to continue the same Shopify search with the same filters and fetch more products. "
-        "Use test_checkout to review a separate Shopify test payment for the selected item. "
+        "Use test_checkout for a Shopify test payment on the current list. "
+        "Omit number or repeat the checked position. It never selects another item. "
         "Use lowest_price, fastest, highest_rating or most_reviewed only for an explicit preference. "
         "For flights compare verified total and travel time. Set nonstop_only only for direct flights. "
         "Use reopen when the owner wants to see the current test hotel review or continue its payment. "

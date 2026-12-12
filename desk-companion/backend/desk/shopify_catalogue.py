@@ -220,13 +220,17 @@ class ShopCatalogue:
                 return None
             return self._snapshot(token, row)
 
-    def review_test(self, principal, chat, token):
+    def review_test(self, principal, chat, token, expected_number):
         scope = self._scope(principal, chat)
         with self.lock:
             row = self.rows.get(token)
             if not row or row.scope != scope or row.deadline <= self.clock():
                 return None
             row.use_test_checkout()
+            # The delegate can echo the selected position, but a conflicting
+            # number cannot make a different seller's draft eligible.
+            if expected_number and row.checked_offer and row.checked_offer["number"] != expected_number:
+                row.checked_offer = None
             return self._snapshot(token, row)
 
     def inspect(self, principal, chat, token, number):
@@ -483,7 +487,7 @@ def review_option(runtime, principal, chat, token, choice, zh):
         return {"kind": "clarify", "mode": "local", "saved": False, "message": message}
 
     catalogue = runtime.shop_catalogue
-    view = (catalogue.review_test(principal, chat, token) if choice.action == "test_checkout"
+    view = (catalogue.review_test(principal, chat, token, choice.number) if choice.action == "test_checkout"
             else catalogue.read(principal, chat, token))
     if not view:
         return clarify("这组商品报价已过期，请在原卡查询当前售价。" if zh else
@@ -567,11 +571,23 @@ def dev_unavailable(zh):
             "The Shopify dev store isn't connected for test payments yet. No order was placed.")
 
 
-def present(runtime, principal, chat, key, query, language):
+def present(runtime, principal, chat, key, query, language, *, voice_turn=None):
+    query = CatalogQuery.model_validate(query)
+    # A delegated change of payment mode may arrive as the same search with
+    # test_checkout set. Keep the exact variant and numbering on the desk.
+    if query.test_checkout and chat and not chat.attachment_ids:
+        from . import offer_review
+
+        ref = offer_review.spoken_offer(chat, voice_turn) or offer_review.previous(chat, voice_turn)
+        if ref and ref[0] == "product":
+            current = runtime.shop_catalogue.read(principal, chat, ref[1])
+            if current and not current["query"].get("test_checkout") and (
+                CatalogQuery.model_validate({**current["query"], "test_checkout": True}) == query
+            ):
+                switch = offer_review.OfferChoice(category="product", action="test_checkout")
+                return review_option(runtime, principal, chat, ref[1], switch, language == "zh")
     try:
-        view = runtime.shop_catalogue.search(
-            principal, chat, CatalogQuery.model_validate(query), key, language
-        )
+        view = runtime.shop_catalogue.search(principal, chat, query, key, language)
     except DomainError as error:
         if error.code not in {
             "SHOPIFY_CATALOG_UNAVAILABLE",
