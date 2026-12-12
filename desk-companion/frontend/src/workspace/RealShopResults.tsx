@@ -82,6 +82,24 @@ function amount(value: number, currency: string) {
   return formatCurrencyMinor(value, currency);
 }
 
+function CheckedProduct({ offer, quantity, t }: { offer: CheckedOffer; quantity: number; t: Translate }) {
+  const { title, variant, seller, options, rating } = offer;
+  const details = [
+    options?.color && t(`Color ${options.color}`, `颜色 ${options.color}`),
+    options?.size && t(`Size ${options.size}`, `尺码 ${options.size}`),
+    options?.capacity && t(`Capacity ${options.capacity}`, `容量 ${options.capacity}`),
+    t(`Quantity ${quantity}`, `数量 ${quantity}`),
+  ];
+  return (
+    <div className="checked-product">
+      <strong>{offer.number}. {title}</strong>
+      <span>{seller}{variant !== title && ` · ${variant}`}</span>
+      <span className="checked-options">{details.filter(Boolean).join(" · ")}</span>
+      {rating && <small>{rating.value}/5 · {t(rating.count === 1 ? "1 rating" : `${rating.count} ratings`, `${rating.count} 条评分`)}</small>}
+    </div>
+  );
+}
+
 export function RealShopResults({
   handle,
   chat,
@@ -463,10 +481,7 @@ export function RealShopResults({
               className="real-product-detail"
               aria-label={t("Verified merchant variant", "已核验的商家款式")}
             >
-              <strong>{detail.number}. {detail.title}</strong>
-              <p>
-                {detail.seller} · {detail.variant}
-              </p>
+              <CheckedProduct offer={detail} quantity={quantity} t={t} />
               <p>
                 {t("Current unit price", "当前单件价")}{" "}
                 <b>{amount(detail.amount_minor, detail.currency)}</b> ·{" "}

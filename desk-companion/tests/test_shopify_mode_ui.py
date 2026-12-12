@@ -33,7 +33,10 @@ from test_shopify_development import Shopify, ACCOUNT
 app = create_app({str(tmp_path / "desk")!r}, password="fixture", scheduler=False,
                  connector_configs=(), development_origin={base!r})
 rt = app.state.runtime
-rt.shop_catalogue.api.transport = httpx.MockTransport(Catalog().handle)
+seller = Catalog()
+seller.options = [dict(name="Color", label="Navy"), dict(name="Size", label="A5")]
+seller.variant_title = "Current paper notebook"
+rt.shop_catalogue.api.transport = httpx.MockTransport(seller.handle)
 rt.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(Shopify().handle))
 install_session_protocol(rt).next_calls = [("public_shop_search", {{"query":"notebook","quantity":2}})]
 uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning", access_log=False)
@@ -59,6 +62,13 @@ uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning", access_log=
             page.locator(".real-product-choice").click()
             guest = page.get_by_role("button", name="向商家索取结账明细")
             guest.wait_for()
+            detail = page.locator(".real-product-detail")
+            review = detail.inner_text()
+            assert review.count("Current paper notebook") == 1
+            assert "Navy" in review and "A5" in review and "数量 2" in review
+            assert "Fixture Stationery" in review and "HK$49.98" in review
+            guide = page.get_by_text("测试网关怎么填？", exact=True)
+            assert guide.count() == 0
             # Trigger repeated renders, as live captions do, without a paid model.
             box.press_sequentially("那就模拟付款")
             assert page.locator("details.shopify-test").count() == 1
@@ -67,12 +77,35 @@ uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning", access_log=
             draft = page.get_by_role("button", name="创建测试草稿")
             draft.wait_for()
             assert guest.count() == 0 and draft.count() == 1
+            assert guide.count() == 0 and "Navy" in detail.inner_text()
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
             draft.click()
             checkout = page.get_by_role("link", name="打开测试结账页")
             checkout.wait_for()
+            guide.click()
+            assert "Test payment gateway" in detail.inner_text() and "111" in detail.inner_text()
+            assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+            page.set_viewport_size({"width": 1152, "height": 780})
             page.reload(wait_until="domcontentloaded")
             checkout.wait_for()
             assert checkout.count() == 1 and draft.count() == 0 and guest.count() == 0
+            assert guide.count() == 1
+            page.get_by_role("button", name="更多助理选项").click()
+            page.get_by_role("button", name="购买记录", exact=True).click()
+            page.get_by_role("button", name="Shopify 测试结账", exact=False).click()
+            verify = page.get_by_role("button", name="核验原单")
+            verify.wait_for()
+            # The chat stays mounted behind history. Only a fresh, successful
+            # verification can expose the invoice and guide inside a receipt.
+            receipt = page.locator(".purchase-detail")
+            assert not detail.is_visible()
+            assert receipt.locator(".shopify-test-guide, a").count() == 0
+            assert page.locator(".shopify-test-guide:visible").count() == 0
+            verify.click()
+            page.get_by_role("link", name="继续测试付款").wait_for()
+            assert receipt.locator(".shopify-test-guide").count() == 1
+            assert page.locator(".shopify-test-guide:visible").count() == 1
             browser.close()
     finally:
         stop_fixture(server)

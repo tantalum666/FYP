@@ -8,6 +8,19 @@ type Result = { total_minor: number; currency: string; quantity: number } & (
   | { state: "completed"; order: string }
 );
 
+/** Only for a verified, unpaid Shopify development-store invoice. */
+export function ShopifyTestGuide({ t }: { t: Translate }) {
+  return (
+    <details className="shopify-test-guide">
+      <summary>{t("How do I fill in the test gateway?", "测试网关怎么填？")}</summary>
+      <p>{t(
+        "Use the development store’s Test payment gateway only. Never enter a real card. For an approval, enter 1 as the card number, Test payment gateway as the name, a future expiry and 111 for the security code.",
+        "仅限开发店的 Test payment gateway，请勿填写真实银行卡。模拟成功时，卡号只填 1，持卡人填 Test payment gateway，有效期选未来日期，安全码填 111。",
+      )}</p>
+    </details>
+  );
+}
+
 export function ShopifyTestCheckout({
   path, quantity, currency, unit, checkedAt, existing, showTest, onStart, recheck, t,
 }: {
@@ -58,8 +71,11 @@ export function ShopifyTestCheckout({
         ? <p role="status">{t("Shopify verified the test payment", "Shopify 已核实测试付款")} · {result.order}</p>
         : <>
           {!error && result?.state === "awaiting_test_payment" && (
-            <p role="status">{t("Use only the Test payment gateway. Return here to check the order.",
-              "请只使用 Test payment gateway。完成测试后返回这里核对结果。")}</p>
+            <>
+              <p role="status">{t("Use only the Test payment gateway. Return here to check the order.",
+                "请只使用 Test payment gateway。完成测试后返回这里核对结果。")}</p>
+              <ShopifyTestGuide t={t} />
+            </>
           )}
           <div className="classroom-search-actions">
             {!error && result?.state === "awaiting_test_payment" && (

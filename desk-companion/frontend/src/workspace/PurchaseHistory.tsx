@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
+import { ShopifyTestGuide } from "./ShopifyTestCheckout";
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
@@ -290,6 +291,7 @@ function Receipt({
         !busy && p.verified_at && p.test_checkout_url ? <>
           <p>{t("This test draft is still unpaid. Use only the Test payment gateway.",
             "原测试草稿尚未付款。请只使用 Shopify 测试支付网关。")}</p>
+          <ShopifyTestGuide t={t} />
           <a className="secondary" href={p.test_checkout_url} target="_blank"
             rel="noopener noreferrer" referrerPolicy="no-referrer">
             {t("Continue test checkout", "继续测试付款")}

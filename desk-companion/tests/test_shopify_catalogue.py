@@ -21,6 +21,7 @@ class Catalog:
         self.seller = "gid://shopify/Shop/412"
         self.domain = "fixture-stationery.myshopify.com"
         self.variant_id = "gid://shopify/ProductVariant/37"
+        self.variant_title = "A5 navy"
         self.on_detail = None
         self.fail = False
         self.options = []
@@ -44,7 +45,7 @@ class Catalog:
             return httpx.Response(429, json={"error": "rate limit"})
         variant = {
             "id": self.variant_id,
-            "title": "A5 navy",
+            "title": self.variant_title,
             "url": "https://stationery.example.hk/products/paper?shcgid=kept&shclid=also-kept",
             "checkout_url": "https://stationery.example.hk/buy/37:1?attribution/click_id_value=keep",
             "seller": {

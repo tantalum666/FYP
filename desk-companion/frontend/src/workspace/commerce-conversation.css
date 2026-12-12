@@ -197,6 +197,11 @@
 .real-product-list .real-product-choice[aria-pressed=true] { background:var(--device-line,#90a5ac22); }
 .real-product-choice img { width:4.5rem; height:4.5rem; flex:none; object-fit:contain; border-radius:.5rem; background:#f4f5f2; }
 .real-product-detail { border-top:1px solid var(--device-line,#90a5ac55); padding:.7rem 0 .2rem; display:grid; gap:.35rem; }
+.checked-product { display:grid; gap:.25rem; overflow-wrap:anywhere; }
+.checked-product .checked-options { color:var(--assistant-accent,#b8d6c5); font-weight:600; }
+.shopify-test-guide { font-size:.91em; overflow-wrap:anywhere; }
+.shopify-test-guide summary { cursor:pointer; min-height:2.25rem; display:list-item; }
+.shopify-test-guide p { margin:0 0 .65rem; line-height:1.55; }
 .real-product-detail a { color:var(--assistant-accent,#b8d6c5); text-decoration:underline; min-height:2.5rem; display:inline-flex;align-items:center; }
 @media(max-width:480px){.real-product-choice img{width:3.25rem;height:3.25rem}.real-product-choice>strong{font-size:.88em}}
 @media(max-width:560px){
