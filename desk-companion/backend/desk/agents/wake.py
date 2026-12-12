@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 from collections import deque
+from functools import lru_cache, partial
 import hashlib
 import json
 import math
@@ -58,16 +59,26 @@ class AmbientNoiseGate:
 
 
 class WakeDetector:
-    def __init__(self, directory, manifest=None, *, phrase="desk"):
-        import sherpa_onnx
+    @classmethod
+    def factory(cls, directory, manifest=None, *, phrase="desk"):
+        """One pair of engines per listener service, fresh state for each lease."""
+        @lru_cache(maxsize=1)
+        def engines(verified_manifest):
+            return cls._load(Path(directory), phrase)
 
+        return partial(cls, directory, manifest, phrase=phrase, _engines=engines)
+
+    def __init__(self, directory, manifest=None, *, phrase="desk", _engines=None):
         directory = Path(directory)
         manifest = (
             Path(manifest)
             if manifest
             else Path(__file__).resolve().parents[3] / "config" / "wake-model.json"
         )
-        metadata = json.loads(manifest.read_text())
+        # Check every file even on a warm connection. A changed manifest
+        # also changes the cache key when the directory stays the same.
+        contents = manifest.read_bytes()
+        metadata = json.loads(contents)
         for name, details in metadata["files"].items():
             path = directory / name
             if (
@@ -79,6 +90,21 @@ class WakeDetector:
                 )
         if phrase not in {"desk", "alice"}:
             raise ValueError("Unknown local wake phrase")
+        self.spotter, recognizer = (
+            _engines(contents) if _engines is not None else self._load(directory, phrase)
+        )
+        self.stream = self.spotter.create_stream()
+        self.alice = phrase == "alice"
+        self.isolated_name = IsolatedName(recognizer) if self.alice else None
+        self.noise_gate = AmbientNoiseGate() if self.alice else None
+        self.quiet_samples = 0
+        self.quiet_tail = deque(maxlen=2240)
+        self.idle = self.alice
+
+    @staticmethod
+    def _load(directory, phrase):
+        import sherpa_onnx
+
         keyword_text = (
             "AE1 L AH0 S :1.5 #0.35 @ALICE\nAE1 L IH0 S :1.5 #0.35 @ALICE\nài l ì s ī :1.5 #0.35 @ALICE\n"
             if phrase == "alice"
@@ -97,19 +123,20 @@ class WakeDetector:
                 num_threads=2,
                 provider="cpu",
             )
-            self.spotter = sherpa_onnx.KeywordSpotter(
+            spotter = sherpa_onnx.KeywordSpotter(
                 **model,
                 keywords_file=str(keywords),
                 # Wait for the word to finish so "Allison" is not heard as "Alice".
                 num_trailing_blanks=5 if phrase == "alice" else 1,
             )
-        self.isolated_name = IsolatedName(model) if phrase == "alice" else None
-        self.stream = self.spotter.create_stream()
-        self.alice = phrase == "alice"
-        self.noise_gate = AmbientNoiseGate() if self.alice else None
-        self.quiet_samples = 0
-        self.quiet_tail = deque(maxlen=2240)
-        self.idle = self.alice
+        # Finish loading before accepting audio. The first word must not pay
+        # the cost of constructing the second-pass recognizer.
+        recognizer = None
+        if phrase == "alice":
+            recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
+                **model, enable_endpoint_detection=False
+            )
+        return spotter, recognizer
 
     def reset(self):
         self.spotter.reset_stream(self.stream)

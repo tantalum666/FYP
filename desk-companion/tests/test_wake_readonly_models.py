@@ -37,7 +37,9 @@ def test_keyword_setup_does_not_write_installed_model_directory(tmp_path, monkey
         def is_ready(self, _stream):
             return False
 
-    monkeypatch.setitem(sys.modules, "sherpa_onnx", SimpleNamespace(KeywordSpotter=Spotter))
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", SimpleNamespace(
+        KeywordSpotter=Spotter, OnlineRecognizer=SimpleNamespace(from_transducer=lambda **kw: object())
+    ))
     original_write = Path.write_text
 
     def protected_write(path, *args, **kwargs):
@@ -51,6 +53,58 @@ def test_keyword_setup_does_not_write_installed_model_directory(tmp_path, monkey
     assert "@ALICE" in seen["keywords"]
     assert not seen["path"].exists()
     assert sorted(path.name for path in models.iterdir()) == sorted(names)
+
+
+def test_rearm_reuses_verified_engines_but_no_input_history(tmp_path, monkeypatch):
+    model = tmp_path / "tokens.txt"
+    manifest = tmp_path / "manifest.json"
+
+    def replace_model(content):
+        model.write_bytes(content)
+        digest = hashlib.sha256(content).hexdigest()
+        manifest.write_text(json.dumps({"files": {model.name: {"sha256": digest}}}))
+
+    built = []
+
+    class Spotter:
+        def __init__(self, **options):
+            built.append("spotter")
+
+        def create_stream(self):
+            return object()
+
+    def recognizer(**options):
+        built.append("recognizer")
+        return object()
+
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", SimpleNamespace(
+        KeywordSpotter=Spotter, OnlineRecognizer=SimpleNamespace(from_transducer=recognizer)
+    ))
+    replace_model(b"installed")
+    factory = WakeDetector.factory(tmp_path, manifest, phrase="alice")
+    assert built == []
+    first = factory()
+    assert built == ["spotter", "recognizer"]
+    first.accept([0.0] * 640)
+    assert first.quiet_tail and first.isolated_name.history
+    first.isolated_name.veto_frames = 10
+    second = factory()
+    assert second.spotter is first.spotter and second.stream is not first.stream
+    assert second.isolated_name.recognizer is first.isolated_name.recognizer
+    assert not second.quiet_tail and not second.isolated_name.history
+    assert second.noise_gate.frames == 0 and second.isolated_name.veto_frames == 0
+    assert built == ["spotter", "recognizer"]
+    model.write_bytes(b"unexpected")
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        factory()
+    replace_model(b"new release")
+    third = factory()
+    assert third.spotter is not second.spotter
+    assert built == ["spotter", "recognizer"] * 2
+    other = WakeDetector.factory(tmp_path, manifest, phrase="alice")()
+    assert other.spotter is not third.spotter
+    desk = WakeDetector.factory(tmp_path, manifest, phrase="desk")()
+    assert desk.isolated_name is None and built == ["spotter", "recognizer"] * 3 + ["spotter"]
 
 
 def test_bad_model_digest_fails_before_loading_runtime(tmp_path, monkeypatch):

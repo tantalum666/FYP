@@ -91,9 +91,8 @@ class IsolatedName:
     MAX = 240
     FRAME = 160
 
-    def __init__(self, model):
-        self.model = model
-        self.recognizer = None
+    def __init__(self, recognizer):
+        self.recognizer = recognizer
         self.reset()
 
     def reset(self):
@@ -143,14 +142,7 @@ class IsolatedName:
 
     def _matches(self, samples, duration):
         import numpy as np
-        import sherpa_onnx
 
-        # Reuse exactly the installed, checksum-verified bilingual weights. No
-        # language service, transcript, additional model download or enrolment.
-        if self.recognizer is None:
-            self.recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-                **self.model, enable_endpoint_detection=False
-            )
         values = np.asarray(samples, dtype=np.float32)
         # Align the analysis window to this word's acoustic onset. Absolute
         # microphone gain and the worklet's packet boundary must not place its
