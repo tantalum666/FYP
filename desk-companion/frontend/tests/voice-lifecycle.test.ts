@@ -545,6 +545,29 @@ test("a detected wake is explicit in the voice handshake and never inferred for 
     (f.sockets[0].sent[0] as { wake_triggered?: boolean }).wake_triggered,
     true,
   );
+  assert.equal((f.sockets[0].sent[0] as { wake_cue?: boolean }).wake_cue, true);
+  const cue = { type: "wake_cue", sample_rate: 24000,
+    audio: Buffer.from(new Int16Array(9600).fill(600).buffer).toString("base64") };
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+  for (let i = 0; i < 158; i++)
+    f.captures[0].port.onmessage?.({ data: new Int16Array(640).fill(2200).buffer });
+  assert.equal(f.sockets[0].sent.length, 1);
+  assert.equal(f.events.some(e => e.type === "ready" || e.type === "turn_complete"), false);
+  f.sockets[0].emit({ type: "ready", mode: "voice", continuous: true });
+  assert.equal(f.sockets[0].sent.filter(m => m.type === "audio").length, 158);
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+});
+
+test("an unsolicited cue cannot play on an ordinary microphone session", async (t) => {
+  const f = setup(t);
+  await f.start();
+  f.sockets[0].emit({ type: "wake_cue", sample_rate: 24000,
+    audio: Buffer.from(new Int16Array(9600).fill(600).buffer).toString("base64") });
+  assert.equal(f.sources.length, 0);
 });
 
 test("wake handover reacquires authorized capture before audio resume and cancels without a model ticket", async (t) => {

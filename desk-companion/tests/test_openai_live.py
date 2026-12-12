@@ -16,6 +16,68 @@ def config():
     return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fictional-key", "marin")
 
 
+def test_matching_wake_cue_is_immediate_but_cannot_finish_live_turn_or_trigger_second_greeting(tmp_path):
+    import wave
+    from voice_fixtures import Provider, Socket
+
+    async def run():
+        runtime = create_app(tmp_path, password="fixture", scheduler=False).state.runtime
+        service = runtime.voice
+        service.config = config()
+        selected = service.settings.current()
+        path = service.settings.wake_path(selected, "zh", service.config.model)
+        path.parent.mkdir(exist_ok=True)
+        pcm = b"\0\x10" * 12240
+        with wave.open(str(path), "wb") as out:
+            out.setparams((1, 2, 24000, 0, "NONE", "NONE"))
+            out.writeframes(pcm)
+        path.chmod(0o600)
+        assert service.settings.wake_audio(selected, "zh", service.config.model) == pcm
+        assert service.settings.wake_audio(selected, "en", service.config.model) is None
+        assert service.settings.wake_audio({**selected, "version": 42}, "zh", service.config.model) is None
+        assert service.settings.wake_audio({**selected, "voice": "willow"}, "zh", service.config.model) is None
+
+        class Live(Provider):
+            async def send(self, raw):
+                item = json.loads(raw)
+                self.sent.append(item)
+                if item["type"] == "session.start":
+                    self.queue.put_nowait({"type": "session.started"})
+                if item["type"] == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 1}})
+
+        owner = {"kind": "owner", "session": runtime.store.create_owner_session()}
+        for supported, triggered, language, expected in (
+            (True, True, "zh", True), (False, True, "zh", False),
+            (True, False, "zh", False), (True, True, "en", False),
+        ):
+            provider = Live()
+            client = Socket()
+            at_connect = []
+            def connect(*args, **kwargs):
+                at_connect.extend(client.messages)
+                return provider
+            service.connector = connect
+            principal = service.consume(service.ticket(owner)["ticket"])
+            await asyncio.wait_for(
+                service.run(client, principal, language, wake_triggered=triggered, wake_cue=supported), 6
+            )
+            assert any(item["type"] == "ready" for item in client.messages)
+            assert [m["type"] for m in at_connect] == (["wake_cue"] if expected else [])
+            if expected:
+                assert base64.b64decode(at_connect[0]["audio"]) == pcm
+                assert "just called your name" not in json.dumps(provider.sent)
+                assert not any(m["type"] == "turn_complete" for m in client.messages)
+            if triggered and not expected:
+                assert "just called your name" in json.dumps(provider.sent)
+        path.chmod(0o644)
+        assert service.settings.wake_audio(selected, "zh", service.config.model) is None
+        path.chmod(0o600)
+        path.write_bytes(b"invalid")
+        assert service.settings.wake_audio(selected, "zh", service.config.model) is None
+    asyncio.run(run())
+
+
 def test_user_can_interrupt_a_greeting_whose_caption_arrived_before_its_audio(tmp_path):
     from voice_fixtures import Provider, Socket
 
@@ -495,7 +557,8 @@ def test_live_requested_model_and_optional_duration_receipt(monkeypatch):
         assert protocol.usage_snapshot()["finalization_confirmed"] == 1
 
 
-def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
+@pytest.mark.parametrize("late_tail", [False, True])
+def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, late_tail):
     from datetime import datetime, timezone
 
     from desk.flight_booking.itinerary_text import expects_fare_lookup
@@ -524,6 +587,7 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
             return {"type": "session.output_audio.delta", "delta": base64.b64encode(value * 480).decode()}
 
         lead, tail, full = packet(b"\x10\x10"), packet(b"\x11\x10"), packet(b"\x12\x10")
+        quiet = packet(b"\x00\x00")
         args = {"origin": ["HKG"], "destination": ["HND"], "departure": "2026-12-10", "checked_bag_kg": 20}
 
         class Live(Provider):
@@ -532,6 +596,17 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
                 if event["type"] == "session.start":
                     self.queue.put_nowait({"type": "session.started"})
                 elif event["type"] == "response.item.create":
+                    if late_tail:
+                        # The real tool returned between "我来" and "查查".
+                        # One 20ms pause is insufficient to start a new phrase.
+                        self.queue.put_nowait(quiet)
+                        self.queue.put_nowait({
+                            "type": "session.output_transcript.delta", "delta": "查查哦。",
+                            "start_ms": 1550, "end_ms": 1640,
+                        })
+                        self.queue.put_nowait(tail)
+                        for _ in range(11):
+                            self.queue.put_nowait(quiet)
                     self.queue.put_nowait({
                         "type": "session.output_transcript.delta", "delta": "我正在查航班。先查到的会显示在卡片上。",
                         "start_ms": 1900, "end_ms": 2350,
@@ -542,6 +617,8 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
 
         provider = Live()
         def play():
+            if late_tail:
+                provider.queue.put_nowait(quiet)
             provider.queue.put_nowait({
                 "type": "session.input_transcript.delta", "delta": wanted, "start_ms": 100, "end_ms": 1300,
             })
@@ -578,7 +655,7 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path):
         spoken, = [m for m in client.messages if m["type"] == "transcript" and m["role"] == "user"]
         assert card["caption_group"] == spoken["caption_group"]
         captions = [m["text"] for m in client.messages if m["type"] == "transcript" and m["role"] == "assistant"]
-        assert all("我来" not in text for text in captions)
+        assert all("我来" not in text and "查查哦" not in text for text in captions)
         assert any("我正在查航班。" in text for text in captions)
 
     asyncio.run(run())

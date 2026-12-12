@@ -280,6 +280,7 @@ class VoiceService:
         *,
         task_id=None,
         wake_triggered=False,
+        wake_cue=False,
     ):
         if not self.config.valid():
             await socket.send_json({"type": "error", "code": "VOICE_NOT_CONFIGURED"})
@@ -545,6 +546,16 @@ class VoiceService:
                     owner_test_call = spend.owner_test_request
                     spend.reserve(session_id, "voice", VOICE, seconds=625)
                 voice_reserved = True
+            if (wake_triggered and wake_cue and mode == "voice" and principal["kind"] == "owner"
+                    and isinstance(protocol, OpenAILiveProtocol) and self.principal_valid(principal)):
+                acknowledgement = self.settings.wake_audio(voice_preferences, language, session_config.model)
+                if acknowledgement:
+                    # The browser keeps buffering input. This local cue is
+                    # neither a Live-ready signal nor a completed model turn.
+                    await send_client({"type": "wake_cue", "sample_rate": 24000,
+                                       "audio": base64.b64encode(acknowledgement).decode()})
+                    protocol.wake_triggered = False
+                    greeted = True
             async with self.connector(
                 endpoint,
                 additional_headers=headers,
@@ -980,6 +991,8 @@ class VoiceService:
                                     and not turns.current.tool_delivered
                                 ):
                                     turns.current.withheld_audio_packets += 1
+                                    if isinstance(protocol, OpenAILiveProtocol):
+                                        protocol.withhold_phrase()
                                     continue  # Never play a schedule answer backed only by old chat.
                                 if waiting := turns.response_wait():
                                     await deliver_provider(waiting)
@@ -1049,6 +1062,8 @@ class VoiceService:
                                         and not turns.current.tool_delivered
                                     ):
                                         turns.current.withheld_caption_fragments += 1
+                                        if isinstance(protocol, OpenAILiveProtocol):
+                                            protocol.withhold_phrase()
                                         continue
                                     assistant_text = (
                                         event.get("text", "")
@@ -1523,6 +1538,8 @@ class VoiceService:
                             "budget_ref": session_id if voice_reserved else None,
                             "prebuffer_allowance_ms": prebuffer_ms,
                             "wake_triggered": wake_triggered,
+                            "local_wake_cue": bool(wake_triggered and isinstance(protocol, OpenAILiveProtocol)
+                                                   and greeted and not protocol.wake_triggered),
                             "image_frames": image_count,
                             "usage": safe_usage,
                             "failure": failure,
@@ -1666,6 +1683,8 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
                 raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
             if type(first.get("wake_triggered", False)) is not bool:
                 raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
+            if type(first.get("wake_cue", False)) is not bool:
+                raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
             principal = runtime.voice.consume(first.get("ticket", ""))
         except (DomainError, ValueError, TimeoutError, WebSocketDisconnect):
             with contextlib.suppress(Exception):
@@ -1680,6 +1699,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             prebuffer_ms,
             task_id=first.get("task_id"),
             wake_triggered=first.get("wake_triggered", False),
+            wake_cue=first.get("wake_cue", False),
         )
 
     return router

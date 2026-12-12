@@ -87,6 +87,7 @@ export class VoiceAudio {
   private mode: "text" | "voice" = "voice";
   private captureGeneration = 0;
   private wakeBoundary: number | null = null;
+  private wakeCue: "off" | "requested" | "played" = "off";
   private pendingCapture: Array<{ pcm: ArrayBuffer; endAt: number }> = [];
   private pendingCaptureBytes = 0;
   private pendingSpeech = false;
@@ -119,6 +120,7 @@ export class VoiceAudio {
     if (this.started || this.stopped) return;
     this.started = true;
     this.mode = options.mode ?? "voice";
+    if (options.wakeTriggered && this.mode === "voice") this.wakeCue = "requested";
     try {
       if (this.mode === "voice") {
         const handoff = options.wakeTriggered ? options.takeWakeInput?.() : undefined;
@@ -155,8 +157,8 @@ export class VoiceAudio {
               conversation_id: options.conversationId,
               task_id: options.taskId,
               prebuffer_ms: 5000,
-              ...(options.wakeTriggered === true && this.mode === "voice"
-                ? { wake_triggered: true }
+              ...(this.wakeCue === "requested"
+                ? { wake_triggered: true, wake_cue: true }
                 : {}),
             }),
           );
@@ -272,7 +274,11 @@ export class VoiceAudio {
             this.pendingCaptureBytes -=
               this.pendingCapture.shift()!.pcm.byteLength;
         }
-        if (this.pendingCaptureBytes > 160000) {
+        // After the local cue the caller can answer immediately. Keep this
+        // post-wake speech up to the existing ten-second connection deadline.
+        // The desk still enforces the time since connect plus its original
+        // five-second pre-connection allowance and paces provider uploads.
+        if (this.pendingCaptureBytes > (this.wakeCue === "played" ? 320000 : 160000)) {
           this.fail("VOICE_CONNECT_TIMEOUT");
           return;
         }
@@ -285,7 +291,8 @@ export class VoiceAudio {
     const socket = this.socket;
     if (this.stopped || !this.ready || socket?.readyState !== WebSocket.OPEN)
       return;
-    if (socket.bufferedAmount > (buffered ? 320000 : 64000)) {
+    const burst = this.wakeCue === "played" ? 480000 : 320000;
+    if (socket.bufferedAmount > (buffered ? burst : 64000)) {
       this.fail("AUDIO_CONNECTION_SLOW");
       return;
     }
@@ -318,6 +325,14 @@ export class VoiceAudio {
       );
   }
   private receive(event: VoiceEvent) {
+    if (event.type === "wake_cue") {
+      if (this.wakeCue === "requested" && !this.ready && this.mode === "voice"
+        && typeof event.audio === "string" && event.audio.length <= 128000 && event.sample_rate === 24000) {
+        this.wakeCue = "played";
+        this.play(event.audio, event.sample_rate, event);
+      }
+      return;
+    }
     if (event.type === "ready") {
       this.continuous = event.continuous === true;
       this.inputMarkers = event.input_markers === true;

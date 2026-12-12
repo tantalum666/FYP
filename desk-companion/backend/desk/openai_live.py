@@ -56,6 +56,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.started_responses = set()
         self.last_output = None
         self.last_voiced_audio = None
+        self.has_silent_audio = False
+        self.drop_tail = False
+        self.silent_samples = 0
         self.last_input = None
         self.backend_finished_at = 0
         self.caption_group_open = False
@@ -69,6 +72,18 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def greeting(self):
         words = "我在。" if self.language == "zh" else "I'm here."
         return f"The user just called your name Alice. Say only '{words}' now, then listen."
+
+    def withhold_phrase(self):
+        """A tool receipt can arrive between two syllables of the same announcement."""
+        if self.has_silent_audio:
+            # Live audio has no reliable utterance-end marker. On continuous
+            # streams use an actual gap in PCM, independent of network stalls.
+            self.drop_tail = True
+            self.silent_samples = 0
+            self.caption_group_open = False
+            self.last_voiced_audio = None
+        # A later currency-normalized caption must not revive withheld text.
+        self.assistant_captions.pop(self.captions.groups[-1]["id"], None)
 
     def setup(self, config, instructions, *, allow_memory=True):
         self.requested_model = config.model
@@ -318,7 +333,15 @@ class OpenAILiveProtocol(RealtimeProtocol):
             # Preserve short in-speech pauses. Dropping every zero frame shrank
             # the PCM timeline and made ordinary word gaps sound like underruns.
             # Continuous idle silence must still never keep a session alive.
-            if not any(pcm):
+            quiet = not any(pcm)
+            if quiet:
+                self.has_silent_audio = True
+            if self.drop_tail:
+                self.silent_samples = self.silent_samples + len(pcm) if quiet else 0
+                if self.silent_samples >= 4800:  # 200 ms at 24 kHz
+                    self.drop_tail = False
+                return []
+            if quiet:
                 if (
                     self.last_voiced_audio is not None
                     and self.clock() - self.last_voiced_audio < 0.3
@@ -335,6 +358,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
             if not isinstance(text, str) or not text or len(text) > 8000:
                 return []
             role = "user" if kind == "session.input_transcript.delta" else "assistant"
+            if role == "assistant" and self.drop_tail:
+                return []
             interval = transcript_interval(data)
             group = self.captions.observe(role, interval, self.clock())
             if group is None:
@@ -347,6 +372,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 ):
                     if self.input_group is not None:
                         self.fare_speech.new_input()
+                        self.drop_tail = False
                     self.input_group, self.input_words = group, ""
                 self.input_words = (self.input_words + text)[-500:]
                 self.last_input = self.clock()
