@@ -105,6 +105,8 @@ export function RealShopResults({
   const start = offset < total ? offset : 0;
   const end = Math.min(total, start + 3);
   const quantity = handle.query.quantity ?? 1;
+  const [requestedTest, setRequestedTest] = useState(false);
+  const testOnly = !!(requestedTest || handle.show_test || handle.query.test_checkout);
   const tradeoff = catalog?.comparison?.tradeoff;
   const [market, setMarket] = useState(handle.query.country);
   const [keywords, setKeywords] = useState(handle.query.query);
@@ -163,6 +165,7 @@ export function RealShopResults({
         .then((value) => {
           if (active && !controller.signal.aborted && Date.now() < expires) {
             setCatalog(value);
+            if (value.query.test_checkout) setRequestedTest(true);
             if (value.checked_offer) {
               const selected = value.checked_offer.number - 1;
               setOffset(current => selected >= current && selected < current + 3 ? current : selected);
@@ -222,6 +225,7 @@ export function RealShopResults({
         { method: "POST", signal: controller.signal });
       if (controller.signal.aborted || Date.now() >= expires) return;
       setCatalog(next);
+      if (next.query.test_checkout) setRequestedTest(true);
       if (next.offers.length > total) showOffers(total);
     } catch (reason) {
       if (controller.signal.aborted) return;
@@ -291,7 +295,7 @@ export function RealShopResults({
         query: keywords.trim(),
         country: market,
         currency,
-        ...(handle.query.test_checkout ? { test_checkout: true } : {}),
+        ...(testOnly ? { test_checkout: true } : {}),
         ...(handle.query.quantity == null ? {} : { quantity: handle.query.quantity }),
         ...(keywords.trim() === handle.query.query && handle.query.color ? { color: handle.query.color } : {}),
         ...(keywords.trim() === handle.query.query && handle.query.size ? { size: handle.query.size } : {}),
@@ -309,6 +313,7 @@ export function RealShopResults({
         <strong>{t("Real shop prices", "真实商品报价")}</strong>
         <span>
           Shopify · {handle.query.country} · {handle.query.currency}
+          {testOnly && t(" · Test checkout only", " · 仅测试付款")}
         </span>
       </header>
       <p>
@@ -334,7 +339,7 @@ export function RealShopResults({
           <button
             type="button"
             className="text-button"
-            onClick={() => onSearch(handle.query)}
+            onClick={() => onSearch(testOnly ? { ...handle.query, test_checkout: true } : handle.query)}
           >
             {t("Check current prices", "查询当前售价")}
           </button>
@@ -493,7 +498,7 @@ export function RealShopResults({
                 >
                   {t("Merchant product page", "商家商品页")}
                 </a>
-                {detail.checkout_url && !handle.show_test && !handle.query.test_checkout && (
+                {detail.checkout_url && !testOnly && (
                   <a
                     className="secondary"
                     href={detail.checkout_url}
@@ -509,10 +514,10 @@ export function RealShopResults({
                   path={root + "/choices/" + detail.number + "/test-checkout" + query}
                   quantity={quantity} currency={detail.currency} unit={detail.amount_minor}
                   checkedAt={detail.checked_at} existing={!!detail.test_order}
-                  showTest={handle.show_test || handle.query.test_checkout}
+                  showTest={testOnly} onStart={() => setRequestedTest(true)}
                   recheck={() => void inspect(detail.number)} t={t} />
               )}
-              {!handle.show_test && !handle.query.test_checkout && (detail.guest_checkout_available ||
+              {!testOnly && (detail.guest_checkout_available ||
                 detail.existing_quantity) && (
                 <ShopGuestCheckout
                   key={detail.number + "/" + detail.checked_at}
@@ -531,7 +536,7 @@ export function RealShopResults({
               )}
             </section>
           )}
-          {!detail && busy === null && returning && catalog?.guest_draft && (
+          {!testOnly && !detail && busy === null && returning && catalog?.guest_draft && (
             <ShopGuestCheckout
               key={"resume-" + returning.number}
               path={root + "/choices/" + returning.number + "/checkout"}

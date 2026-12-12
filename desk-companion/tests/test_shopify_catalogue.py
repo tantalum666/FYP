@@ -325,7 +325,12 @@ def test_ordinary_shopping_keeps_color_size_and_quantity_in_shopify(catalog):
     model.next_calls = []
     model.final = "Shopify 模拟付款需要接入开发店。"
     pay = send(client, "switch-payment", "那就模拟付款", conversation_id=chat).json()
-    assert pay["kind"] == "reply" and "shopping_order" not in pay
+    # Refresh the original card so its live checkout cannot stay on-screen
+    # when the user switches to a test and the dev store is unavailable.
+    assert pay["kind"] == "real_shop_catalog" and "shopping_order" not in pay
+    assert pay["catalog_handle"]["token"] == handle["token"]
+    assert pay["catalog_handle"]["query"]["test_checkout"] is True
+    assert "开发店还没接通" in pay["message"]
     with rt.store.connection() as db:
         assert not db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0]
 

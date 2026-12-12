@@ -10,6 +10,7 @@ import pytest
 
 from desk.app import COOKIE
 from desk.shopify_development import DevStore
+from test_shop_guest_checkout import Merchant, open_guest
 from test_shopify_catalogue import catalog, original, send  # noqa: F401
 
 
@@ -107,6 +108,83 @@ def dev(catalog):  # noqa: F811
     assert client.post(path + "/checkout", json={k: body[k] for k in ("unit_minor", "currency", "quantity")},
                        headers=HEADERS, params=params).status_code == 409
     return client, rt, supplier, channel, path + "/test-checkout", params, body
+
+
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_switch_to_test_after_real_lookup_removes_checkout_even_after_reload(catalog, enrolled):  # noqa: F811
+    client, rt, supplier, _ = catalog
+    rt.shop_orders.shopify_only = True
+    merchant = Merchant(supplier.variant_id)
+    rt.shop_catalogue.guest.transport = httpx.MockTransport(merchant.handle)
+    shop = Shopify()
+    if enrolled:
+        rt.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(shop.handle))
+    original_result, root, scope = original(client, {"query": "notebook", "quantity": 1})
+    path = root + "/choices/1"
+    before = client.get(path, params=scope).json()
+    assert before["guest_checkout_available"] and before["checkout_url"]
+    assert open_guest(client, path + "/checkout", scope, quantity=1).status_code == 200
+    assert len(merchant.calls) == 1
+    changed = send(client, "test-after-select", "那就模拟付款", **scope).json()
+    assert changed["catalog_handle"]["token"] == original_result["catalog_handle"]["token"]
+    assert changed["catalog_handle"]["query"]["test_checkout"] is True
+    assert ("开发店还没接通" in changed["message"]) is not enrolled
+    view = client.get(root, params=scope).json()
+    assert "guest_draft" not in view and view["query"]["test_checkout"] is True
+    for detail in [view["checked_offer"], client.get(path, params=scope).json()]:
+        assert not detail["guest_checkout_available"] and "checkout_url" not in detail
+        assert detail["existing_quantity"] is None
+        assert detail["test_checkout_available"] is enrolled
+    assert open_guest(client, path + "/checkout", scope, quantity=1).status_code == 409
+    assert client.get(path + "/checkout", params={**scope, "quantity": 1}).status_code == 409
+    again = send(client, "pick-test", "第一款", **scope).json()
+    assert again["catalog_handle"]["query"]["test_checkout"] is True
+    assert len(merchant.calls) == 1 and not shop.writes
+
+
+def test_switch_during_seller_lookup_blocks_late_handoff(catalog):  # noqa: F811
+    client, rt, supplier, _ = catalog
+    rt.shop_orders.shopify_only = True
+    merchant = Merchant(supplier.variant_id)
+    rt.shop_catalogue.guest.transport = httpx.MockTransport(merchant.handle)
+    _, root, scope = original(client, {"query": "notebook", "quantity": 2})
+    path = root + "/choices/1"
+    assert client.get(path, params=scope).json()["guest_checkout_available"]
+    merchant.on_create = lambda: send(client, "late-switch", "用测试卡", **scope).raise_for_status()
+    result = open_guest(client, path + "/checkout", scope)
+    assert result.status_code == 409 and "continue_url" not in result.text
+    assert "guest_draft" not in client.get(root, params=scope).json()
+    assert open_guest(client, path + "/checkout", scope).status_code == 409
+    assert len(merchant.calls) == 1
+
+
+def test_only_this_list_switches_to_test_when_the_buyer_starts_a_dev_draft(catalog):  # noqa: F811
+    client, rt, supplier, _ = catalog
+    rt.shop_orders.shopify_only = True
+    channel = Shopify()
+    rt.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(channel.handle))
+    merchant = Merchant(supplier.variant_id)
+    rt.shop_catalogue.guest.transport = httpx.MockTransport(merchant.handle)
+    initial, root, scope = original(client, {"query": "notebook", "quantity": 2})
+    path = root + "/choices/1"
+    current = client.get(path, params=scope).json()
+    assert current["test_checkout_available"] and current["guest_checkout_available"]
+    body = {"quantity": 2, "unit_minor": 2499, "currency": "HKD",
+            "checked_at": current["checked_at"], "confirm_test_draft": True}
+    channel.lost = True
+    assert client.post(path + "/test-checkout", headers=HEADERS, params=scope, json=body).status_code == 502
+    assert open_guest(client, path + "/checkout", scope).status_code == 409
+    pending = client.post(path + "/test-checkout", headers=HEADERS, params=scope, json=body).json()
+    assert pending["state"] == "awaiting_test_payment"
+    reloaded = client.get(root, params=scope).json()
+    assert reloaded["query"]["test_checkout"] is True
+    assert reloaded["checked_offer"]["test_order"] == pending["id"]
+    assert not reloaded["checked_offer"]["guest_checkout_available"]
+    assert not merchant.calls and len(channel.writes) == 1
+    new = send(client, "independent", "查真实商品 other", **scope).json()
+    assert new["catalog_handle"]["token"] != initial["catalog_handle"]["token"]
+    separate = "/api/assistant/shopify-catalog/" + new["catalog_handle"]["token"]
+    assert client.get(separate + "/choices/1", params=scope).json()["guest_checkout_available"]
 
 
 def test_shopify_test_invoice_is_not_an_order_and_refresh_checks_both_receipts(dev):

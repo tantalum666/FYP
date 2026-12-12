@@ -9,10 +9,10 @@ type Result = { total_minor: number; currency: string; quantity: number } & (
 );
 
 export function ShopifyTestCheckout({
-  path, quantity, currency, unit, checkedAt, existing, showTest, recheck, t,
+  path, quantity, currency, unit, checkedAt, existing, showTest, onStart, recheck, t,
 }: {
   path: string; quantity: number; currency: string; unit: number; checkedAt: string;
-  existing: boolean; showTest?: boolean; recheck: () => void; t: Translate;
+  existing: boolean; showTest?: boolean; onStart: () => void; recheck: () => void; t: Translate;
 }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
@@ -67,7 +67,11 @@ export function ShopifyTestCheckout({
                 href={result.checkout_url}>{t("Open test checkout", "打开测试结账页")}</a>
             )}
             <button type="button" className="secondary" disabled={busy}
-              onClick={() => changed ? recheck() : void review(resume)}>
+              onClick={() => {
+                if (changed) return recheck();
+                if (!resume) onStart();
+                void review(resume);
+              }}>
               {busy ? t("Checking…", "正在核对…") : changed ? t("Check price", "重新核价")
                 : resume ? t("Check test payment", "核对测试付款")
                 : error ? t("Check original draft", "核对原草稿") : t("Create test draft", "创建测试草稿")}
