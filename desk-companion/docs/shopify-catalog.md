@@ -26,7 +26,13 @@ The desk assigns one UUID per checkout attempt. An uncertain acknowledgement can
 
 ## Test payment on a development store
 
+The everyday Mac is enrolled. Two hosted test payments were checked against the original Shopify Admin records on 13 December. The first recovered an unpaid draft after its catalogue expired. The second completed on the first attempt after switching an ordinary shopping conversation to test payment.
+
 An owner can switch a current live list to test checkout by voice, text or an explicit test draft request. The list retains the same seller numbering, quantity and selection. A test-only list hides the guest checkout and rejects late merchant responses. Starting an independent search can still return normal seller links.
+
+For “那就用测试卡，帮我模拟付款吧”, Alice can use the current checked position. A spoken review that echoes the same number keeps the selection. A conflicting position clears it and requires another check. Repeating the same filters with only the test flag changed reuses the original list. A quantity or filter change requires a fresh quote. The review never submits an order.
+
+The review shows the checked seller's color, size or storage capacity when supplied, together with the quantity and rating count. Repeating the product title as the variant adds no information, so it appears once. Only a verified unpaid development invoice can display the test gateway instructions, including when resuming from Purchase history.
 
 After payment, the transaction list must agree with an exact Shopify transaction count. Earlier failed attempts are allowed. Two successful captures, an incomplete list or an estimated count leave the payment unverified. See the [test checkout verification](../../output/qa/2026-12-13-shopify-development-store/verification.md).
 
@@ -41,7 +47,10 @@ PYTHONPATH=backend .venv/bin/python scripts/configure_shopify_dev.py \
   "$DESK_SHOPIFY_DEV_PROFILE" --domain example-dev.myshopify.com --test-gateway
 ```
 
-4. Restart the service with that profile. In the selected item review, explicitly choose **Create test draft**. The server rechecks seller, variant, stock, unit amount, quantity, budget and store identity. It creates an unpaid custom line representing just the reviewed subtotal for 1–20 units. The draft uses a random reference, a generic title and no buyer address, merchant URL or real seller product description. No fulfilment, shipping or tax simulation is implied. [Draft order creation](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/draftOrderCreate)
-5. Open the hosted test checkout and use the official test gateway details. After returning, check the original purchase. A failed or lost acknowledgement permits an exact tagged-draft lookup. The receipt requires a matching draft and order, the same SKU and quantity, exact currency and amount, an uncancelled paid test order and a single successful test sale or capture through that gateway. An invoice or authorization alone cannot show success. Reverification never initiates another payment. [Order transactions](https://shopify.dev/docs/api/admin-graphql/2026-10/objects/OrderTransaction)
+4. Configure [development data access](https://shopify.dev/docs/apps/launch/protected-customer-data) for the app. Order objects need level 1 access even on a dev store. The adapter asks for no protected identity fields and uses the draft line's `custom` flag. Loading a variant object would require a separate product scope. Check GraphQL errors even on HTTP 200.
+5. Restart the service with that profile. In the selected item review, explicitly choose **Create test draft**. The server rechecks seller, variant, stock, unit amount, quantity, budget and store identity. It creates an unpaid custom line representing just the reviewed subtotal for 1–20 units. The draft uses a random reference, a generic title and no buyer address, merchant URL or real seller product description. No fulfilment, shipping or tax simulation is implied. [Draft order creation](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/draftOrderCreate)
+6. Open the hosted test checkout and use the official test gateway details. After returning, check the original purchase. A failed or lost acknowledgement permits an exact tagged-draft lookup. The receipt requires a matching draft and order, the same SKU and quantity, exact currency and amount, an uncancelled paid test order and a single successful test sale or capture through that gateway. An invoice or authorization alone cannot show success. Reverification never initiates another payment. [Order transactions](https://shopify.dev/docs/api/admin-graphql/2026-10/objects/OrderTransaction)
 
-[Current verification and remaining external checks](../../output/qa/2026-12-12-connect-shopify-live/verification.md) · [Earlier merchant and travel flows](classroom-commerce.md)
+If the original catalogue is gone, open the matching **Purchase history** entry and choose **Verify original purchase**. Only a new, successful verification of an unpaid draft can expose **Continue test checkout**. The link belongs to the pinned development store. The application keeps it out of the database, list and chat, and clears it when the page becomes hidden. A completed sale returns its original receipt.
+
+[Current Shopify verification](../../output/qa/2026-12-13-shopify-development-store/verification.md) · [Earlier merchant and travel flows](classroom-commerce.md)

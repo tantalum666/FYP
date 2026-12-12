@@ -1,8 +1,12 @@
 # Group 2 · Personal agent delivery status
 
-## 12 December · Latest integration checks
+## 13 December · Shopify development store
 
-[Model and supplier evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md) covers real GPT‑6.2 Sol and GPT‑Live 1.1 calls, local name detection, catalogue pagination, verified flight and hotel test payments and the test checkout adapter. The Shopify dev gateway was exercised with an isolated protocol fixture. Actual store enrolment and commercial travel permissions are still pending. Mac Web, iPhone and Pi release states are recorded separately in the handoff.
+The everyday Mac has two [verified development-store purchases](../../output/qa/2026-12-13-shopify-development-store/verification.md). Both matched the original paid Shopify test transactions. Production use with external merchants remains outside this test.
+
+## 12 December · Integration checks before enrolment
+
+[Model and supplier evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md) covers real GPT‑6.2 Sol and GPT‑Live 1.1 calls, local name detection, catalogue pagination, verified flight and hotel test payments and the test checkout adapter. The Shopify dev gateway was exercised with an isolated protocol fixture. At that time the dev store and commercial travel access were still pending. Mac Web, iPhone and Pi release states are recorded separately in the handoff.
 
 ## 12 December · Earlier shopping and travel checks
 

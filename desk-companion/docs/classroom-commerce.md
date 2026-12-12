@@ -1,12 +1,14 @@
 # Shopping, tickets and hotel reservations in everyday Alice
 
-## 12 December · Everyday conversation
+## 13 December · Everyday conversation
 
-In [Alice on the everyday Mac](http://127.0.0.1:8831/?page=assistant&conversation=open), try “帮我比较寄到香港的纯白 XL T 恤，两件” and “再找几款”. New shopping on the Shopify profile uses the [real catalogue and an optional development checkout](shopify-catalog.md). Without the owned dev store Alice can still check live variants and compare sellers. Test payments remain unavailable until enrolment.
+In [Alice on the everyday Mac](http://127.0.0.1:8831/?page=assistant&conversation=open), try “帮我比较寄到香港的纯白 XL T 恤，两件” and “再找几款”. New shopping on the Shopify profile uses the [real catalogue and an optional development checkout](shopify-catalog.md). The everyday Mac is enrolled in its own Shopify development store. After choosing an item, say “那就模拟付款”. Only use the hosted Test Payment Gateway. [Verified tests](../../output/qa/2026-12-13-shopify-development-store/verification.md)
 
 Nuitée handles travel. Try “先演练买票”, give the route and dates, then say “选第一个，帮我核对总价”. To try a hotel, start with “广州四季酒店，走一遍测试”, add the dates and party, then give nationality. Each purchase requires explicit confirmation of its own verified amount. Check the original in Purchase history. [Current evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
 
 The earlier test merchant still supplies the separate test Stripe account for agency flight settlement. Its temporary enrolment expires on 19 December 2026. Verify the configured Stripe test account before relying on a later test. Hotel payments use the Nuitée test traveller-card flow.
+
+For shopping, confirm the checked options and quantity, then select **创建测试草稿**. Open **测试网关怎么填？** beside the verified invoice for the test payment details. Never enter a real card. If the list expires, use **购买记录 → 购物 → 核验原单** to resume the original unpaid checkout.
 
 ## Earlier WooCommerce exercise and enrolment
 

@@ -1,5 +1,13 @@
 # Group 2 · Desktop conversation and local media
 
+## 13 December · Test checkout recovery
+
+In Purchase history, select an outstanding Shopify test checkout and verify the original. The same user may resume the unpaid draft after the item cards expire. Opening an existing receipt does not create a draft. [Real checkout evidence](../../output/qa/2026-12-13-shopify-development-store/verification.md)
+
+A merchant handoff and a test draft have separate identities in the item details. Repeated typing or incoming captions must leave a single test panel. Switching to test payment hides the original seller's checkout and keeps the checked product visible for confirmation.
+
+The confirmation shows the seller's checked options and quantity. If the test gateway link is available, expand the adjacent instructions for Shopify’s simulated approval. A receipt displays the guide only after a fresh check confirms that the original draft is still unpaid.
+
 ## 12 December · Product lists and speech
 
 A message appears above the composer when sent. The catalogue card shows three choices at a time. Previous and Next move through offers already received. Find more on Shopify asks for the next supplier batch. The number on an item stays attached to the same seller and variant. Selecting a different page closes the detail pane. A later search, a different login or a discarded session cannot reuse an expired price.
