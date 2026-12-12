@@ -34,7 +34,8 @@ FIELDS = """
     id name test displayFinancialStatus cancelledAt
     currentTotalPriceSet { presentmentMoney { amount currencyCode } }
     lineItems(first: 2) { nodes { sku quantity } }
-    transactions(first: 10) {
+    transactionsCount { count precision }
+    transactions {
       id test gateway kind status amountSet { presentmentMoney { amount currencyCode } }
     }
   }
@@ -116,7 +117,15 @@ def verify(draft, row, domain):
         item, = order["lineItems"]["nodes"]
         if item["sku"] != row["tag"] or item["quantity"] != row["quantity"]:
             raise unverified()
-        paid, = [tx for tx in order["transactions"] if tx["status"] == "SUCCESS"
+        # A truncated list can hide a second capture, or the only successful
+        # attempt after several declines. Recheck the original order if the
+        # count and the transaction list have not converged yet.
+        transactions = order["transactions"]
+        count = order["transactionsCount"]
+        if (not isinstance(transactions, list) or count["precision"] != "EXACT"
+                or type(count["count"]) is not int or count["count"] != len(transactions)):
+            raise unverified()
+        paid, = [tx for tx in transactions if tx["status"] == "SUCCESS"
                  and tx["kind"] in {"SALE", "CAPTURE"}]
         if (paid["test"] is not True or paid["gateway"] not in {"bogus", "test_payment_gateway"}
                 or not matches(paid["amountSet"], row)

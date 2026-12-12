@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import json
+import re
 from urllib.parse import parse_qs
 
 import httpx
@@ -66,6 +67,18 @@ class Shopify:
             if self.before_read:
                 self.before_read()
             data = {"draftOrder": self.draft}
+        if "draftOrder" in data or "draftOrders" in data:
+            data = deepcopy(data)
+            drafts = [data["draftOrder"]] if "draftOrder" in data else data["draftOrders"]["nodes"]
+            for draft in drafts:
+                if order := draft.get("order"):
+                    # Shopify truncates the array if first is specified.
+                    if "transactionsCount" in query:
+                        order.setdefault("transactionsCount", {
+                            "count": len(order["transactions"]), "precision": "EXACT"
+                        })
+                    if limit := re.search(r"transactions\(first:\s*(\d+)\)", query):
+                        order["transactions"] = order["transactions"][:int(limit.group(1))]
         return httpx.Response(200, json={"data": data})
 
     def pay(self):
@@ -180,6 +193,33 @@ def test_mismatched_transaction_or_insecure_handoff_never_passes(dev, reason):
             order["cancelledAt"] = "2026-12-12T10:00:00Z"
     result = c.get(path, params=params)
     assert result.status_code >= 400 and "checkout_url" not in result.text
+    assert len(shop.writes) == 1
+
+
+@pytest.mark.parametrize("result", ["paid_after_failures", "second_sale", "missing", "estimate"])
+def test_payment_readback_checks_the_entire_transaction_list(dev, result):
+    c, _, _, shop, path, params, body = dev
+    pending = c.post(path, headers=HEADERS, params=params, json=body).json()
+    order, sale = shop.pay()
+    failures = [dict(sale, status="FAILURE", id=f"gid://shopify/OrderTransaction/{k}")
+                for k in range(300, 310)]
+    order["transactions"] = failures + [sale]
+    if result == "second_sale":
+        order["transactions"].insert(0, dict(sale, id="gid://shopify/OrderTransaction/311"))
+    elif result == "missing":
+        order["transactions"] = [sale]
+        order["transactionsCount"] = {"count": 2, "precision": "EXACT"}
+    elif result == "estimate":
+        order["transactions"] = [sale]
+        order["transactionsCount"] = {"count": 1, "precision": "AT_LEAST"}
+    response = c.get(path, params=params)
+    original_order = c.get("/api/assistant/purchases/shopify/" + pending["id"]).json()
+    if result == "paid_after_failures":
+        assert response.status_code == 200 and response.json()["state"] == "completed"
+        assert original_order["status"] == "shopify_test_paid"
+    else:
+        assert response.status_code == 502
+        assert original_order["status"] == "shopify_test_pending"
     assert len(shop.writes) == 1
 
 
