@@ -80,3 +80,5 @@ class ShopifyTestOrders(ChatReviews):
         row["draft_id"] = draft_id
         if outcome["state"] == "completed":
             row.update(state="completed", receipt=outcome["receipt"])
+        # Keep the invoice link out of the persisted order and the chat log.
+        return outcome.get("url")

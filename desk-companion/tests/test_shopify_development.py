@@ -54,7 +54,7 @@ class Shopify:
             assert line["quantity"] == 2
             self.draft = {"id": "gid://shopify/DraftOrder/81", "status": "OPEN",
                           "tags": [line["sku"]], "order": None,
-                          "lineItems": {"nodes": [{**line, "variant": None}]},
+                          "lineItems": {"nodes": [{**line, "custom": True}]},
                           "invoiceUrl": "https://alice-unit.myshopify.com/408/invoices/private",
                           "totalPriceSet": {"presentmentMoney": {"amount": "49.98", "currencyCode": "HKD"}}}
             if self.lost:
@@ -69,6 +69,14 @@ class Shopify:
                 self.before_read()
             data = {"draftOrder": self.draft}
         if "draftOrder" in data or "draftOrders" in data:
+            # A dev app restricted to drafts and orders cannot read ProductVariant.
+            if re.search(r"\bvariant\s*\{", query):
+                return httpx.Response(200, json={
+                    "data": data,
+                    "errors": [{"message": "Access denied for variant field.",
+                                "extensions": {"code": "ACCESS_DENIED"}}],
+                })
+            assert re.search(r"\bcustom\b", query)
             data = deepcopy(data)
             drafts = [data["draftOrder"]] if "draftOrder" in data else data["draftOrders"]["nodes"]
             for draft in drafts:
@@ -312,4 +320,49 @@ def test_timeout_finds_only_the_original_dev_draft_and_recovers_after_catalogue_
     receipt = "/api/assistant/purchases/shopify/" + pending["id"]
     assert c.get(receipt + "?verify=true").json()["status"] == "shopify_test_paid"
     assert c.get(receipt).json()["status"] == "shopify_test_paid"
+    assert len(shop.writes) == 1
+
+
+def test_only_an_explicit_fresh_owner_read_can_resume_an_unpaid_test_draft(dev):
+    c, rt, _, shop, path, params, body = dev
+    shop.lost = True
+    assert c.post(path, headers=HEADERS, params=params, json=body).status_code == 502
+    rt.shop_catalogue.close()
+    listing = c.get("/api/assistant/purchases?kind=shop")
+    assert "invoices" not in listing.text
+    item, = listing.json()["purchases"]
+    receipt = "/api/assistant/purchases/shopify/" + item["id"]
+    assert "test_checkout_url" not in c.get(receipt).json()
+    check = c.get(receipt + "?verify=true")
+    assert check.headers["cache-control"] == "no-store"
+    assert check.json()["test_checkout_url"] == shop.draft["invoiceUrl"]
+    assert check.json()["status"] == "shopify_test_pending"
+    assert "invoices" not in c.get(receipt).text
+    with rt.store.connection() as db:
+        stored = db.execute("SELECT data FROM shopify_test_checkouts").fetchone()[0]
+        assert "invoices" not in stored and shop.draft["id"] in stored
+    shop.pay()
+    paid = c.get(receipt + "?verify=true")
+    assert paid.json()["status"] == "shopify_test_paid"
+    assert "test_checkout_url" not in paid.json() and len(shop.writes) == 1
+
+
+@pytest.mark.parametrize("failure", ["not_custom", "missing", "link", "logout", "price"])
+def test_ineligible_or_interrupted_recovery_never_shares_the_invoice(dev, failure):
+    c, rt, _, shop, path, params, body = dev
+    pending = c.post(path, headers=HEADERS, params=params, json=body).json()
+    record = "/api/assistant/purchases/shopify/" + pending["id"]
+    line = shop.draft["lineItems"]["nodes"][0]
+    if failure == "not_custom":
+        line["custom"] = False
+    elif failure == "missing":
+        line.pop("custom")
+    elif failure == "link":
+        shop.draft["invoiceUrl"] = "https://other.myshopify.com/408/invoices/private"
+    elif failure == "price":
+        shop.draft["totalPriceSet"]["presentmentMoney"]["amount"] = "59.98"
+    else:
+        shop.before_read = lambda: rt.store.logout(c.cookies.get(COOKIE))
+    response = c.get(record + "?verify=true")
+    assert response.status_code >= 400 and "invoices" not in response.text
     assert len(shop.writes) == 1

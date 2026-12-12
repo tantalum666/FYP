@@ -29,7 +29,7 @@ CREATE = """mutation StartTest($input: DraftOrderInput!) {
 }"""
 FIELDS = """
   id tags status invoiceUrl totalPriceSet { presentmentMoney { amount currencyCode } }
-  lineItems(first: 2) { nodes { sku quantity requiresShipping taxable variant { id } } }
+  lineItems(first: 2) { nodes { sku quantity requiresShipping taxable custom } }
   order {
     id name test displayFinancialStatus cancelledAt
     currentTotalPriceSet { presentmentMoney { amount currencyCode } }
@@ -105,7 +105,7 @@ def verify(draft, row, domain):
         line, = draft["lineItems"]["nodes"]
         if (line["sku"] != row["tag"] or line["quantity"] != row["quantity"]
                 or line["requiresShipping"] is not False or line["taxable"] is not False
-                or line["variant"] is not None):
+                or line["custom"] is not True):
             raise unverified()
         order = draft["order"]
         if order is None and not row.get("receipt") and draft["status"] in {"OPEN", "INVOICE_SENT"}:

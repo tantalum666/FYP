@@ -342,7 +342,7 @@ def read_row(runtime, principal, task_id, source, ident):
 def verify_original(runtime, source, row):
     """Read the existing merchant order and payment. Never advance a pending sale."""
     if source == "shopify":
-        runtime.shop_catalogue.dev_orders.verify_original(row)
+        return runtime.shop_catalogue.dev_orders.verify_original(row)
     elif source == "hotel":
         receipt = runtime.hotel_checkouts.verify_booking(row)
         previous = row.get("receipt") or {}
@@ -399,9 +399,10 @@ def verify_original(runtime, source, row):
 
 def detail(runtime, principal, task_id, source, ident, refresh=False):
     row, serial, stamp = read_row(runtime, principal, task_id, source, ident)
+    checkout_url = None
     if refresh:
         try:
-            verify_original(runtime, source, row)
+            checkout_url = verify_original(runtime, source, row)
         except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409) from None
         # Privacy can be changed, a conversation forgotten, or a refund processed
@@ -415,6 +416,7 @@ def detail(runtime, principal, task_id, source, ident, refresh=False):
                 runtime.shop_catalogue.dev_orders._write_row(db, {**row, "_serial": serial})
     return {
         **describe(source, row, stamp, detail=True),
+        **({"test_checkout_url": checkout_url} if source == "shopify" and checkout_url else {}),
         **({"review_conversation":row["_review_conversation"]} if row.get("_review_conversation") else {}),
         "verified_at": iso(runtime.store.clock()) if refresh else None,
     }

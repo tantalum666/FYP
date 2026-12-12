@@ -43,6 +43,7 @@ type Leg = {
   arrives: string;
 };
 interface Detail extends Purchase {
+  test_checkout_url?: string;
   room?: string;
   confirmation?: string;
   merchant_order?: string | number;
@@ -285,6 +286,17 @@ function Receipt({
           {t("Verify original purchase", "核验原单")}
         </button>
       )}
+      {p.source === "shopify" && p.status === "shopify_test_pending" && (
+        !busy && p.verified_at && p.test_checkout_url ? <>
+          <p>{t("This test draft is still unpaid. Use only the Test payment gateway.",
+            "原测试草稿尚未付款。请只使用 Shopify 测试支付网关。")}</p>
+          <a className="secondary" href={p.test_checkout_url} target="_blank"
+            rel="noopener noreferrer" referrerPolicy="no-referrer">
+            {t("Continue test checkout", "继续测试付款")}
+          </a>
+        </> : !busy && <p>{t("Verify the original draft to resume test checkout.",
+          "核验原单后，可以继续未完成的测试付款。")}</p>
+      )}
       {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>{rememberManaged(true);setManage(true);}}>
         {t("Manage this test booking","管理这张测试机票")}</button>}
       <small>
@@ -316,6 +328,15 @@ export function PurchaseHistory({
     [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const last = useRef<AbortController | null>(null);
+  // The original invoice is a temporary handoff, never part of the list or
+  // a saved selection. Recheck it after a tab switch or a failed verification.
+  const clearInvoice = () => setSelected(old => old?.test_checkout_url
+    ? { ...old, test_checkout_url: undefined, verified_at: null } : old);
+  useEffect(() => {
+    const hidden = () => { if (document.hidden) clearInvoice(); };
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, []);
   function start() {
     last.current?.abort();
     const next = new AbortController();
@@ -394,8 +415,9 @@ export function PurchaseHistory({
     if(!verify&&!restoring)focus.current={source:p.source,id:p.id,task,filter,manage:false};
     const ctl = start();
     if (!verify) setSelected(null);
+    else clearInvoice();
     try {
-      const detail = await request<Detail>(
+      const { test_checkout_url, ...detail } = await request<Detail>(
         "/assistant/purchases/" +
           p.source +
           "/" +
@@ -405,7 +427,8 @@ export function PurchaseHistory({
         { signal: ctl.signal },
       );
       if (!ctl.signal.aborted) {
-        setSelected(detail);
+        setSelected(verify && !document.hidden && test_checkout_url
+          ? { ...detail, test_checkout_url } : detail);
         if (verify)
           setPage((old) => ({
             ...old,
