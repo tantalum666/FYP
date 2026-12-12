@@ -19,7 +19,7 @@ from desk.jobs import JobApproval
 from desk.store import encode
 from desk.text_ai import TextConfig
 
-from ui_fixture_paths import CHROME
+from ui_fixture_paths import CHROME, process_children as _descendants
 
 SECRET = "fixture-" + __import__("uuid").uuid4().hex
 HEADERS = {"X-Desk-Request": "1"}
@@ -118,9 +118,6 @@ def _post(client, job_id, kind, version, operation, **extra):
         json={"expected_version": version, **extra},
         headers={**HEADERS, "X-Operation-Id": operation},
     )
-
-
-from ui_fixture_paths import process_children as _descendants
 
 
 def _chrome_children(pid):
@@ -314,76 +311,74 @@ def test_payment_wall_and_privacy_or_restart_close_the_page(tmp_path):
     assert seen == []
 
 
-def test_dead_page_hidden_context_and_deadline_do_not_open_another_browser(tmp_path):
+@pytest.mark.parametrize(("reason", "state", "code"), [
+    ("privacy", "unknown", "PRIVATE_CONTEXT_HIDDEN"),
+    ("dead_page", "unknown", "BROWSER_PAGE_LOST"),
+    ("logout", "unknown", "RUN_SESSION_EXPIRED"),
+    ("deadline", "expired", "JOB_DEADLINE_EXCEEDED"),
+])
+def test_owner_hold_stops_without_reopening_the_browser(tmp_path, reason, state, code):
+    """Exercise each terminal event on its own worker.
+
+    A worker can observe hidden context or a revoked login while the HTTP
+    assertions run. Reusing that worker for a later page loss or deadline
+    used to assume that those assertions finished between two scheduler ticks.
+    """
     from desk.schemas import SettingsInput
 
     seen = []
     runtime, client, principal, clock = _world(tmp_path, seen)
-    job = _prepare(
-        runtime,
-        principal,
-        "live-dead",
-        "demo:verification",
-        "Stop at the password",
-    )
+    job = _prepare(runtime, principal, "live-stop", "demo:verification", "Stop at the password")
     worker = threading.Thread(target=runtime.jobs.run_one, daemon=True)
     worker.start()
     paused = _wait_state(runtime, job["id"], "owner_takeover")
     assert paused["result"]["takeover_available"] is True
     live = runtime.jobs.computer_use.supervisor.live_page
     assert live is not None and live.alive()
-
-    runtime.store.update_settings(
-        SettingsInput(expected_version=1, timezone="Asia/Hong_Kong", hide_private=True),
-        "hide-live",
-    )
-    denied = client.get(f"/api/computer/computer-use/jobs/{job['id']}/screen")
-    assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "PRIVATE_CONTEXT_HIDDEN"
-    assert not denied.content.startswith(b"\x89PNG")
-    handed = _post(client, job["id"], "return", paused["version"], "hidden-return")
-    assert handed.status_code == 403
-    runtime.store.update_settings(
-        SettingsInput(expected_version=2, timezone="Asia/Hong_Kong", hide_private=False),
-        "show-live",
-    )
-
-    stranger = TestClient(client.app)
-    stranger.cookies.set("desk_companion_session", runtime.store.create_owner_session())
-    other = _post(stranger, job["id"], "takeover", paused["version"], "other-live")
-    assert other.status_code == 403
-    assert runtime.jobs.detail(job["id"])["state"] == "owner_takeover"
-
-    _kill_chrome(live.channel.process.pid)
-    lost = client.get(f"/api/computer/computer-use/jobs/{job['id']}/screen")
-    assert lost.status_code == 409
-    assert lost.json()["error"]["code"] == "BROWSER_PAGE_LOST"
-    worker.join(timeout=20)
-    unknown = runtime.jobs.detail(job["id"], review=True)
-    assert unknown["state"] == "unknown"
-    assert unknown["error"] == "BROWSER_PAGE_LOST"
+    screen = f"/api/computer/computer-use/jobs/{job['id']}/screen"
     launches = runtime.jobs.computer_use.launches
+
+    if reason == "privacy":
+        runtime.store.update_settings(
+            SettingsInput(expected_version=1, timezone="Asia/Hong_Kong", hide_private=True),
+            "hide-live",
+        )
+        denied = client.get(screen)
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "PRIVATE_CONTEXT_HIDDEN"
+        assert not denied.content.startswith(b"\x89PNG")
+        handed = _post(client, job["id"], "return", paused["version"], "hidden-return")
+        assert handed.status_code == 403
+    elif reason == "dead_page":
+        stranger = TestClient(client.app)
+        stranger.cookies.set("desk_companion_session", runtime.store.create_owner_session())
+        other = _post(stranger, job["id"], "takeover", paused["version"], "other-live")
+        assert other.status_code == 403
+        assert runtime.jobs.detail(job["id"])["state"] == "owner_takeover"
+        _kill_chrome(live.channel.process.pid)
+        lost = client.get(screen)
+        assert lost.status_code == 409
+        assert lost.json()["error"]["code"] == "BROWSER_PAGE_LOST"
+    elif reason == "logout":
+        runtime.store.logout(client.cookies.get("desk_companion_session"))
+        revoked = client.get(screen)
+        assert revoked.status_code == 403
+        assert not revoked.content.startswith(b"\x89PNG")
+    else:
+        clock[0] += timedelta(seconds=181)
+
+    worker.join(timeout=20)
+    assert not worker.is_alive()
+    if reason == "privacy":
+        runtime.store.update_settings(
+            SettingsInput(expected_version=2, timezone="Asia/Hong_Kong", hide_private=False),
+            "show-live",
+        )
+    terminal = runtime.jobs.detail(job["id"], review=True)
+    assert (terminal["state"], terminal["error"]) == (state, code)
     runtime.jobs.run_one()
     assert runtime.jobs.computer_use.launches == launches
     assert seen == []
-
-    second = _prepare(
-        runtime, principal, "live-expire", "demo:verification", "Stop at the password"
-    )
-    expirer = threading.Thread(target=runtime.jobs.run_one, daemon=True)
-    expirer.start()
-    waiting = _wait_state(runtime, second["id"], "owner_takeover")
-    assert waiting["result"]["takeover_available"] is True
-    runtime.store.logout(client.cookies.get("desk_companion_session"))
-    revoked = client.get(f"/api/computer/computer-use/jobs/{second['id']}/screen")
-    assert revoked.status_code == 403
-    assert not revoked.content.startswith(b"\x89PNG")
-    clock[0] += timedelta(seconds=181)
-    expirer.join(timeout=20)
-    expired = runtime.jobs.detail(second["id"], review=True)
-    assert expired["state"] == "expired", expired
-    assert seen == []
-    assert runtime.jobs.computer_use.launches == launches + 1
 
 
 def test_killing_the_worker_instead_of_chrome_keeps_cleanup_required(tmp_path):
