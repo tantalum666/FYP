@@ -36,8 +36,8 @@ class LiveCaptionGroups:
                 if self.last_input_at is not None
                 else float("inf")
             )
-            # A comma-led fragment just after a backchannel is still part
-            # of the same request. A long pause always starts a new group.
+            # A withheld interjection isn't an answer. Brief continuations
+            # (including a comma-led clause) still belong to this request.
             if group is current and group["assistant"] and gap >= (2200 if continues_clause else 700):
                 group = {
                     "id": current["id"] + 1,

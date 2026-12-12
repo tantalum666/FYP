@@ -557,6 +557,22 @@ def test_live_requested_model_and_optional_duration_receipt(monkeypatch):
         assert protocol.usage_snapshot()["finalization_confirmed"] == 1
 
 
+def test_an_unheard_acknowledgement_does_not_cancel_the_rest_of_a_spoken_trip():
+    p = OpenAILiveProtocol()
+    def input_words(text, start, end):
+        return p.events({"type": "session.input_transcript.delta",
+                         "delta": text, "start_ms": start, "end_ms": end})[0]
+    first = input_words("我先演练买机票，从香港飞羽田", 1000, 6800)
+    p.events({"type": "session.output_transcript.delta",
+              "delta": "好", "start_ms": 6800, "end_ms": 7000})
+    p.withhold_phrase()
+    detail = input_words("一个人，单程，要托运二十公斤的行李", 7900, 9800)
+    assert first["caption_group"] == detail["caption_group"]
+    assert "羽田" in p.input_words and "托运二十公斤" in p.input_words
+    later = input_words("换个话题", 13200, 13600)
+    assert later["caption_group"] != first["caption_group"] and p.input_words == "换个话题"
+
+
 @pytest.mark.parametrize("late_tail", [False, True])
 def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, late_tail):
     from datetime import datetime, timezone

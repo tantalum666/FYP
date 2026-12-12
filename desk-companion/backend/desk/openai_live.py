@@ -59,6 +59,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.has_silent_audio = False
         self.drop_tail = False
         self.silent_samples = 0
+        self.withheld_group = None
         self.last_input = None
         self.backend_finished_at = 0
         self.caption_group_open = False
@@ -75,6 +76,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
 
     def withhold_phrase(self):
         """A tool receipt can arrive between two syllables of the same announcement."""
+        self.withheld_group = self.input_group
         if self.has_silent_audio:
             # Live audio has no reliable utterance-end marker. On continuous
             # streams use an actual gap in PCM, independent of network stalls.
@@ -369,6 +371,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             self.last_output = self.clock()
             self.last_voiced_audio = self.last_output
             self.caption_group_open = True
+            self.withheld_group = None
             return [{"type": "audio", "audio": data["delta"], "sample_rate": 24000}]
         if kind in {"session.input_transcript.delta", "session.output_transcript.delta"}:
             text = data.get("delta")
@@ -380,7 +383,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
             interval = transcript_interval(data)
             group = self.captions.observe(
                 role, interval, self.clock(),
-                continues_clause=role == "user" and text.lstrip().startswith((",", "，", "、")),
+                continues_clause=role == "user" and (
+                    text.lstrip().startswith((",", "，", "、"))
+                    or (self.withheld_group is not None and self.withheld_group == self.input_group)
+                ),
             )
             if group is None:
                 return []
@@ -394,6 +400,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                         self.fare_speech.new_input()
                         self.drop_tail = False
                     self.input_group, self.input_words = group, ""
+                    self.withheld_group = None
                 self.input_words = (self.input_words + text)[-500:]
                 self.last_input = self.clock()
                 self.input_sequence += 1
