@@ -1,8 +1,12 @@
 # Group 2 · Personal agent delivery status
 
-## 12 December · Shopping and travel
+## 12 December · Latest integration checks
 
-The [current verification record](../../output/qa/2026-12-12-commerce-continuity/verification.md) covers real Shopify variant prices and unpaid guest checkout, a separate WooCommerce test purchase, Nuitée Air tickets and a hotel stay. In the isolated browser, each approved test transaction matched an independent supplier read. The language interfaces used recorded or scripted protocol events. Real model recognition, native iPhone capture, Pi operation, Shopify test-store enrolment and commercial travel activation remain distinct acceptance steps.
+[Model and supplier evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md) covers real GPT‑6.2 Sol and GPT‑Live 1.1 calls, local name detection, catalogue pagination, verified flight and hotel test payments and the test checkout adapter. The Shopify dev gateway was exercised with an isolated protocol fixture. Actual store enrolment and commercial travel permissions are still pending. Mac Web, iPhone and Pi release states are recorded separately in the handoff.
+
+## 12 December · Earlier shopping and travel checks
+
+The [earlier verification record](../../output/qa/2026-12-12-commerce-continuity/verification.md) covers real Shopify variant prices and unpaid guest checkout, a separate WooCommerce test purchase, Nuitée Air tickets and a hotel stay. In the isolated browser, each approved test transaction matched an independent supplier read. The language interfaces used recorded or scripted protocol events. Real model recognition, native iPhone capture, Pi operation, Shopify test-store enrolment and commercial travel activation remain distinct acceptance steps.
 
 ## 6 December · Fare and notification update
 

@@ -1,18 +1,18 @@
 # Shopping, tickets and hotel reservations in everyday Alice
 
-## 12 December · One conversation
+## 12 December · Everyday conversation
 
-Ordinary shopping starts with real Shopify products. The merchant can return a guest checkout for review. Say “换到测试商店，纯白色 XL T 恤要两件” to request the separate WooCommerce test order. The prices and payment belong to that store. Test flights and hotels use Nuitée. Say “帮我查测试机票” or “帮我订测试酒店”, then supply the trip details. “那我们走一遍测试” can reuse the immediately preceding trip. Select an option by its displayed number or by clicking. A payment still requires a separate confirmation of the verified total.
+In [Alice on the everyday Mac](http://127.0.0.1:8831/?page=assistant&conversation=open), try “帮我比较寄到香港的纯白 XL T 恤，两件” and “再找几款”. New shopping on the Shopify profile uses the [real catalogue and an optional development checkout](shopify-catalog.md). Without the owned dev store Alice can still check live variants and compare sellers. Test payments remain unavailable until enrolment.
 
-The 12 December Stripe CLI test enrolment expires on 19 December 2026. Check the merchant and Stripe test Visa again before relying on an older configuration. Expired credentials stop an unsubmitted purchase. A replacement merchant cannot inherit an earlier decision. [Latest checks](../../output/qa/2026-12-12-commerce-continuity/verification.md)
+Nuitée handles travel. Try “先演练买票”, give the route and dates, then say “选第一个，帮我核对总价”. To try a hotel, start with “广州四季酒店，走一遍测试”, add the dates and party, then give nationality. Each purchase requires explicit confirmation of its own verified amount. Check the original in Purchase history. [Current evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
 
-Open [the normal Mac conversation](http://127.0.0.1:8831/?page=assistant&conversation=open). Type “逛测试商店” to compare the enrolled WooCommerce merchant’s delivered prices. For flights, type “帮我买机票” and answer with the route and date, for example “香港去羽田，10号出发，单程”. Alice looks up the ordinary seller’s inventory. To try ticketing, type “用测试卡” after the results. Alice searches Nuitée Air test inventory for the same itinerary and shows a new price for approval.
+The earlier test merchant still supplies the separate test Stripe account for agency flight settlement. Its temporary enrolment expires on 19 December 2026. Verify the configured Stripe test account before relying on a later test. Hotel payments use the Nuitée test traveller-card flow.
 
-An approved test purchase uses fictional traveller details and the FYP Stripe test Visa ending in 4242. The ticketing service reads the original airline booking and individual e-tickets before capturing the buyer-approved party total. Regular home, voice and private-context settings apply. The owner’s calendar prompts for a separate decision before saving each trip. [Everyday Mac receipts](../../output/qa/2026-12-03-everyday-purchases/verification.md).
+## Earlier WooCommerce exercise and enrolment
 
-## Enrolment and presentation-day prices
+The steps below apply to the original merchant configuration. They remain useful for historical receipt, refund and backwards-compatibility tests. The Shopify profile does not use this inventory for new orders.
 
-On the ordinary Mac service, the private environment points `DESK_CLASSROOM_MERCHANT_CONFIG` to the existing WooCommerce/Stripe test configuration and `DESK_NUITEE_SANDBOX_PROFILE` to the existing test flight profile. The WooCommerce shop remains a local backend dependency. The signed-in workspace advertises the shop and flight actions separately. Voice exposes only eligible read-only quote tools. The buyer confirms a specific price and passenger or shopping list on screen.
+On a desk running the earlier exercise, the private environment points `DESK_CLASSROOM_MERCHANT_CONFIG` to the existing WooCommerce/Stripe test configuration and `DESK_NUITEE_SANDBOX_PROFILE` to the existing test flight profile. The WooCommerce shop remains a local backend dependency. The signed-in workspace advertises the shop and flight actions separately. Voice exposes only eligible read-only quote tools. The buyer confirms a specific price and passenger or shopping list on screen.
 
 The normal site serves from port 8831. With no options the developer helper prints the normal conversation link. The following optional readiness check uses temporary state to reprice an A5 notebook with delivery and a return flight with checked baggage.
 
@@ -24,7 +24,7 @@ PYTHONPATH=backend python scripts/classroom_commerce.py \
 
 Automated integration work can explicitly pass a separate `--state` and `--port` to run disposable fixtures. On the presentation Mac the existing shortcut opens the everyday conversation. The local school materials also include a portable offline recording.
 
-## Classroom exercise
+## Legacy checkout exercise
 
 1. Ask for two packs of tissues and one stationery pack delivered to the Hong Kong example address with a total budget of HK$50. Review the matched items and shipping, then approve the displayed total. Open the order receipt.
 2. In the same chat, ask for one adult from Hong Kong to Tokyo two weeks from today, returning five days later, with 20 kg of checked luggage. Choose an offer and review each leg and the approved fare. One purchase confirmation authorizes the test Visa. The agency captures it after Nuitée issues the ticket. The receipt shows the merchant, amount, airline locator and ticket number.

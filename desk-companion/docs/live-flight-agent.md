@@ -1,5 +1,11 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 12 December · Rehearsals and late speech
+
+The typed and spoken flight tool accepts a separate inventory field. Carry a rehearsal through dates, passenger counts and alternative airports. The service chooses the actual supplier and settlement. A prohibition on making a real purchase is separate from an explicit request for live prices. A missing production grant keeps the owner in control of whether to start a test. The travel connectors provide quotes. Browser research requires the originally requested website.
+
+When the tool omits an explicit checked-bag weight, the desk can recover a single unambiguous amount. A delayed clause in the same utterance may update an unselected search. The new read invalidates older choices, pending airport results and version numbers. A selected or approved transaction stays fixed. The rate request accepts gzip within the existing decoded response bound. [Tests and supplier readback](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
 ## 12 December · Follow a trip across replies
 
 The everyday desk routes flight and hotel searches to Nuitée Connect. An explicit request for a particular website can still open a separate browser task. Real prices require an enrolled production profile. The Flights entitlement and payment capability need separate verification. During a test, a hotel name or the rest of an itinerary can arrive in a later message.
