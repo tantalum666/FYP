@@ -252,6 +252,7 @@ export function RealShopResults({
   return (
     <section
       className="commerce-order real-shop-results"
+      data-quote-list={!!catalog?.offers.length && !detail && !returning && !error && busy === null}
       aria-label={t("Shopify merchant offers", "Shopify 真实商品报价")}
     >
       <header>

@@ -1945,6 +1945,7 @@ export function AssistantPanel({
         aria-label={t("Conversation", "对话")}
       >
         <ConversationScroll followLatest={followLatest}>
+          {(!immersive || expanded) && <OtherOrders rows={otherOrders} {...orderActions} current={!!focusedOrder}/>}
           {(!immersive || expanded) && home.older && !taskId &&
             <button type="button" className="text-button" disabled={home.loadingOlder} onClick={()=>{ followLatest.current=false; home.loadOlder(); }}>
               {t("Earlier messages","更早的消息")}
@@ -2089,7 +2090,6 @@ export function AssistantPanel({
             </p>
           )}
           {(!immersive || expanded) && focusedOrder && !focusTurn && <OrderCard row={focusedOrder} {...orderActions}/>}
-          {(!immersive || expanded) && <OtherOrders rows={otherOrders} {...orderActions} current={!!focusedOrder}/>}
           {proposals.filter((proposal) => proposal.kind !== "followed_reply_draft").map((proposal) => (
             <ProposalActionCard
               key={proposal.id}

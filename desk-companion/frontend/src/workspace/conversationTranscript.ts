@@ -39,17 +39,24 @@ export type ConversationTurn = {
 /** Rehydrate a card at its original message even if several replies followed it. */
 export function withSavedTurns(saved: ConversationTurn[], current: ConversationTurn[]) {
   const key = (turn: ConversationTurn) => turn.historyId ?? turn.id;
-  const live = new Map(current.map(turn => [key(turn), turn]));
-  const result = saved.map(turn => {
-    const updated = live.get(key(turn));
-    if (!updated) return turn;
-    live.delete(key(turn));
-    if (updated.catalogHandle && !updated.body) {
-      return { ...turn, catalogHandle: updated.catalogHandle, commerceChat: updated.commerceChat };
+  const positions = new Map(saved.map(turn => [key(turn), turn]));
+  const blocks = new Map<string | number, ConversationTurn[]>();
+  let pending: ConversationTurn[] = [];
+  // A local-only turn (e.g. opening purchase history) belongs immediately
+  // before its next saved neighbour. A restored card replaces only its own row.
+  for (const turn of current) {
+    const original = positions.get(key(turn));
+    if (!original) {
+      pending.push(turn);
+      continue;
     }
-    return updated;
-  });
-  return [...result, ...live.values()];
+    const replacement = turn.catalogHandle && !turn.body
+      ? { ...original, catalogHandle: turn.catalogHandle, commerceChat: turn.commerceChat }
+      : turn;
+    blocks.set(key(turn), [...pending, replacement]);
+    pending = [];
+  }
+  return [...saved.flatMap(turn => blocks.get(key(turn)) ?? [turn]), ...pending];
 }
 
 export type ReplyAnchor = Pick<

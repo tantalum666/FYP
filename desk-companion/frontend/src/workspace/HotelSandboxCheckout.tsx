@@ -162,7 +162,8 @@ export function HotelSandboxCheckout({
           ? t("The card needs a fresh read.", "需要重新读取这张酒店卡片。")
           : t("The final test price could not be verified. You can try this hotel again.", "暂时核实不到测试总价，可以重新核价。");
   return (
-    <section className="commerce-order hotel-checkout" aria-label={t("Hotel sandbox checkout", "酒店沙盒预订")}>
+    <section className="commerce-order hotel-checkout" aria-label={t("Hotel sandbox checkout", "酒店沙盒预订")}
+      data-quote-list={view?.state === "offers" && !unavailable && !issue}>
       <strong>{t("Nuitée hotel sandbox", "Nuitée 酒店沙盒")}{view?.city && ` · ${view.city}`}</strong>
       {!view && !issue && <p role="status">{t("Loading test options…", "正在读取测试选项…")}</p>}
       {view && <>

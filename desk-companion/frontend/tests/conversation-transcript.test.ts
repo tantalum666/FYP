@@ -27,6 +27,26 @@ test("restoring Shopify after a flight request never moves the old offer below t
   assert.equal(restored[1].at, history[1].at);
 });
 
+test("a local purchase-history action cannot push the next payable basket out of focus", () => {
+  const saved: ConversationTurn[] = [
+    { id: "early", role: "assistant", body: "早先的报价" },
+    { id: "request", role: "user", body: "一件白色 XL T 恤" },
+    { id: "result", role: "assistant", body: "历史报价" },
+  ];
+  const current: ConversationTurn[] = [
+    { id: 1, role: "user", body: "查看购买记录" },
+    { id: 2, role: "assistant", body: "已打开购买记录" },
+    saved[1],
+    { ...saved[2], orderKey: "shop/basket", body: "当前报价" },
+  ];
+  const result = withSavedTurns(saved, current);
+  assert.deepEqual(result.map(t => t.id), ["early", 1, 2, "request", "result"]);
+  assert.equal(result.at(-1)?.orderKey, "shop/basket");
+  assert.equal(result.at(-1)?.body, "当前报价");
+  const later: ConversationTurn = { id: 3, role: "user", body: "改成两件" };
+  assert.deepEqual(withSavedTurns(saved, [...current, later]), [...result, later]);
+});
+
 test("a late flight review belongs to its original spoken question", () => {
   let turns: ConversationTurn[] = [];
   for (const [caption_group, role, text] of [

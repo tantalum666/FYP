@@ -397,6 +397,7 @@ export function LiveFlightCheckout({
   return (
     <section
       className="commerce-order live-flight-checkout"
+      data-quote-list={!!choices.length && !view.fare_comparison && ["searching", "offers"].includes(view.state)}
       aria-label={isNuitee ? t("Nuitée test flight", "Nuitée 测试机票") : view.state === "no_source"
         ? t("Flight search", "航班查询") : t("Real flight purchase", "真实机票购买")}
     >
