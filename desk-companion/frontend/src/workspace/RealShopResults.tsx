@@ -510,7 +510,7 @@ export function RealShopResults({
                 )}
               </div>
               {detail.test_checkout_available && (
-                <ShopifyTestCheckout key={detail.number + "/" + detail.checked_at}
+                <ShopifyTestCheckout key={"test/" + detail.number + "/" + detail.checked_at}
                   path={root + "/choices/" + detail.number + "/test-checkout" + query}
                   quantity={quantity} currency={detail.currency} unit={detail.amount_minor}
                   checkedAt={detail.checked_at} existing={!!detail.test_order}
@@ -520,7 +520,7 @@ export function RealShopResults({
               {!testOnly && (detail.guest_checkout_available ||
                 detail.existing_quantity) && (
                 <ShopGuestCheckout
-                  key={detail.number + "/" + detail.checked_at}
+                  key={"merchant/" + detail.number + "/" + detail.checked_at}
                   path={root + "/choices/" + detail.number + "/checkout"}
                   query={query}
                   unit={detail.amount_minor}
