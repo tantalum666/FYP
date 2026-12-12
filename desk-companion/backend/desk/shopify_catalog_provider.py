@@ -160,35 +160,82 @@ def seller_link(value, product_url, merchant_host=None):
     return None
 
 
+_ATTRIBUTE = {
+    "color": "color", "colour": "color", "颜色": "color", "顏色": "color",
+    "size": "size", "尺码": "size", "尺碼": "size", "尺寸": "size",
+    "internal storage capacity": "capacity", "storage capacity": "capacity",
+    "capacity": "capacity", "容量": "capacity", "存储容量": "capacity", "儲存容量": "capacity",
+}
+_FLASH_STORAGE = re.compile(
+    r"u\s*[盘盤]|[随隨]身碟|[储儲]存卡|存[储儲]卡|[记記][忆憶]卡|"
+    r"\b(?:usb(?:[- ]?(?:type[- ]?)?[ac])?|flash drive|thumb drive|pen drive|memory (?:card|stick)|(?:micro)?sd(?: card)?)\b",
+    re.I,
+)
+_CAPACITY = re.compile(r"(?<![\d.])([1-9]\d{0,5})\s*([gmt]b)(?![a-z]|\s*/\s*s)", re.I)
+
+
+def capacities(text):
+    return {n + unit.upper() for n, unit in _CAPACITY.findall(unicodedata.normalize("NFKC", text))}
+
+
+def requested_storage(query):
+    if not _FLASH_STORAGE.search(query.query):
+        return None
+    sizes = capacities(query.query + " " + (query.size or ""))
+    return next(iter(sizes)) if len(sizes) == 1 else None
+
+
 def variant_options(raw):
     options = raw.get("options")
     if not isinstance(options, list):
         return {}
     return {
-        name.casefold(): value
+        field: value
         for option in options
         if isinstance(option, dict)
         and (name := label(option.get("name")))
-        and name.casefold() in {"color", "size"}
+        and (field := _ATTRIBUTE.get(name.casefold()))
         and (value := label(option.get("label")))
     }
 
 
 def option_value(name, value):
     normalized = unicodedata.normalize("NFKC", value).casefold().strip()
-    if name == "size" and normalized in {"x-large", "x large", "extra large"}:
-        return "xl"
-    if name == "color" and normalized in {"白色", "纯白", "純白", "pure white"}:
-        return "white"
-    return normalized
+    if name == "size" and normalized in {"xl", "x-large", "x large", "extra large"}:
+        return "XL"
+    if name == "color" and normalized in {"白", "白色", "纯白", "純白", "纯白色", "純白色", "pure white", "white"}:
+        return "White"
+    return unicodedata.normalize("NFKC", value).strip()
 
 
-def matches_options(raw, query):
+def filter_attributes(query):
+    # The catalogue applies filters before we can inspect a variant. Send the
+    # same canonical option that we will verify on both read paths.
+    attributes = []
+    for name in ("color", "size"):
+        value = getattr(query, name)
+        if not value or (name == "size" and requested_storage(query) and capacities(value)):
+            continue
+        attributes.append({"name": name.title(), "values": [option_value(name, value)]})
+    return attributes
+
+
+def matches_options(raw, query, product=None):
     values = variant_options(raw)
+    if storage := requested_storage(query):
+        # Marketplace titles may advertise several capacities while the
+        # selected SKU is just one. A variant option is stronger evidence.
+        specific = values.get("capacity")
+        if not specific and capacities(values.get("size", "")):
+            specific = values["size"]
+        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
+        if capacities(specific or title) != {storage}:
+            return False
     return all(
-        option_value(name, values.get(name, "")) == option_value(name, expected)
+        option_value(name, values.get(name, "")).casefold() == option_value(name, expected).casefold()
         for name in ("color", "size")
         if (expected := getattr(query, name)) is not None
+        and not (name == "size" and storage and capacities(expected))
     )
 
 
@@ -329,18 +376,18 @@ class GlobalCatalog:
 
     def search(self, query, language):
         filters = {"available": True, "ships_to": {"country": query.country}}
-        attributes = [
-            {"name": name.title(), "values": [value]}
-            for name in ("color", "size") if (value := getattr(query, name))
-        ]
+        attributes = filter_attributes(query)
         if attributes:
             filters["attributes"] = attributes
         if (limit := query.unit_limit()) is not None:
             filters["price"] = {"max": limit}
+        keywords = query.query
+        if (storage := requested_storage(query)) and not capacities(keywords):
+            keywords = f"{keywords} {storage}"
         data = self.call(
             "search_catalog",
             {
-                "query": query.query,
+                "query": keywords,
                 "context": self.context(query, language),
                 "filters": filters,
                 "view": "compact",
@@ -362,7 +409,7 @@ class GlobalCatalog:
                 if (not candidate or candidate["ids"][1:] in seen
                         or candidate["ids"][2] in sellers):
                     continue
-                if not matches_options(raw, query):
+                if not matches_options(raw, query, product):
                     continue
                 offer = candidate["offer"]
                 if offer["available"] is not True:
@@ -393,6 +440,6 @@ class GlobalCatalog:
             return None
         for raw in product["variants"]:
             item = merchant_variant(product, raw)
-            if item and item["ids"][1:] == (variant_id, seller_id) and matches_options(raw, query):
+            if item and item["ids"][1:] == (variant_id, seller_id) and matches_options(raw, query, product):
                 return item
         return None

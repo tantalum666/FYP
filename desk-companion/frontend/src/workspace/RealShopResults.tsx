@@ -31,7 +31,7 @@ type Offer = {
   currency: string;
   available: boolean | null;
   within_budget?: boolean;
-  options?: Partial<Record<"color" | "size", string>>;
+  options?: Partial<Record<"color" | "size" | "capacity", string>>;
   rating?: { value: number; count: number };
 };
 type Catalog = CatalogHandle & {
@@ -330,8 +330,8 @@ export function RealShopResults({
                         {offer.available !== true && <small>{offer.available === false
                           ? t("Out of stock", "已缺货") : t("Stock not verified", "库存待核对")}</small>}
                         {offer.within_budget === false && <small>{t("Over budget", "超出预算")}</small>}
-                        {(offer.options?.color || offer.options?.size) && (
-                          <small>{[offer.options.color, offer.options.size].filter(Boolean).join(" · ")}</small>
+                        {(offer.options?.color || offer.options?.size || offer.options?.capacity) && (
+                          <small>{[offer.options.color, offer.options.size, offer.options.capacity].filter(Boolean).join(" · ")}</small>
                         )}
                         {offer.rating && (
                           <small>{offer.rating.value}/5 · {t(offer.rating.count === 1 ? "1 rating" : `${offer.rating.count} ratings`, `${offer.rating.count} 条评分`)}</small>

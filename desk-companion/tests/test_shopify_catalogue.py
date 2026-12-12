@@ -404,3 +404,51 @@ def test_compare_subtotals_and_review_counts_only_for_in_stock_matching_currency
         assert "tradeoff" not in compare_offers(rows + [ambiguous], "HKD", 2)
     rows[0].pop("rating")
     assert "tradeoff" not in compare_offers(rows, "HKD", 2)
+
+
+def test_compared_offers_are_visible_before_expanding_and_keep_supplier_order_within_groups():
+    from desk.shopify_catalogue import CatalogQuery, first_page
+
+    rows = [{"offer": {
+        "seller": str(i), "amount_minor": cost, "available": True, "currency": currency,
+        "rating": {"count": count, "value": 4.5},
+    }} for i, (cost, count, currency) in enumerate([
+        (7300, 1, "HKD"), (52000, 22, "HKD"), (30000, 623, "HKD"),
+        (3900, 1, "HKD"), (1295, 3, "AUD"), (2400, 1, "USD"),
+    ], 1)]
+    preview = first_page(rows, CatalogQuery(query="White T-shirt", quantity=2))
+    assert [offer["offer"]["seller"] for offer in preview] == ["1", "3", "4", "2", "5", "6"]
+    assert rows[1]["offer"]["seller"] == "2"
+
+
+@pytest.mark.parametrize("color", ["纯白", "白色", "純白色", "pure white", "White"])
+def test_catalogue_filters_and_variant_readback_use_the_same_option_names(catalog, color):
+    client, _, source, _ = catalog
+    source.options = [{"name": "Colour", "label": "White"}, {"name": "Size", "label": "X-LARGE"}]
+    _, path, scope = original(client, {"query": "tshirt", "size": "xl", "color": color, "quantity": 2})
+    assert source.calls[0][1]["filters"]["attributes"] == [
+        {"name": "Color", "values": ["White"]}, {"name": "Size", "values": ["XL"]},
+    ]
+    assert client.get(path + "/choices/1", params=scope).is_success
+    for replacement in (("Off White", "XL"), ("White", "XXL")):
+        source.options = [{"name": "颜色", "label": replacement[0]}, {"name": "尺碼", "label": replacement[1]}]
+        assert client.get(path + "/choices/1", params=scope).status_code == 409
+        assert "checked_offer" not in client.get(path, params=scope).json()
+
+
+@pytest.mark.parametrize("product", [{"query": "USB flash drive 128GB"}, {"query": "U盘", "size": "128 GB"}])
+def test_storage_size_must_match_the_actual_variant_even_in_a_multi_capacity_listing(catalog, product):
+    client, _, source, _ = catalog
+    source.options = [{"name": "Internal storage capacity", "label": "128 GB"}]
+    source.other_variant = {
+        "id": "gid://shopify/ProductVariant/66", "title": "USB Drive 32GB 64GB 128GB 256GB",
+        "options": [{"name": "Internal storage capacity", "label": "32 GB"}],
+    }
+    _, path, scope = original(client, product)
+    assert "128GB" in source.calls[0][1]["query"]
+    assert "attributes" not in source.calls[0][1]["filters"]
+    offers = client.get(path, params=scope).json()["offers"]
+    assert len(offers) == 1 and offers[0]["options"]["capacity"] == "128 GB"
+    source.options = [{"name": "Internal storage capacity", "label": "64 GB"}]
+    assert client.get(path + "/choices/1", params=scope).status_code == 409
+    assert client.get(path, params=scope).json()["comparison"]["count"] == 0

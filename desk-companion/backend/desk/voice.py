@@ -1257,7 +1257,7 @@ class VoiceService:
                                     review["caption_group"] = caption_group
                                 await send_client(review)
                                 offer_review.remember(conversation, review, voice_turn=(session_id, caption_group))
-                                if spoken_history is not None and not image_count and review["type"] in {"hotel_checkout", "flight_checkout"}:
+                                if spoken_history is not None and not image_count:
                                     spoken_history.delivered(review)
                             except DomainError as error:
                                 grounded = {"error": error.code, "saved": False}

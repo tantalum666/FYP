@@ -162,7 +162,8 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("retained", [False, True])
-def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained):
+@pytest.mark.parametrize("suggested", [None, "production"])
+def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained, suggested):
     client, runtime, model = start(tmp_path, monkeypatch)
     if retained:
         preferences(client).raise_for_status()
@@ -199,6 +200,7 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
         runtime.voice.conversations.entries.clear()
     model.next_calls = [("hotel_rate_search", {
         **QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "Four Seasons", "nationality": "CN",
+        "environment": suggested,
     })]
     result = message("广州四季酒店", "property-only", None if retained else first["conversation_id"])
     assert "Nuitée 沙盒酒店报价" in result["message"]
@@ -209,6 +211,7 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
     assert steps["openai_sessions"]["model"] == runtime.text_ai.config.model
     assert "local_hotel_request" not in steps
     assert steps["nuitee_hotel_rates"]["outcome"] == "ok"
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "sandbox"})]
     real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
     assert "生产密钥" in real["message"] and len(calls) == 2
 

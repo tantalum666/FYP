@@ -171,13 +171,13 @@ def _sample(words):
     ))
 
 
-def _sandbox_for_turn(words, chat, retained=()):
+def _sandbox_for_turn(words, chat, retained=(), voice_turn=None):
     if _production_requested(words):
         return False
     if _sample(words):
         return True
     testing = test_mode_continuation(words)
-    previous = chat.preceding_hotel() if chat else None
+    previous = chat.preceding_hotel(voice_turn) if chat else None
     if previous:
         if testing:
             return True
@@ -187,6 +187,10 @@ def _sandbox_for_turn(words, chat, retained=()):
     # Use the latest explicit environment in this hotel discussion.
     continuing_stay = False
     for item in reversed(getattr(chat, "items", ()) or retained):
+        if item.get("tool_context") or (
+            voice_turn and (item.get("voice_stream"), item.get("voice_group")) == voice_turn
+        ):
+            continue
         text = item.get("text", item.get("body", ""))
         if item.get("role") == "assistant":
             continuing_stay = bool(_STAY_DETAILS.search(text) or _HOTEL_TOPIC.search(text))
@@ -201,6 +205,16 @@ def _sandbox_for_turn(words, chat, retained=()):
             testing = testing or test_mode_continuation(text)
             continuing_stay = False
     return False
+
+
+def property_answer(words, query):
+    """An answer consisting of a hotel name cannot switch a test stay to live prices."""
+    if not query.hotel_name or _production_requested(words):
+        return False
+    compact = words.strip(" .!！。")
+    if re.fullmatch(r"[^，。！？,?!\n]{1,60}(?:酒店|旅[馆館])", compact):
+        return not re.search(r"查|搜|[订訂]|改|价格|價錢|[实實][际際]|官网|官網", compact)
+    return compact.casefold() == query.hotel_name.casefold()
 
 
 def _list(obj, field):
@@ -394,8 +408,8 @@ def review_option(runtime, principal, chat, ident, choice, zh):
                    "None of these rates is marked refundable. No new room was selected.")
     elif choice.action == "reopen":
         if view["state"] == "review":
-            message = ("已找回这笔测试订房，请核对原卡的价格和条款后确认付款。" if zh else
-                       "Review the original test rate and terms before confirming payment.")
+            message = ("已找回上次选定的测试房型、价格和条款。" if zh else
+                       "I found the room, price and terms you selected for this test stay.")
         else:
             message = ("可以用测试卡。先选一个房型，我会核对总价。" if zh else
                        "A test card is available. Choose a room so I can check the total.")
@@ -455,8 +469,8 @@ def review_option(runtime, principal, chat, ident, choice, zh):
         quote = view["quote"]
         total = f"HK${quote['amount_minor'] / 100:,.2f}"
         message = (
-            f"第 {index + 1} 项的测试总价是 {total}。请核对房型和条款，再确认付款。"
-            if zh else f"Option {index + 1} has a verified test total of {total}. Review the room and terms before confirming payment."
+            f"第 {index + 1} 项的测试总价是 {total}。"
+            if zh else f"Option {index + 1} has a verified test total of {total}."
         )
     return {**reply(message), "hotel_checkout": view}
 
@@ -470,14 +484,24 @@ def present(runtime, principal, payload, request, *, chat=None, key=None, voice_
         if not previous:
             return reply("你想测试哪项服务？" if zh else "Which service would you like to try?", clarify=True)
         query = HotelRateQuery.model_validate(previous)
-    elif query.environment is None:
-        # Older Function results lack mode. Reuse the authorized context for these receipts.
+    elif _sample(payload.message):
+        query.environment = "sandbox"
+    elif _production_requested(payload.message) and not re.search(
+        r"测试|測試|模拟|模擬|沙[盒箱]|演示|\b(?:test|sandbox|demo)\b", payload.message, re.I
+    ):
+        query.environment = "production"
+    elif query.environment is None or (
+        query.environment == "production" and property_answer(payload.message, query)
+    ):
+        # A model can fill in a default of production while soliciting a hotel
+        # name. Preserve the explicitly selected mode for that narrow answer.
         retained = (
             runtime.home_history.provider_turns(principal, "text")
             if chat and not chat.items and chat.home_generation is not None
             and payload.continue_home and payload.task_id is None else ()
         )
-        query.environment = "sandbox" if _sandbox_for_turn(payload.message, chat, retained) else "production"
+        testing = _sandbox_for_turn(payload.message, chat, retained, voice_turn)
+        query.environment = "sandbox" if testing else "production"
     sandbox = query.environment == "sandbox"
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)

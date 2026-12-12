@@ -122,6 +122,23 @@ function money(value: number | null | undefined, currency: string) {
 function status(p: Purchase, t: Translate) {
   return t(...(statuses[p.status] ?? statuses.needs_attention));
 }
+
+function summary(p: Purchase, t: Translate) {
+  const label = status(p, t);
+  if (p.provider === "woo_test") return t("Test shop", "测试购物") + " · " + label;
+  if (["nuitee_agency", "nuitee_sandbox", "letsfg_test"].includes(p.provider)
+    && p.status !== "ticketed_authorization_only") {
+    return t("Test flight", "测试机票") + " · " + label;
+  }
+  return label;
+}
+
+function orderDate(p: Purchase) {
+  if (p.checkin || p.departure) return p.checkin ?? p.departure;
+  if (!p.at) return undefined;
+  const at = new Date(p.at);
+  return Number.isFinite(at.valueOf()) ? at.toLocaleDateString("sv-SE") : undefined;
+}
 function Receipt({
   purchase: p,
   t,
@@ -472,6 +489,7 @@ export function PurchaseHistory({
           </div>
           <ul className="purchase-list">
             {page.purchases.map((item) => {
+              const date = orderDate(item);
               const paid =
                 item.net_minor ??
                 item.charged_minor ??
@@ -482,15 +500,8 @@ export function PurchaseHistory({
                   <button type="button" onClick={() => void open(item)}>
                     <strong>{title(item, t)}</strong>
                     <span>
-                      {status(item, t)}
-                      {item.checkin || item.departure
-                        ? " · " + (item.checkin ?? item.departure)
-                        : item.at
-                          ? " · " +
-                            new Date(item.at).toLocaleDateString(
-                              t("en-HK", "zh-HK"),
-                            )
-                          : ""}
+                      {summary(item, t)}
+                      {date && " · " + date}
                     </span>
                     <b>{money(paid, item.currency)}</b>
                   </button>

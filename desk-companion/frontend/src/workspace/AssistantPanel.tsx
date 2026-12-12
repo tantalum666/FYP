@@ -714,6 +714,7 @@ export function AssistantPanel({
       t,
     ],
   );
+  const savedBasketChat = home.saved.slice().reverse().find(turn => turn.orderKey?.startsWith("shop/"))?.commerceChat;
   useEffect(() => {
     if (!ownerView || !data?.personal_context_visible)
       return;
@@ -721,7 +722,7 @@ export function AssistantPanel({
     // A flight card and a shopping basket can restore independently into one chat.
     const stillCurrent = (chat: string) => current && (!conversationId.current || conversationId.current === chat);
     void commerce
-      .restore(taskId, stillCurrent)
+      .restore(taskId, stillCurrent, savedBasketChat)
       .then((result) => {
         if (result && stillCurrent(result.chat)) {
           conversationId.current = result.chat;
@@ -736,6 +737,7 @@ export function AssistantPanel({
     ownerView,
     data?.personal_context_visible,
     taskId,
+    savedBasketChat,
     commerce.restore,
     showOrderUpdates,
   ]);
@@ -1628,14 +1630,14 @@ export function AssistantPanel({
   for (const turn of visibleTurns) {
     if (turn.hotelReview) latestOffers.set(turn.hotelReview.id, turn);
     if (turn.catalogHandle) latestOffers.set(turn.catalogHandle.token, turn);
+    if (turn.orderKey && turn.commerceChat === activeChat) latestOffers.set(turn.orderKey, turn);
   }
   const focusTurn = focusedOrderTurn(visibleTurns, orderRows);
   const focusedOrder = focusTurn
     ? orderRows.find((row) => orderKey(row) === focusTurn.orderKey)
     : orderRows.find(needsOwnerReview);
-  const otherOrders = focusedOrder
-    ? orderRows.filter((row) => row !== focusedOrder)
-    : orderRows;
+  const otherOrders = orderRows.filter(row =>
+    row !== focusedOrder && !latestOffers.has(orderKey(row)));
   const editedOrder = basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId
     ? orderRows.find(row => row.kind === "shop" && row.id === basketEdit.ref.id && row.version === basketEdit.ref.version)
     : undefined;
@@ -1728,6 +1730,15 @@ export function AssistantPanel({
       turn.orderKey === orderKey(focusedOrder)
     ) {
       return <OrderCard row={focusedOrder} {...orderActions} />;
+    }
+    if (turn.orderKey && latestOffers.get(turn.orderKey) === turn) {
+      const row = orderRows.find(item => orderKey(item) === turn.orderKey);
+      if (row && row !== focusedOrder) return (
+        <details className="commerce-history">
+          <summary>{orderStatus(row, t)}</summary>
+          <OrderCard row={row} {...orderActions} />
+        </details>
+      );
     }
     if (
       turn.choices &&

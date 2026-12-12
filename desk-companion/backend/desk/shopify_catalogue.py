@@ -49,6 +49,28 @@ def compare_offers(offers, currency, quantity=1):
     return summary
 
 
+def first_page(rows, query):
+    """Keep relevance but surface the compared offers in the initial three rows.
+
+    Assign positions once, before any offer can be displayed. Later rechecks
+    may change a price or badge, never the buyer's option numbers.
+    """
+    if len(rows) <= 3:
+        return rows
+    offers = [dict(item["offer"], number=i) for i, item in enumerate(rows, 1)]
+    stats = compare_offers(offers, query.currency, query.quantity or 1)
+    featured = [1]
+    if stats["priced"] > 1 and len(stats["lowest_price"]) == 1:
+        featured.extend(stats["lowest_price"])
+    if tradeoff := stats.get("tradeoff"):
+        featured.append(tradeoff["alternative"])
+    if stats["rated"] > 1 and len(stats["most_reviewed"]) == 1:
+        featured.extend(stats["most_reviewed"])
+    original = list(range(1, len(rows) + 1))
+    front = set(list(dict.fromkeys(featured + original))[:3])
+    return [rows[i - 1] for i in sorted(original, key=lambda i: i not in front)]
+
+
 @dataclass
 class Search:
     scope: tuple
@@ -148,7 +170,7 @@ class ShopCatalogue:
                 return self._snapshot(token, record)
         started = self.clock()
         now = self.runtime.store.clock()
-        rows = self.api.search(query, language)
+        rows = first_page(self.api.search(query, language), query)
         if self._scope(principal, chat) != scope:
             raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
         entry = Search(
