@@ -348,6 +348,132 @@ def test_quantity_and_a_new_topic_do_not_pick_from_an_old_list(catalog):
     assert [name for name, _ in supplier.calls] == ["search_catalog", "search_catalog"]
 
 
+def paginated(rt, supplier, *, before_append=None):
+    first_cursor = "shopify-private-cursor"
+
+    def gateway(request):
+        data = supplier.handle(request).json()
+        listing = data["result"]["structuredContent"]
+        name, payload = supplier.calls[-1]
+        if name == "get_product":
+            return httpx.Response(200, json=data)
+        page = payload["pagination"]
+        assert page["limit"] > 10
+        first = "cursor" not in page
+        if not first:
+            assert page["cursor"] == first_cursor
+            if before_append:
+                before_append()
+        template = listing["products"][0]
+        products = []
+        for n in (range(12) if first else range(11, 17)):
+            product = deepcopy(template)
+            product["id"] += str(n)
+            product["title"] = f"Notebook {n}"
+            product["variants"][0]["id"] += str(n)
+            product["variants"][0]["price"]["amount"] = 2900 - 10 * n
+            if n == 14:
+                product["variants"][0]["availability"]["available"] = False
+            products.append(product)
+        listing.update(products=products, pagination={
+            "has_next_page": first, "cursor": first_cursor if first else None, "total_count": 1250,
+        })
+        return httpx.Response(200, json=data)
+
+    rt.shop_catalogue.api.transport = httpx.MockTransport(gateway)
+
+
+def test_catalogue_pagination_keeps_numbers_terms_and_cursors_private(catalog):
+    c, rt, supplier, model = catalog
+    paginated(rt, supplier)
+    _, path, scope = original(c, {"query": "notebook", "quantity": 2, "max_total_minor": 6000})
+    first = c.get(path, params=scope).json()
+    assert len(first["offers"]) == 12 and first["has_more"] and first["page"] == 1
+    assert "shopify-private-cursor" not in json.dumps(first)
+    request = {"params": {**scope, "after_page": 1}, "headers": {"X-Desk-Request": "1"}}
+    second = c.post(path + "/more", **request)
+    assert second.status_code == 200 and "shopify-private-cursor" not in second.text
+    view = second.json()
+    assert view["offers"][:12] == first["offers"]
+    assert len(view["offers"]) == 16 and view["page"] == 2 and not view["has_more"]
+    assert view["offers"][-1]["number"] == 16 and view["comparison"]["lowest_price"] == [16]
+    assert view["scanned"] == 18 and first["expires"] == view["expires"]
+    assert c.post(path + "/more", **request).json() == view
+    assert len(supplier.calls) == 2 and not model.requests
+    assert all(p["filters"]["price"] == {"max": 3000} for _, p in supplier.calls)
+
+
+def test_next_page_by_chat_and_large_ordinals_do_not_change_quantity(catalog):
+    from desk.offer_review import direct_choice
+
+    c, rt, supplier, model = catalog
+    paginated(rt, supplier)
+    _, path, scope = original(c)
+    response = send(c, "next-items", "再找几款", **scope).json()
+    assert response["catalog_handle"]["start_at"] == 13
+    assert c.get(path, params=scope).json()["page"] == 2
+    chat = rt.voice.conversations.entries[scope["conversation_id"]]
+    for text in ("第十一款", "选第11个", "帮我看看第十一件"):
+        assert direct_choice(chat, text).number == 11
+    assert not direct_choice(chat, "十一件")
+    assert not direct_choice(chat, "我不想要第十一件")
+    assert not model.creations
+
+
+def test_quantity_reply_preserves_both_budgets_and_does_not_call_model(catalog):
+    c, _, supplier, model = catalog
+    query = {"query": "plain white T-shirt", "size": "XL", "color": "White",
+             "max_unit_minor": 3400, "max_total_minor": 6000}
+    _, _, scope = original(c, query)
+    response = send(c, "qty-cn", "两件。", **scope).json()
+    assert response["catalog_handle"]["query"] == {**query, "quantity": 2, "country": "HK", "currency": "HKD"}
+    assert supplier.calls[-1][1]["filters"]["price"] == {"max": 3000} and not model.requests
+
+
+def test_catalogue_arrives_before_remote_cleanup_and_does_not_replay(catalog):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    client, rt, supplier, model = catalog
+    blocked, release = Event(), Event()
+    deletes = []
+    def provider(request):
+        if request.method == "DELETE":
+            deletes.append(request.url.path)
+            blocked.set()
+            assert release.wait(8)
+        return model(request)
+    rt.text_ai.transport = httpx.MockTransport(provider)
+    rt.text_ai.sessions.start_cleanup()
+    model.next_calls = [("public_shop_search", {"query": "notebook"})]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            lookup = pool.submit(send, client, "handoff", "请找一款笔记本")
+            assert blocked.wait(5)
+            response = lookup.result(timeout=2).json()
+            assert response["catalog_handle"] and len(supplier.calls) == 1
+            assert send(client, "handoff", "请找一款笔记本").json()["catalog_handle"] == response["catalog_handle"]
+            rt.text_ai.sessions.reap()
+            assert len(deletes) == len(model.creations) == 1
+        finally:
+            release.set()
+            rt.text_ai.sessions.shutdown()
+    assert not model.sessions
+    with rt.store.connection() as db:
+        assert db.execute("SELECT count(*) FROM text_provider_sessions").fetchone()[0] == 0
+
+
+def test_delayed_catalogue_page_cannot_restore_forgotten_offers(catalog):
+    c, rt, supplier, _ = catalog
+    def forget():
+        rt.shop_catalogue.forget({"kind": "owner", "session": c.cookies[COOKIE]}, scope["conversation_id"])
+    paginated(rt, supplier, before_append=forget)
+    _, path, scope = original(c)
+    assert c.post(path + "/more", params={**scope, "after_page": 1},
+                  headers={"X-Desk-Request": "1"}).status_code == 410
+    assert c.get(path, params=scope).status_code == 410
+
+
 def test_saved_product_dialogue_contains_no_checkout_handle_or_shared_model_context(catalog):
     from test_home_continuity import preferences
 
@@ -381,6 +507,35 @@ def test_comparing_mixed_currencies_and_tied_ratings_never_picks_a_seller(catalo
     send(client, "cheapest", "选最便宜的", **scope).raise_for_status()
     assert len(supplier.calls) == 1
     assert "checked_offer" not in client.get(path, params=scope).json()
+
+
+def test_apparel_quantity_is_not_a_multipack_size():
+    from desk.shopify_catalog_provider import CatalogQuery, matches_options
+
+    pack = {"title": "Icy 3-Pack Heavyweight Blank T-Shirt (White)"}
+    single = CatalogQuery(query="white T-shirt", quantity=2)
+    assert not matches_options({"title": "White XL"}, single, pack)
+    assert matches_options({"title": "White XL"}, CatalogQuery(query="pack of 3 tees"), pack)
+    assert not matches_options({"title": "2件装"}, single)
+    assert matches_options({"title": "White 2XL"}, single)
+
+
+def test_value_pick_compares_only_available_rated_items_in_the_quoted_currency():
+    from desk.shopify_catalogue import compare_offers, comparison_message
+
+    def item(n, price, rating, count, currency="HKD", **extra):
+        return dict(number=n, amount_minor=price, currency=currency, available=True,
+                    rating={"value": rating, "count": count}, **extra)
+
+    rows = [item(1, 7000, 5, 1), item(2, 7499, 4.8, 121), item(3, 9900, 4.6, 195),
+            item(4, 5, 5, 620, "USD"), item(5, 400, 5, 1000, within_budget=False)]
+    result = compare_offers(rows, "HKD", 2)
+    assert result["value_pick"] == dict(number=2, quantity=2, compared=3, currency="HKD",
+                                        subtotal_minor=14998, value=4.8, count=121)
+    words = comparison_message(dict(comparison=result, offers=rows, query={"currency":"HKD"}), True)
+    assert "第 2 款" in words and "149.98" in words and "121" in words and "运费" in words
+    rows[2]["rating"] = None
+    assert "value_pick" not in compare_offers(rows, "HKD")
 
 
 def test_compare_subtotals_and_review_counts_only_for_in_stock_matching_currency():

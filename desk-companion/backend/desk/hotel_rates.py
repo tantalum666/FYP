@@ -487,7 +487,7 @@ def present(runtime, principal, payload, request, *, chat=None, key=None, voice_
     elif _sample(payload.message):
         query.environment = "sandbox"
     elif _production_requested(payload.message) and not re.search(
-        r"测试|測試|模拟|模擬|沙[盒箱]|演示|\b(?:test|sandbox|demo)\b", payload.message, re.I
+        r"测试|測試|模拟|模擬|沙[盒箱]|演示|演[练練]|\b(?:test|sandbox|demo|rehearsal)\b", payload.message, re.I
     ):
         query.environment = "production"
     elif query.environment is None or (

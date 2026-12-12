@@ -365,19 +365,23 @@ def test_fastest_eligible_airport_fare_survives_more_than_eight_cheaper_candidat
 
 
 def test_a_second_reprice_that_changes_the_best_offer_releases_the_stale_selection(desk):
-    c,_,model,lane=desk;lane.bag_proven=True;model.next_calls=[("live_flight_search",REQUEST)]
+    c, _, model, lane = desk
+    lane.bag_proven = True
+    model.next_calls = [("live_flight_search", REQUEST)]
     first=send(c,"台北到东京成田或羽田的航班","volatile-original")
     card,chat=first["live_flight_checkout"],first["conversation_id"]
     lane.price.update(HND=1400,NRT=1500)
     result=c.post("/api/assistant/flight-checkouts/"+card["id"]+"/actions",
                   json={"conversation_id":chat,"version":card["version"],"action":"fare_price","preference_pick":True})
-    result.raise_for_status();view=result.json()
+    result.raise_for_status()
+    view = result.json()
     assert view["state"]=="offers" and view["selected"] is None and view["fare_comparison"]["changed"]
     assert not view["receipt"] and len(lane.gets)==4
 
 
 def test_party_budget_filters_by_supplier_total_even_if_the_base_fare_is_cheaper(desk,monkeypatch):
-    c,r,model,lane=desk;lane.bag_proven=True
+    c, r, model, lane = desk
+    lane.bag_proven = True
     search=r.live_flight_provider.search
     def fees(query,**kwargs):
         res=search(query,**kwargs)
@@ -460,6 +464,28 @@ def test_local_route_order_and_local_dates(words, expected):
     market, missing, _ = interpret(words, None, datetime(2026, 12, 6, tzinfo=timezone.utc))
     assert not missing
     assert (market["origin"], market["destination"], market["departure"]) == expected
+
+def test_flexible_airports_must_agree_on_inventory():
+    from desk.flight_booking.market_search import combine
+    from desk.store import DomainError
+
+    left = {**REQUEST, "destination": "HND", "environment": "sandbox"}
+    right = {**left, "destination": "NRT"}
+    assert combine(left, right)["environment"] == "sandbox"
+    with pytest.raises(DomainError) as mismatch:
+        combine(left, {**right, "environment": "production"})
+    assert mismatch.value.code == "FLIGHT_DIFFERENT_SEARCH_TERMS"
+
+
+def test_no_real_order_and_actual_prices_are_separate_instructions():
+    from desk.flight_booking.market_search import checkout_seller
+
+    request = dict(environment="sandbox", live_provider="nuitee_production")
+    for phrase in ("这次练习一下，不要真实下单", "练一遍，别真实扣款", "Just practice, no real booking."):
+        assert checkout_seller(phrase, None, **request) == ("nuitee_sandbox", False)
+    for phrase in ("查真实票价，不要真实下单", "Show real fares without a real booking"):
+        assert checkout_seller(phrase, None, **request) == ("nuitee_production", False)
+
 
 def test_dates_can_be_given_in_reverse_order_without_swapping_legs():
     from desk.flight_booking.itinerary_text import interpret

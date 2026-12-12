@@ -133,6 +133,10 @@ class NuiteeFlightRates:
         if intent_secret is None:
             url = API + path
             headers = {"X-API-Key": self.keys["private"]}
+            if path == "/flights/rates":
+                # Some flexible itineraries return megabytes of repeated segments.
+                # The response bound below applies to decoded data in either format.
+                headers["Accept-Encoding"] = "gzip"
             params = None
         else:
             url = STRIPE + path

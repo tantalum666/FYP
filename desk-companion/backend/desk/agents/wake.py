@@ -126,6 +126,10 @@ class WakeDetector:
             self.spotter.decode_stream(self.stream)
             result = self.spotter.get_result(self.stream)
             if result:
+                if self.alice and self.isolated_name.veto_frames and not self.isolated_name.matched:
+                    self.spotter.reset_stream(self.stream)
+                    self.isolated_name.veto_frames = 0
+                    return None
                 self.reset()
                 return result
         return None

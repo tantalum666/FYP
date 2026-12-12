@@ -149,6 +149,7 @@ def create_app(
             services.public_captures.start()
         if scheduler or commerce_worker:
             services.live_flight_checkouts.start_lookups()
+            services.text_ai.sessions.start_cleanup()
         workers = [
             asyncio.create_task(worker(name, action, interval))
             for name, action, interval in schedule

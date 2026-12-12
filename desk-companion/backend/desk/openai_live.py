@@ -93,7 +93,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         if self.classroom_quotes:
             prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
                        "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
-                       "and preserve requests for a real seller. For a complete itinerary, call the flight tool "
+                       "and preserve requests for a real seller. A shopping search already includes comparison "
+                       "evidence. Use that result directly. If only the quantity changes, keep the same product "
+                       "and run one new search. Never ask for a screenshot of a list you just received. "
+                       "For a complete itinerary, call the flight tool "
                        "before speaking. After the lookup starts or returns results, speak one complete short "
                        "reply using the supplied spoken summary. Do not start a spoken preamble before the lookup. "
                        "Speak the verified result and show the review in "

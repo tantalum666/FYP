@@ -249,6 +249,9 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
 
 @pytest.mark.parametrize("words, environment", [
     ("真要下单先等等。香港那家的订房流程，咱们用假资料练一次。", "sandbox"),
+    ("下个月16号住，18号退，后面的流程都演练，不要真实下单。", "sandbox"),
+    ("这次请用假资料走一次，不进行真实支付。", "sandbox"),
+    ("A practice run only, no real booking.", "sandbox"),
     ("报价呢，能在现在实际订得到的那种，我先看看。", "production"),
 ])
 def test_model_supplies_hotel_mode_from_natural_language(tmp_path, monkeypatch, words, environment):

@@ -6,11 +6,12 @@ import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
-type PurchaseSource = "shop" | "air" | "flight_sandbox" | "hotel";
+type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel";
 export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
 interface Purchase {
   id: string;
   source: PurchaseSource;
+  test_quantity?: number;
   provider: string;
   status: string;
   currency: string;
@@ -44,7 +45,7 @@ type Leg = {
 interface Detail extends Purchase {
   room?: string;
   confirmation?: string;
-  merchant_order?: number;
+  merchant_order?: string | number;
   shipping_minor?: number;
   pending_refund_minor?: number;
   items?: { name: string; sku: string; quantity: number }[];
@@ -76,6 +77,8 @@ const statuses: Record<string, [string, string]> = {
   ticketed_authorization_only: ["Test ticket issued · Authorization only", "测试票已出票 · 仅预授权"],
   hotel_confirmed: ["Room confirmed · Checking payment", "已订房 · 付款待核实"],
   hotel_paid: ["Room and test payment confirmed", "测试订房与付款已确认"],
+  shopify_test_paid: ["Test payment verified", "测试付款已核实"],
+  shopify_test_pending: ["Test payment not verified", "测试付款尚未核实"],
   held: ["Card authorized", "银行卡预授权"],
   paid_pending_ticket: ["Paid · Awaiting ticket", "已扣款 · 等待出票"],
   refunded: ["Refunded", "已全额退款"],
@@ -90,6 +93,7 @@ const statuses: Record<string, [string, string]> = {
 };
 const providers: Record<string, [string, string]> = {
   woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
+  shopify_dev: ["Shopify dev store", "Shopify 开发店"],
   nuitee_agency: [
     "Nuitée Air · FYP test merchant",
     "Nuitée Air · FYP 测试商户",
@@ -100,6 +104,7 @@ const providers: Record<string, [string, string]> = {
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
+  if (p.source === "shopify") return t("Shopify test checkout", "Shopify 测试结账") + " × " + p.test_quantity;
   if (p.source === "hotel") return p.hotel_name || t("Hotel booking", "酒店预订");
   if (p.source !== "shop")
     return p.origin && p.destination
@@ -185,16 +190,17 @@ function Receipt({
     ],
     [
       t("Order number", "商家订单号"),
-      p.merchant_order ? "#" + p.merchant_order : undefined,
+      typeof p.merchant_order === "string" ? p.merchant_order
+        : p.merchant_order ? "#" + p.merchant_order : undefined,
     ],
-    [t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [p.source === "shopify" ? t("Test subtotal", "测试小计") : t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
     [t("Check-in", "入住"), p.checkin],
     [t("Check-out", "退房"), p.checkout],
     [t("Room", "房型"), p.room],
     [t("Guests", "入住人数"), p.source === "hotel" && p.adults ? String(p.adults) : undefined],
     [t("Hotel confirmation", "酒店确认码"), p.confirmation ?? undefined],
     [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
-    [t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
+    [p.source === "shopify" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
     [t("Delivery", "运费"), money(p.shipping_minor, p.currency)],
     [t("Settled refund", "已退金额"), money(p.refund_minor, p.currency)],
     [

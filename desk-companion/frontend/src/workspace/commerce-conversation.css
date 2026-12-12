@@ -177,6 +177,14 @@
 .real-shop-results > header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem; align-items: baseline; }
 .real-shop-results > header span, .catalogue-price-note { font-size: .88em; }
 .real-product-list { padding:0; margin:0; list-style:none; }
+.catalog-pages { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .7rem; font-variant-numeric:tabular-nums; }
+.catalog-pages .text-button { min-height:44px; padding-inline:.35rem; }
+.catalog-pages .text-button:disabled { opacity:.5; cursor:default; }
+.catalog-pages span { font-size:.88em; white-space:nowrap; }
+.shopify-test { border-block:1px solid var(--device-line,#90a5ac55); padding:.7rem .15rem; }
+.shopify-test summary { cursor:pointer; font-weight:600; min-height:2rem; }
+.shopify-test .classroom-search-actions { flex-wrap:wrap; align-items:center; }
+.shopify-test p { margin:.5rem 0; }
 .real-product-list li { border-top:1px solid var(--device-line,#90a5ac55); }
 .real-product-list .real-product-choice {
   display:flex; align-items:center; text-align:start; gap:.7rem; width:100%; min-height:3.3rem; padding:.5rem .15rem; border:0;

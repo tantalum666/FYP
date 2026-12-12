@@ -11,6 +11,32 @@ from test_shopify_catalogue import catalog, send  # noqa: F401
 from voice_fixtures import Provider, Socket
 
 
+def test_voice_search_and_comparison_in_the_same_caption_share_one_list(catalog):  # noqa: F811
+    from desk import voice_commerce, offer_review
+    from desk.text_sessions import memory_context
+
+    client, runtime, shop, _ = catalog
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.open(owner, memory_context(runtime, True)[0])
+    words = "帮我搜几款笔记本，顺便比比价"
+    group = ("current", 5)
+    chat.append_voice_fragment("user", words, *group)
+    first, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/search", {"shopify_query": {"query": "notebook"}}, words, "zh",
+        voice_turn=group,
+    )
+    offer_review.remember(chat, first, voice_turn=group)
+    choice = {"offer_choice": {"action": "compare", "category": "product"}}
+    follow, response = voice_commerce.prepare(
+        runtime, owner, chat, "voice/compare", choice, words, "zh", voice_turn=group,
+    )
+    assert first["catalog_handle"] == follow["catalog_handle"]
+    assert "说明要核对" not in response["spoken_summary"]
+    assert len(shop.calls) == 1
+    chat.append_voice_fragment("user", "换个话题", "current", 6)
+    assert not offer_review.spoken_offer(chat, group)
+
+
 async def spoken(runtime, owner, chat, words, calls):
     service = runtime.voice
     service.config = VoiceConfig(

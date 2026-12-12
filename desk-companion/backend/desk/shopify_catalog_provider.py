@@ -1,5 +1,7 @@
 """Read current offers from the official Shopify Global Catalog MCP endpoint."""
 
+from dataclasses import dataclass
+from decimal import Decimal
 from urllib.parse import urlsplit
 import ipaddress
 import re
@@ -45,6 +47,10 @@ DENIED = re.compile(
 )
 
 
+def money_unit(currency):
+    return Decimal(1) if currency in {"JPY", "KRW"} else Decimal("0.01")
+
+
 class CatalogQuery(StrictModel):
     query: str = Field(
         min_length=1, max_length=150, description="Only product keywords supplied by the buyer."
@@ -59,6 +65,10 @@ class CatalogQuery(StrictModel):
         description="Budget for the entire quantity in minor units. Shipping and taxes still need checkout.",
     )
     quantity: int | None = Field(default=None, strict=True, ge=1, le=99)
+    test_checkout: bool | None = Field(
+        default=None, strict=True,
+        description="True only when the buyer requests a test payment. This flag stays on the desk.",
+    )
     color: str | None = Field(default=None, min_length=1, max_length=50)
     size: str | None = Field(default=None, min_length=1, max_length=50)
 
@@ -220,8 +230,23 @@ def filter_attributes(query):
     return attributes
 
 
+_SHIRT = re.compile(r"\b(?:t[\s-]?shirts?|tees?)\b|[Tt][恤裇]", re.I)
+_MULTIPACK = re.compile(r"\b(\d{1,2})[\s-]*(?:pack|pcs?|pieces?)\b|\bpack of (\d{1,2})\b|(\d{1,2})件[装裝]", re.I)
+
+
+def pack_size(text):
+    match = _MULTIPACK.search(text)
+    return int(next(filter(None, match.groups()))) if match else None
+
+
 def matches_options(raw, query, product=None):
     values = variant_options(raw)
+    if _SHIRT.search(query.query):
+        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
+        # Two individually priced T-shirts are not two three-packs. Retain
+        # explicit multipack searches without treating XL numbers as pack sizes.
+        if (pack_size(title) or 1) != (pack_size(query.query) or 1):
+            return False
     if storage := requested_storage(query):
         # Marketplace titles may advertise several capacities while the
         # selected SKU is just one. A variant option is stronger evidence.
@@ -310,6 +335,17 @@ def merchant_variant(product, raw):
     return {"ids": tuple(keys), "offer": candidate, "checkout": checkout, "domain": domain}
 
 
+PAGE_SIZE = 32
+MAX_OFFERS = 512
+
+
+@dataclass(frozen=True)
+class CatalogPage:
+    rows: list
+    scanned: int
+    cursor: str | None
+
+
 class GlobalCatalog:
     def __init__(self, transport=None):
         self.transport = transport
@@ -332,6 +368,7 @@ class GlobalCatalog:
                 follow_redirects=False,
                 transport=self.transport,
                 headers={"Accept-Encoding": "identity"},
+                timeout=httpx.Timeout(15, connect=5),
             ) as client:
                 result = bounded_json_request(
                     client,
@@ -339,7 +376,7 @@ class GlobalCatalog:
                     ENDPOINT,
                     headers={
                         "Accept": "application/json, text/event-stream",
-                        "User-Agent": "FYP-Alice-Catalog/1",
+                        "User-Agent": "Alice-Journeys-Catalog/1",
                     },
                     json_body=request,
                     max_bytes=1_000_000,
@@ -375,6 +412,9 @@ class GlobalCatalog:
         }
 
     def search(self, query, language):
+        return self.search_page(query, language).rows
+
+    def search_page(self, query, language, cursor=None):
         filters = {"available": True, "ships_to": {"country": query.country}}
         attributes = filter_attributes(query)
         if attributes:
@@ -391,15 +431,24 @@ class GlobalCatalog:
                 "context": self.context(query, language),
                 "filters": filters,
                 "view": "compact",
-                "pagination": {"limit": 10},
+                "pagination": {"limit": PAGE_SIZE, **({"cursor": cursor} if cursor else {})},
             },
         )
         products = data.get("products")
-        if not isinstance(products, list):
+        page = data.get("pagination", {})
+        if not isinstance(products, list) or len(products) > PAGE_SIZE or not isinstance(page, dict):
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        if type(page.get("has_next_page", False)) is not bool:
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        next_cursor = page.get("cursor") if page.get("has_next_page") else None
+        if page.get("has_next_page") and (
+            not isinstance(next_cursor, str) or not next_cursor.strip()
+            or len(next_cursor) > 8192 or next_cursor == cursor
+        ):
             raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
         seen = set()
         result = []
-        for product in products[:10]:
+        for product in products:
             variants = product.get("variants") if isinstance(product, dict) else None
             if not isinstance(variants, list):
                 continue
@@ -422,7 +471,7 @@ class GlobalCatalog:
         # Preserve relevance within each currency group and keep other sellers
         # from the same product cluster visible.
         result.sort(key=lambda item: item["offer"]["currency"] != query.currency)
-        return result[:10]
+        return CatalogPage(result, len(products), next_cursor)
 
     def inspect(self, selected, query, language):
         _, variant_id, seller_id = selected["ids"]

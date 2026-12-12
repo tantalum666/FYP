@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta
 from itertools import product
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, model_validator
 
@@ -28,11 +28,17 @@ _REAL = re.compile(
     r"(?:(?:a|the|any) )?(?:test|sandbox|simulated)\b",
     re.I,
 )
+_NEGATED_PURCHASE = re.compile(
+    r"(?:不要|不用|[别別]|不想|不必|避免|不|[无無][需須]|禁止)\s*(?:[进進]行|[发發]起)?\s*"
+    r"(?:真[实實]|[实實][际際]|真的?)\s*(?:下[单單]|支付|付[款费費]|扣[款钱錢]|出票|[预預]?[订訂][房票]?|[购購][买買])"
+    r"|\b(?:no|without|avoid|not|do not|don['’]t)\s+(?:a\s+)?(?:real|live)\s+(?:purchase|booking|payment|charge)\b",
+    re.I,
+)
 _FLIGHT = re.compile(r"机票|機票|航班|机场|機場|\b(?:flights?|airports?|airfare|tickets?)\b", re.I)
 _TEST_CONTINUATION = re.compile(
     r"(?:(?:那(?:就|么|麼)?|我[们們]|先|就|[请請]|[帮幫]我|好的?)[\s,，]*)*"
     r"(?:[走跑做来來试試用](?:一遍|一轮|一輪|一下|一次|个|個)?)?"
-    r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)(?:模式|流程|一遍|一下|卡)?(?:吧)?"
+    r"(?:测试|測試|沙[盒箱]|演示|演练|演練|模拟|模擬)(?:模式|流程|一遍|一下|卡)?(?:吧)?"
     r"|(?:switch to |use |let['’]s (?:do|run) (?:a )?)?(?:the |a )?(?:sandbox|test)(?: mode| run| card)?",
     re.I,
 )
@@ -72,7 +78,7 @@ def _recent_trip(chat):
 
 
 def explicit_test(message, chat):
-    if _REAL.search(message):
+    if real_fare_requested(message):
         return False
     if _TEST.search(message):
         return True
@@ -85,7 +91,9 @@ def explicit_test(message, chat):
 
 
 def real_fare_requested(message):
-    return bool(_REAL.search(message))
+    # "Don't make a real booking" constrains execution. It says nothing
+    # about which inventory to read. Preserve an actual request for live rates.
+    return bool(_REAL.search(_NEGATED_PURCHASE.sub("", message)))
 
 
 _TEST_PAYMENT = re.compile(
@@ -98,7 +106,7 @@ _TEST_PAYMENT = re.compile(
 def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
     """A test account must never substitute for a real travel request."""
     for text in [message, *_recent_trip(chat)]:
-        if _REAL.search(text):
+        if real_fare_requested(text):
             return False
         if classroom and re.search(
             r"课堂(?:演示|沙盒)|課堂(?:演示|沙盒)|\bclassroom (?:demo|sandbox)\b", text, re.I
@@ -119,7 +127,8 @@ def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
     return False
 
 
-def checkout_seller(message, chat, *, test_only=False, enrolled=False, live_provider="letsfg"):
+def checkout_seller(message, chat, *, test_only=False, enrolled=False, live_provider="letsfg",
+                    environment=None):
     """Resolve voice and text quotes against the buyer's requested inventory."""
     if test_only and real_fare_requested(message):
         raise DomainError("FLIGHT_CLASSROOM_TEST_ONLY", 409)
@@ -127,8 +136,15 @@ def checkout_seller(message, chat, *, test_only=False, enrolled=False, live_prov
     if agency or nuitee_test_requested(message, chat):
         return "nuitee_sandbox", agency
     if not real_fare_requested(message) and (
-        explicit_test(message, chat) or _TEST_PAYMENT.search(message) or test_mode_continuation(message)
+        environment == "sandbox" or explicit_test(message, chat)
+        or _TEST_PAYMENT.search(message) or test_mode_continuation(message)
     ):
+        # A rehearsal may have been expressed several turns before the dates.
+        # The model describes inventory only. The desk picks the merchant.
+        if not re.search(r"\bLetsFG\b", message, re.I) and (
+            enrolled or live_provider == "nuitee_production"
+        ):
+            return "nuitee_sandbox", enrolled
         raise DomainError("FLIGHT_TEST_SELLER_UNAVAILABLE", 409)
     return live_provider, False
 
@@ -238,17 +254,43 @@ class MarketFlightRequest(StrictModel):
         )
 
 
+class FlightSearchInput(MarketFlightRequest):
+    environment: Literal["sandbox", "production"] | None = Field(
+        default=None,
+        description=(
+            "Use sandbox for an explicit test, demo or rehearsal of this trip, even when "
+            "the traveller gave that instruction before the route or dates. Use production "
+            "for actual fares. Leave null if unspecified. Never infer test from another task."
+        ),
+    )
+
+
+def prepare_search(service, arguments, message, chat, *, itinerary_seller=None):
+    """Resolve the requested inventory once for both text and voice, outside the itinerary."""
+    query = FlightSearchInput.model_validate(arguments)
+    provider, agency = checkout_seller(
+        message if itinerary_seller is None else itinerary_seller,
+        chat if itinerary_seller is None else None,
+        test_only=service.classroom,
+        enrolled=service.test_purchase_available,
+        live_provider=service.live_supplier,
+        environment=query.environment,
+    )
+    itinerary = query.model_dump(mode="json", exclude={"environment"})
+    return accepted_airports(itinerary, message, chat), provider, agency
+
+
 TOOL = {
     "name": "live_flight_search",
     "description": "Search passenger fares at the desk-selected supplier in this chat. The desk selects sandbox inventory only for an explicit test. Adult travelers only. Carry dates, party, baggage and every airport the owner accepts from the preceding turns. Either airport means search both. Read-only: never books, holds or pays.",
-    "parameters": MarketFlightRequest.model_json_schema(),
+    "parameters": FlightSearchInput.model_json_schema(),
 }
 
 
 def combine(left, right):
     """Two read calls may describe the same search, one airport per call."""
-    left = MarketFlightRequest.model_validate(left).model_dump()
-    right = MarketFlightRequest.model_validate(right).model_dump()
+    left = FlightSearchInput.model_validate(left).model_dump()
+    right = FlightSearchInput.model_validate(right).model_dump()
     sides = {"origin", "destination"}
     if any(left[k] != right[k] for k in left.keys() - sides):
         raise DomainError("FLIGHT_DIFFERENT_SEARCH_TERMS", 422)

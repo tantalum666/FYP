@@ -353,14 +353,20 @@ class VoiceService:
                                  "when the traveller explicitly asks for that website. "
                                  "For ordinary product requests, including trying out shopping, use public_shop_search. "
                                  "Carry the buyer's requested color, size and quantity into that search. "
+                                 "That single Shopify lookup also compares the results. Do not repeat it to compare. "
+                                 "When the buyer changes quantity, keep the product and use the new quantity. "
                                  "Distinguish a whole-order budget from a per-item price limit using currency minor units. "
                                  "For a follow-up about a displayed Shopify product, hotel or flight use review_current_offer. "
                                  "Only for the explicitly chosen test shop use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
                                  "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
                                  "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
-                                 "For flights follow the spoken choice of live or test inventory and retain it during clarifications. Ask when essential details "
+                                 "For flights set environment to sandbox for a test or rehearsal, production for actual fares, and retain it during clarifications. Ask when essential details "
                                  "are missing. Read the grounded spoken_summary once. "
                                  "Purchases use a separate private confirmation.")
+                if self.runtime.shop_orders.shopify_only:
+                    instructions += (" For a test purchase search the real catalog with public_shop_search "
+                                     "and test_checkout=true. Only the separate Shopify dev store handles "
+                                     "test payment. Never send the buyer to the live merchant for a test.")
         conversation = None
         work_session_ref = None
         assistant_text = ""
@@ -1092,6 +1098,12 @@ class VoiceService:
                                     if choice:
                                         event = {**event, "name": "review_current_offer",
                                                  "arguments": choice.model_dump_json(exclude_none=True)}
+                                    elif "public_shop_search" in dispatcher.classroom_quotes and (
+                                        query := offer_review.quantity_change(
+                                            self.runtime, principal, conversation, words, (session_id, caption)
+                                        )
+                                    ):
+                                        event = {**event, "name": "public_shop_search", "arguments": json.dumps(query)}
                                     elif stay := hotel_rates.same_stay_test(conversation, words, (session_id, caption)):
                                         event = {**event, "name": "hotel_rate_search", "arguments": json.dumps(stay)}
                                 event = {
@@ -1255,10 +1267,18 @@ class VoiceService:
                                     raise DomainError("TOOL_CANCELLED", 409)
                                 if caption_group is not None:
                                     review["caption_group"] = caption_group
-                                await send_client(review)
-                                offer_review.remember(conversation, review, voice_turn=(session_id, caption_group))
-                                if spoken_history is not None and not image_count:
-                                    spoken_history.delivered(review)
+                                group = (session_id, caption_group)
+                                same_comparison = (
+                                    (result.get("offer_choice") or {}).get("action") == "compare"
+                                    and review.get("catalog_handle")
+                                    and offer_review.spoken_offer(conversation, group)
+                                    == ("product", review["catalog_handle"]["token"])
+                                )
+                                if not same_comparison:
+                                    await send_client(review)
+                                    offer_review.remember(conversation, review, voice_turn=group)
+                                    if spoken_history is not None and not image_count:
+                                        spoken_history.delivered(review)
                             except DomainError as error:
                                 grounded = {"error": error.code, "saved": False}
                             result.clear()
@@ -1593,6 +1613,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.conversation_work.saved.forget(Conversations.owner(who), conversation_id, db)
             runtime.flight_bookings.forget_chat(who, conversation_id, db)
             runtime.shop_orders.forget_chat(who, conversation_id, db)
+            runtime.shop_catalogue.dev_orders.forget_chat(who, conversation_id, db)
             runtime.shop_catalogue.forget(who, conversation_id)
             runtime.price_watches.forget(db,who,conversation_id)
             quiet_chat.forget(db, who, conversation_id)

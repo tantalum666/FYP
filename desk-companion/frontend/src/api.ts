@@ -12,7 +12,7 @@ export class ApiError extends Error {
 /** Long reads stay on the routes that wait for a provider. Everything else stays short. */
 export function requestDeadline(path: string) {
   if (/^\/computer\/jobs\/[^/]+\/(page|return|takeover)$/.test(path)) return 30000;
-  if (path.startsWith("/assistant/shopify-catalog/") && path.includes("/choices/")) {
+  if (path.startsWith("/assistant/shopify-catalog/") && (path.includes("/choices/") || path.includes("/more?"))) {
     return path.includes("/checkout?") ? 50000 : 30000;
   }
   if (path.startsWith("/assistant/purchases/") && new URLSearchParams(path.split("?")[1]).get("verify") === "true") return 75000;
@@ -35,6 +35,9 @@ export async function request<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener("abort", cancel, { once: true });
   const timer = window.setTimeout(
     () => controller.abort(),
     requestDeadline(path),
@@ -76,6 +79,7 @@ export async function request<T>(
     if (error instanceof ApiError) throw error;
     throw new ApiError("CONNECTION_LOST");
   } finally {
+    options.signal?.removeEventListener("abort", cancel);
     clearTimeout(timer);
   }
 }

@@ -16,6 +16,12 @@ from .store import DomainError
 # These table and column expressions are fixed by the application. Old records can
 # lack a purchase timestamp. Do not show a search expiry as the time a buyer paid.
 SOURCES = {
+    "shopify": (
+        "shopify_test_checkouts",
+        "$.approved",
+        "CAST(json_extract(data,'$.submitted_at') AS INTEGER)",
+        5,
+    ),
     "shop": (
         "sandbox_shop_orders",
         "$.approved",
@@ -43,7 +49,7 @@ SOURCES = {
 }
 FILTERS = {
     "all": tuple(SOURCES),
-    "shop": ("shop",),
+    "shop": ("shop", "shopify"),
     "flights": ("air", "flight_sandbox"),
     "hotels": ("hotel",),
 }
@@ -71,7 +77,7 @@ SUBMITTED = (
     "unverified",
     "needs_attention",
 )
-CURSOR = re.compile(r"([0-9]{1,12})\.([1234])\.([a-f0-9]{32})")
+CURSOR = re.compile(r"([0-9]{1,12})\.([12345])\.([a-f0-9]{32})")
 
 
 def amount(value):
@@ -159,6 +165,15 @@ def describe(source, row, stamp, *, detail=False):
             result["status"] = "hotel_confirmed"
         if detail:
             result.update(room=quote.get("room"), confirmation=receipt.get("confirmation"))
+    elif source == "shopify":
+        result.update(
+            provider="shopify_dev", currency=row["currency"], can_verify=True,
+            status="shopify_test_paid" if row["state"] == "completed" and charged == approved
+            else "shopify_test_pending",
+            test_quantity=row["quantity"],
+        )
+        if detail:
+            result.update(merchant_order=receipt.get("order"))
     elif source == "shop":
         quote = row.get("quote") or {}
         lines = lines_of(quote)
@@ -326,7 +341,9 @@ def read_row(runtime, principal, task_id, source, ident):
 
 def verify_original(runtime, source, row):
     """Read the existing merchant order and payment. Never advance a pending sale."""
-    if source == "hotel":
+    if source == "shopify":
+        runtime.shop_catalogue.dev_orders.verify_original(row)
+    elif source == "hotel":
         receipt = runtime.hotel_checkouts.verify_booking(row)
         previous = row.get("receipt") or {}
         if not receipt or (
@@ -389,9 +406,13 @@ def detail(runtime, principal, task_id, source, ident, refresh=False):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409) from None
         # Privacy can be changed, a conversation forgotten, or a refund processed
         # while the supplier is answering. Never return the obsolete result.
-        _, latest, _ = read_row(runtime, principal, task_id, source, ident)
+        previous, latest, _ = read_row(runtime, principal, task_id, source, ident)
         if serial != latest:
             raise DomainError("PURCHASE_RECORD_CHANGED", 409)
+        if source == "shopify" and row != previous:
+            with runtime.store.connection(write=True) as db:
+                runtime.personal_context.require_owner_transaction(db, principal)
+                runtime.shop_catalogue.dev_orders._write_row(db, {**row, "_serial": serial})
     return {
         **describe(source, row, stamp, detail=True),
         **({"review_conversation":row["_review_conversation"]} if row.get("_review_conversation") else {}),

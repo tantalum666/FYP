@@ -23,6 +23,23 @@ QUERY = {
 NOW = datetime(2030, 4, 18, 3, tzinfo=timezone.utc)
 
 
+def test_rates_request_supports_compressed_and_uncompressed_supplier_data(tmp_path):
+    import gzip
+    from desk.flight_booking.nuitee_sandbox import NuiteeSandbox
+
+    app = create_app(tmp_path, password="fixture", scheduler=False)
+    expected = {"data": [{"searchId": "original", "journeys": [{"offers": []}]}]}
+    body = json.dumps(expected).encode()
+    def handle(request):
+        assert request.headers["Accept-Encoding"] == "gzip"
+        return httpx.Response(200, stream=httpx.ByteStream(gzip.compress(body) if compressed else body),
+                              headers={"content-encoding": "gzip"} if compressed else {})
+    for compressed in (True, False):
+        supplier = NuiteeSandbox(app.state.runtime, transport=httpx.MockTransport(handle))
+        supplier.keys = {"private": "sand_" + "a" * 24, "public": "pk_test_" + "b" * 24}
+        assert supplier._request("POST", "/flights/rates", {}) == expected
+
+
 def test_ios_allows_only_the_named_local_test_frame_over_http():
     from desk.flight_booking.card_frame import HOST
 

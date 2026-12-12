@@ -3,6 +3,7 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import { ShopGuestCheckout } from "./ShopGuestCheckout";
+import { ShopifyTestCheckout } from "./ShopifyTestCheckout";
 
 export type RealShopQuery = {
   query: string;
@@ -13,12 +14,15 @@ export type RealShopQuery = {
   quantity?: number;
   color?: string;
   size?: string;
+  test_checkout?: boolean;
 };
 export type CatalogHandle = {
   token: string;
   query: RealShopQuery;
   observed_at: string;
   expires: string;
+  start_at?: number;
+  show_test?: boolean;
 };
 type Offer = {
   number: number;
@@ -36,6 +40,10 @@ type Offer = {
 };
 type Catalog = CatalogHandle & {
   offers: Offer[];
+  page: number;
+  scanned: number;
+  has_more: boolean;
+  limited: boolean;
   guest_draft?: { number: number; quantity: number };
   checked_offer?: CheckedOffer;
   comparison?: {
@@ -43,6 +51,7 @@ type Catalog = CatalogHandle & {
     rated: number;
     lowest_price?: number[];
     most_reviewed?: number[];
+    value_pick?: { number: number; compared: number };
     tradeoff?: {
       cheapest: number; alternative: number; difference_minor: number;
       currency: string; quantity: number; cheapest_count: number; alternative_count: number;
@@ -57,6 +66,8 @@ type CheckedOffer = Offer & {
   price_changed: boolean;
   within_unit_budget: boolean;
   guest_checkout_available: boolean;
+  test_checkout_available?: boolean;
+  test_order?: string;
   existing_quantity: number | null;
 };
 
@@ -88,7 +99,11 @@ export function RealShopResults({
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [expanded, setExpanded] = useState(false);
+  const [offset, setOffset] = useState(Math.max(0, (handle.start_at ?? 1) - 1));
+  const [pageError, setPageError] = useState(false);
+  const total = catalog?.offers.length ?? 0;
+  const start = offset < total ? offset : 0;
+  const end = Math.min(total, start + 3);
   const quantity = handle.query.quantity ?? 1;
   const tradeoff = catalog?.comparison?.tradeoff;
   const [market, setMarket] = useState(handle.query.country);
@@ -127,6 +142,7 @@ export function RealShopResults({
       setCatalog(null);
       setDetail(null);
       setBusy(null);
+      setPageError(false);
     };
     const hide = () => {
       reset();
@@ -148,6 +164,8 @@ export function RealShopResults({
           if (active && !controller.signal.aborted && Date.now() < expires) {
             setCatalog(value);
             if (value.checked_offer) {
+              const selected = value.checked_offer.number - 1;
+              setOffset(current => selected >= current && selected < current + 3 ? current : selected);
               const draft = value.guest_draft;
               setDetail({
                 ...value.checked_offer,
@@ -192,6 +210,36 @@ export function RealShopResults({
         window.removeEventListener(event, hide);
     };
   }, [root, query, expires, attempt]);
+  async function more() {
+    if (!catalog?.has_more || busy !== null || expired || Date.now() >= expires) return;
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(0);
+    setPageError(false);
+    try {
+      const next = await request<Catalog>(root + "/more" + query + "&after_page=" + catalog.page,
+        { method: "POST", signal: controller.signal });
+      if (controller.signal.aborted || Date.now() >= expires) return;
+      setCatalog(next);
+      if (next.offers.length > total) showOffers(total);
+    } catch (reason) {
+      if (controller.signal.aborted) return;
+      if ((reason as { status?: number })?.status === 410) {
+        setExpired(true);
+        setCatalog(null);
+        setDetail(null);
+      } else setPageError(true);
+    } finally {
+      if (!controller.signal.aborted) setBusy(null);
+    }
+  }
+  function showOffers(position: number) {
+    setOffset(position);
+    setDetail(null);
+    setError(false);
+    setPageError(false);
+  }
   async function inspect(number: number) {
     if (expired || Date.now() >= expires) {
       setCatalog(null);
@@ -203,6 +251,7 @@ export function RealShopResults({
     const controller = new AbortController();
     pending.current = controller;
     setBusy(number);
+    setPageError(false);
     setError(false);
     setDetail(null);
     try {
@@ -242,6 +291,7 @@ export function RealShopResults({
         query: keywords.trim(),
         country: market,
         currency,
+        ...(handle.query.test_checkout ? { test_checkout: true } : {}),
         ...(handle.query.quantity == null ? {} : { quantity: handle.query.quantity }),
         ...(keywords.trim() === handle.query.query && handle.query.color ? { color: handle.query.color } : {}),
         ...(keywords.trim() === handle.query.query && handle.query.size ? { size: handle.query.size } : {}),
@@ -298,14 +348,19 @@ export function RealShopResults({
           )}
           {catalog && (
             <>
-              {tradeoff && !detail && <p className="catalogue-price-note">
+              {catalog.comparison?.value_pick && !detail ? <p className="catalogue-price-note">
+                {t(
+                  `Start with #${catalog.comparison.value_pick.number}. Among ${catalog.comparison.value_pick.compared} rated items in ${handle.query.currency}, its price is at or below the median and both rating and review count are at least the median.`,
+                  `可先看第 ${catalog.comparison.value_pick.number} 款。在 ${catalog.comparison.value_pick.compared} 款有评分的 ${handle.query.currency} 商品里，它的价格不高于中位数，评分和评价数都不低于中位数。`,
+                )}
+              </p> : tradeoff && !detail && <p className="catalogue-price-note">
                 {t(
                   `For ${tradeoff.quantity}, option ${tradeoff.cheapest} saves ${amount(tradeoff.difference_minor,tradeoff.currency)} before delivery and tax. It has ${tradeoff.cheapest_count} rating(s) compared with ${tradeoff.alternative_count} for option ${tradeoff.alternative}.`,
                   `按 ${tradeoff.quantity} 件算，第 ${tradeoff.cheapest} 款比第 ${tradeoff.alternative} 款省 ${amount(tradeoff.difference_minor,tradeoff.currency)}，运费和税费另计。两款分别有 ${tradeoff.cheapest_count} 条和 ${tradeoff.alternative_count} 条评分。`,
                 )}
               </p>}
               <ul className="real-product-list">
-                {catalog.offers.slice(0, expanded ? undefined : 3).map((offer) => (
+                {catalog.offers.slice(start, end).map((offer) => (
                   <li key={offer.number}>
                     <button
                       type="button"
@@ -352,11 +407,22 @@ export function RealShopResults({
                   </li>
                 ))}
               </ul>
-              {catalog.offers.length > 3 && (
-                <button className="text-button" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-                  {expanded ? t("Show fewer", "收起") : t(`Show all ${catalog.offers.length} offers`, `查看全部 ${catalog.offers.length} 款`)}
-                </button>
+              {(total > 3 || catalog.has_more) && (
+                <nav className="catalog-pages" aria-label={t("Browse matches", "浏览匹配商品")}>
+                  {total > 3 && <>
+                    <button type="button" className="text-button" disabled={!start || busy !== null}
+                      onClick={() => showOffers(Math.max(0, start - 3))}>{t("Previous", "上一页")}</button>
+                    <span aria-live="polite">{start + 1}–{end} / {total}</span>
+                    <button type="button" className="text-button" disabled={end >= total || busy !== null}
+                      onClick={() => showOffers(end)}>{t("Next", "下一页")}</button>
+                  </>}
+                  {catalog.has_more && <button type="button" className="text-button" disabled={busy !== null}
+                    onClick={() => void more()}>{t("Find more on Shopify", "继续查 Shopify")}</button>}
+                </nav>
               )}
+              {pageError && <p role="alert">{t("Couldn't load more. Your earlier offers are still available.",
+                "没能读取下一批，已有的商品仍可查看。")}</p>}
+              {catalog.limited && <p>{t("Narrow your search to see other matches.", "请缩小搜索范围以查看其他匹配项。")}</p>}
               {!catalog.offers.length && (
                 <p>
                   {t(
@@ -375,7 +441,8 @@ export function RealShopResults({
               )}
             </>
           )}
-          {busy !== null && (
+          {busy === 0 && <p role="status">{t("Checking more Shopify products…", "正在查下一批 Shopify 商品…")}</p>}
+          {busy !== null && busy > 0 && (
             <p role="status">
               {t(
                 "Rechecking the selected variant…",
@@ -423,7 +490,7 @@ export function RealShopResults({
                 >
                   {t("Merchant product page", "商家商品页")}
                 </a>
-                {detail.checkout_url && (
+                {detail.checkout_url && !handle.show_test && !handle.query.test_checkout && (
                   <a
                     className="secondary"
                     href={detail.checkout_url}
@@ -434,7 +501,15 @@ export function RealShopResults({
                   </a>
                 )}
               </div>
-              {(detail.guest_checkout_available ||
+              {detail.test_checkout_available && (
+                <ShopifyTestCheckout key={detail.number + "/" + detail.checked_at}
+                  path={root + "/choices/" + detail.number + "/test-checkout" + query}
+                  quantity={quantity} currency={detail.currency} unit={detail.amount_minor}
+                  checkedAt={detail.checked_at} existing={!!detail.test_order}
+                  showTest={handle.show_test || handle.query.test_checkout}
+                  recheck={() => void inspect(detail.number)} t={t} />
+              )}
+              {!handle.show_test && !handle.query.test_checkout && (detail.guest_checkout_available ||
                 detail.existing_quantity) && (
                 <ShopGuestCheckout
                   key={detail.number + "/" + detail.checked_at}

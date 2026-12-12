@@ -95,6 +95,56 @@ def test_independent_name_check_requires_all_and_only_the_name(phones, expected)
     assert alice_phones(phones) is expected
 
 
+def test_joined_greetings_keep_the_complete_name_and_different_names_are_not_calls():
+    from desk.agents.isolated_name import _called_name, _longer_word
+    alice = ["AE1", "L", "AH0", "S"]
+    for prefix in (["HH", "AY1"], ["HH", "EY1"], ["HH", "EH1", "L", "OW0"]):
+        assert _called_name(prefix + alice)
+        assert not _called_name(prefix + alice[:-1])
+        assert not _called_name(prefix + alice + ["AH0", "N"])
+    assert _longer_word(["D"] + alice)
+    assert _longer_word(["W", "IY1", "N", "P"] + alice)
+    assert _longer_word(alice + ["AH0", "N"])
+    assert not _longer_word(alice)
+    assert not _longer_word(["HH", "AY1"] + alice)
+
+
+def test_wrong_name_veto_lasts_for_one_late_keyword_only():
+    from desk.agents.isolated_name import IsolatedName
+    from desk.agents.wake import WakeDetector
+
+    class Spotter:
+        def is_ready(self, stream):
+            return True
+
+        def decode_stream(self, stream):
+            pass
+
+        def get_result(self, stream):
+            return "ALICE"
+
+        def reset_stream(self, stream):
+            pass
+
+    class Stream:
+        def accept_waveform(self, *args):
+            pass
+
+    wake = WakeDetector.__new__(WakeDetector)
+    wake.alice = True
+    wake.spotter = Spotter()
+    wake.stream = Stream()
+    wake.isolated_name = IsolatedName({})
+    wake.isolated_name.veto_frames = 45
+    wake.quiet_tail = []
+    assert wake._decode([]) is None
+    assert wake._decode([]) == "ALICE"
+    wake.isolated_name.veto_frames = 45
+    for _ in range(45):
+        wake.isolated_name.observe([0.0] * 160, 0., 0.)
+    assert wake.isolated_name.veto_frames == 0
+
+
 def test_isolated_name_waits_for_the_ending_and_releases_long_speech(monkeypatch):
     from desk.agents.isolated_name import IsolatedName
     listener = IsolatedName({})

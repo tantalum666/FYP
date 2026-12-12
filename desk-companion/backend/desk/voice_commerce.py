@@ -5,6 +5,7 @@ from .flight_booking import live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
+from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
@@ -24,7 +25,7 @@ def quote_tools(runtime, principal):
     names = {"hotel_rate_search", "review_current_offer"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
-    if runtime.shop_orders.enabled:
+    if runtime.shop_orders.accepts_new_baskets:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
     if flights.test_purchase_available or (
@@ -67,7 +68,9 @@ def shopping_refusal(runtime, chat, tool, words):
     if named == "named":
         return {"error": "SHOP_DIFFERENT_SELLER", "saved": False,
                 "message": "The owner named another seller. Ask about that seller's website."}
-    test = runtime.shop_orders.classroom or shopify_catalogue.test_shop_requested(words)
+    test = not runtime.shop_orders.shopify_only and (
+        runtime.shop_orders.classroom or shopify_catalogue.test_shop_requested(words)
+    )
     if tool == "public_shop_search":
         if test:
             return {"error": "SHOP_USE_TEST_STORE", "saved": False,
@@ -95,6 +98,11 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
             choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
             reply = offer_review.review(runtime, principal, chat, choice, lang, voice_turn=voice_turn)
         sentence = spoken = reply["message"]
+        if handle := reply.get("catalog_handle"):
+            view = runtime.shop_catalogue.read(principal, chat, handle["token"])
+            compare = (result.get("offer_choice") or {}).get("action") == "compare"
+            if view and (compare or (tool == "public_shop_search" and not view["query"].get("test_checkout"))):
+                spoken = spoken_comparison(view, lang == "zh", sentence)
         row = {"state": reply["kind"]}
         if reply.get("live_flight_checkout"):
             row = reply["live_flight_checkout"]
@@ -144,11 +152,9 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         event = {"type": "shopping_checkout", "shopping_order": row}
     else:
         flights = runtime.live_flight_checkouts
-        provider, agency = market_search.checkout_seller(
-            words, chat, test_only=flights.classroom, enrolled=flights.test_purchase_available,
-            live_provider=flights.live_supplier,
+        query, provider, agency = market_search.prepare_search(
+            flights, result["market_flight_request"], words, chat,
         )
-        query = market_search.accepted_airports(result["market_flight_request"], words, chat)
         row = runtime.live_flight_checkouts.start_market(
             principal, chat, query, call_key, provider=provider, agency=agency, start_only=True
         )

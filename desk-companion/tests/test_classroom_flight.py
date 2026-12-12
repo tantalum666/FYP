@@ -451,6 +451,43 @@ def test_daily_desk_requires_an_explicit_classroom_flight():
     assert not nuitee_test_requested("Nuitée 测试航班", None, classroom=True)
 
 
+def test_rehearsal_from_previous_turn_reaches_nuitee_for_text_and_voice(agency):
+    from desk import voice_commerce
+    from desk.app import COOKIE
+
+    client, _, _, air, merchant, _ = agency
+    runtime = client.app.state.runtime
+    runtime.letsfg_enabled = False
+    runtime.live_flight_checkouts.classroom = False
+    api = install_session_protocol(runtime)
+    request = {**QUERY, "environment": "sandbox"}
+    intro = client.post(
+        "/api/assistant/messages", headers={"X-Operation-Id": "rehearsal"},
+        json={"message": "行李也要算进去，想演练一下买机票的流程。", "language": "zh"},
+    ).json()
+    api.next_calls = [("live_flight_search", request)]
+    words = "我从香港走，去北京首都，四月十九日，一人十五公斤行李。"
+    reply = client.post(
+        "/api/assistant/messages", headers={"X-Operation-Id": "rehearsal-dates"},
+        json={"message": words, "conversation_id": intro["conversation_id"], "language": "zh"},
+    ).json()
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.entries[reply["conversation_id"]]
+    voice, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/rehearsal", {"market_flight_request": request}, words, "zh"
+    )
+    for result in (reply, voice):
+        card = result["live_flight_checkout"]
+        assert card["provider"] == "nuitee_sandbox"
+        assert "environment" not in card["market"]
+    real, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/live", {"market_flight_request": request},
+        "现在换成真实票价，别用测试卡", "zh"
+    )
+    assert real["live_flight_checkout"]["provider"] == "nuitee_production"
+    assert not merchant.writes and not air.orders
+
+
 def test_daily_purchase_actions_and_voice_keep_the_selected_seller(agency, monkeypatch):
     from desk import voice_commerce
     from desk.app import COOKIE

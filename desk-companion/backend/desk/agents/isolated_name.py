@@ -22,6 +22,36 @@ def alice_phones(tokens):
     return onset and lateral in {"L", "l"} and middle and final in {"S", "s"}
 
 
+def _salutation(tokens):
+    # Preserve the whole-name constraint when "Hi / Hey / Hello" is spoken
+    # without a separating pause. Do not accept an arbitrary word prefix.
+    if tuple(tokens[:2]) in {("HH", "EY1"), ("HH", "AY1"), ("HH", "IY1")}:
+        return 2
+    if len(tokens) >= 4 and tuple(p.rstrip("012") for p in tokens[:4]) in {
+        ("HH", "AH", "L", "OW"), ("HH", "EH", "L", "OW"), ("HH", "AH", "L", "UW"),
+    }:
+        return 4
+    return 0
+
+
+def _called_name(phones):
+    return alice_phones(phones[_salutation(phones):])
+
+
+def _longer_word(tokens):
+    """Strong evidence of a sound-alike, from the independent full segment."""
+    if len(tokens) < 5:
+        return False
+    # An additional syllable after Alice (as in Allison), or a stressed
+    # syllable with an attached initial consonant (as in palace or Dallas).
+    return (
+        (alice_phones(tokens[:4]) and tokens[4] in {"AH0", "IH0", "IY0"})
+        or (tokens[-5] in {"P", "B", "T", "D", "K", "G", "M", "F"}
+            and tokens[-4].endswith("1") and tokens[-3] in {"L", "N"}
+            and tokens[-2] in {"AH0", "IH0", "ER0"} and tokens[-1] in {"S", "Z"})
+    )
+
+
 def _double_tempo(samples):
     """Shorten a drawn-out call with waveform-similarity overlap-add, preserving pitch."""
     import numpy as np
@@ -74,8 +104,10 @@ class IsolatedName:
         self.onset = 0
         self.onset_room = 0.0
         self.matched = False
+        self.veto_frames = 0
 
     def observe(self, frame, rms, floor):
+        self.veto_frames = max(0, self.veto_frames - 1)
         if self.matched:
             return
         if not self.elapsed:
@@ -129,8 +161,22 @@ class IsolatedName:
         start = max(0, active[0] + self.FRAME // 2 - 12 * self.FRAME)
         end = active[-1] + self.FRAME // 2 + self.END * self.FRAME
         phones = self._phones(values[start:end])
-        if alice_phones(phones):
+        if _called_name(phones):
             return True
+        if _longer_word(phones):
+            # The streaming spotter runs several frames behind this bounded
+            # word check. Discard only its delayed hit, never the next phrase.
+            self.veto_frames = 45
+            return False
+        if _salutation(phones) or (
+            3 <= len(phones) <= 6 and phones[-1] in {"s", "S"} and "l" in phones
+        ):
+            # An accent can change the opening vowel or switch the decoder
+            # language. The alternate alignment must recover the full name.
+            return any(
+                _called_name(self._phones(values[(self.LEAD - lead) * self.FRAME:]))
+                for lead in (12, 20)
+            )
         # A longer word or a different initial consonant cannot be a stand-alone
         # Alice. Recheck ambiguous short names, not general speech.
         if (len(phones) > 5
@@ -141,7 +187,7 @@ class IsolatedName:
             return False
         # Check the untouched word at two neighbouring encoder alignments.
         for lead in (12, 16):
-            if alice_phones(self._phones(values[(self.LEAD - lead) * self.FRAME:])):
+            if _called_name(self._phones(values[(self.LEAD - lead) * self.FRAME:])):
                 return True
         if duration >= 100:
             # The last syllable of a slow name gets a longer quiet ending. Try
