@@ -267,6 +267,8 @@ class FlightSearchInput(MarketFlightRequest):
 
 def prepare_search(service, arguments, message, chat, *, itinerary_seller=None):
     """Resolve the requested inventory once for both text and voice, outside the itinerary."""
+    from .itinerary_text import stated_checked_weight
+
     query = FlightSearchInput.model_validate(arguments)
     provider, agency = checkout_seller(
         message if itinerary_seller is None else itinerary_seller,
@@ -277,6 +279,8 @@ def prepare_search(service, arguments, message, chat, *, itinerary_seller=None):
         environment=query.environment,
     )
     itinerary = query.model_dump(mode="json", exclude={"environment"})
+    if not query.checked_bag_kg and (weight := stated_checked_weight(message)):
+        itinerary["checked_bag_kg"] = weight
     return accepted_airports(itinerary, message, chat), provider, agency
 
 

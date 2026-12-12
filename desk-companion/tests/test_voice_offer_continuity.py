@@ -228,6 +228,33 @@ def test_voice_switches_only_the_previous_stay_then_reopens_without_searching(
     assert requests == ["GET", "POST"] and not runtime.live_flight_checkouts._rows(owner, chat)
 
 
+def test_missing_checked_baggage_in_tool_arguments_uses_only_current_voice_evidence(tmp_path, monkeypatch):
+    from test_nuitee_travel_mode import AgencyAir, AgencyTestCard, Merchant, opened
+    from test_nuitee_card import QUERY
+
+    client, runtime = opened(tmp_path, monkeypatch)
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    service = runtime.live_flight_checkouts
+    air, merchant = AgencyAir(), Merchant()
+    service.nuitee.keys = {"private": "sand_" + "s" * 22, "public": "pk_test_" + "p" * 22}
+    service.nuitee.transport = httpx.MockTransport(air.handle)
+    service.agency_card = AgencyTestCard(merchant)
+    first = asyncio.run(spoken(
+        runtime, owner, None, "想演练买机票，香港飞北京首都，一个人，单程，要托运二十公斤的行李。",
+        [("live_flight_search", {**QUERY, "environment": "sandbox", "checked_bag_kg": 0})],
+    ))
+    card = first["live_flight_checkout"]
+    assert card["market"]["checked_bag_kg"] == 20 and card["choices"][0]["checked_bag_kg"] >= 20
+    second = asyncio.run(spoken(
+        runtime, owner, first["conversation_id"], "嗯，选第一个吧，帮我核对总价",
+        [("review_current_offer", {"category": "flight", "action": "inspect", "number": 1})],
+    ))
+    verified = second["live_flight_checkout"]
+    assert verified["id"] == card["id"] and verified["selected"] == 1
+    assert verified["state"] == "review" and verified["market"]["checked_bag_kg"] == 20
+    assert not merchant.writes and not air.orders
+
+
 def test_spoken_flight_comparison_reuses_same_trip_before_text_selection(tmp_path, monkeypatch):
     from test_nuitee_travel_mode import AgencyAir, AgencyTestCard, Merchant, opened
     from test_nuitee_card import QUERY

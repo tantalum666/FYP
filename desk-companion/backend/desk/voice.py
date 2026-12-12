@@ -1094,6 +1094,21 @@ class VoiceService:
                                         event["caption_group"],
                                         replace=bool(event.get("caption_replace")),
                                     )
+                                    if (event["role"] == "user" and current_input
+                                            and protocol.classroom_quotes
+                                            and "live_flight_search" in protocol.classroom_quotes
+                                            and voice_commerce.pending_baggage(conversation, words, (session_id, group))):
+                                        updated = await asyncio.to_thread(
+                                            voice_commerce.late_baggage, self.runtime, principal,
+                                            conversation, words, (session_id, group),
+                                        )
+                                        if updated:
+                                            revised = {
+                                                "type": "flight_checkout", "conversation_id": conversation.id,
+                                                "caption_group": group, "live_flight_checkout": updated,
+                                            }
+                                            offer_review.remember(conversation, revised, voice_turn=(session_id, group))
+                                            await send_client(revised)
                                 last_activity = time.monotonic()
                             elif kind == "tool":
                                 self.state = "thinking"
@@ -1274,9 +1289,14 @@ class VoiceService:
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
                             caption_group = event.get("_quote_group")
                             try:
+                                requested_words = event.get("_quote_words", "")
+                                if (result.get("market_flight_request") and caption_group is not None
+                                        and caption_group == getattr(protocol, "input_group", None)
+                                        and protocol.input_words.startswith(requested_words)):
+                                    requested_words = protocol.input_words
                                 review, grounded = await asyncio.to_thread(
                                     voice_commerce.prepare, self.runtime, principal, conversation, key, result,
-                                    event.get("_quote_words", ""), language,
+                                    requested_words, language,
                                     voice_turn=(session_id, caption_group))
                                 if dispatcher.current_result(event, result).get("error"):
                                     raise DomainError("TOOL_CANCELLED", 409)

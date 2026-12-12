@@ -20,6 +20,14 @@ def test_backchannel_does_not_split_continuing_user_speech():
     assert groups.observe("user", (750, 1100), 3) == 0
 
 
+def test_short_pause_before_another_clause_keeps_its_original_request():
+    groups = LiveCaptionGroups()
+    assert groups.observe("user", (100, 800), 1) == 0
+    assert groups.observe("assistant", (950, 1080), 2) == 0
+    assert groups.observe("user", (1700, 2350), 4, continues_clause=True) == 0
+    assert groups.observe("user", (5100, 5500), 8, continues_clause=True) == 1
+
+
 def test_live_history_updates_the_same_speaker_message_and_keeps_order():
     chat = Conversation("id", "owner", "rev", 0)
     chat.append_voice_fragment("user", "你能说中文吗？", "s", 0)

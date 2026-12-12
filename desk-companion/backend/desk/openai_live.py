@@ -361,7 +361,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
             if role == "assistant" and self.drop_tail:
                 return []
             interval = transcript_interval(data)
-            group = self.captions.observe(role, interval, self.clock())
+            group = self.captions.observe(
+                role, interval, self.clock(),
+                continues_clause=role == "user" and text.lstrip().startswith((",", "，", "、")),
+            )
             if group is None:
                 return []
             self.caption_group_open = True

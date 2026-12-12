@@ -281,6 +281,26 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
+    def add_missing_baggage(self, principal, chat, ident, weight):
+        """A late voice clause can refine only the original, unselected read."""
+        with self.lock:
+            row = self._get(ident, self.owner(principal), chat.id)
+            market = row.get("market")
+            if (not market or market.get("checked_bag_kg") or row.get("selected") is not None
+                    or not row.get("active") or row.get("approved_minor") is not None
+                    or row.get("card_session") or row.get("price_watch_origin")
+                    or row.get("provider") not in {NUITEE, PRODUCTION}
+                    or row["state"] not in {"searching", "offers", "market_empty"}
+                    or row.get("task_id") != chat.task_id
+                    or self.runtime.voice.conversations.entries.get(chat.id) is not chat
+                    or not row.get("account_version") or self._account(row).get("version") != row["account_version"]):
+                return None
+            request = market_search.MarketFlightRequest.model_validate({**market, "checked_bag_kg": weight})
+            self._write(principal, row, **market_search.initial(request, self.store.clock()), state="searching",
+                        source=None, seller_check=None, seller_history=[], reason=None)
+            self._request_rates(principal, chat.id, row, start_only=True)
+            return self._view(row)
+
     def start_market(
         self, principal, chat, arguments, key, *, provider=None, agency=False,
         price_watch_origin=None, validate_source=None, start_only=False,

@@ -1,7 +1,8 @@
 """Show spoken purchase requests in the same owner review used by typed chat."""
 
 from . import hkd, hotel_rates, offer_review, shopify_catalogue
-from .flight_booking import live_chat, market_search
+from .conversation import preceding_user
+from .flight_booking import itinerary_text, live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
@@ -39,6 +40,26 @@ def quote_tools(runtime, principal):
 
 def available(runtime, principal):
     return bool(quote_tools(runtime, principal))
+
+
+def pending_baggage(chat, words, voice_turn):
+    caller = preceding_user(chat)
+    if not caller.get("awaiting_bag_detail"):
+        return None
+    shown = offer_review.spoken_offer(chat, voice_turn)
+    if shown and shown[0] == "flight" and (weight := itinerary_text.stated_checked_weight(words)):
+        return shown[1], weight
+    return None
+
+
+def late_baggage(runtime, principal, chat, words, voice_turn):
+    """Use one current voice caption, never an arbitrary older card or supplier ID."""
+    details = pending_baggage(chat, words, voice_turn)
+    if (not details or chat.attachment_ids
+            or "live_flight_search" not in quote_tools(runtime, principal)):
+        return None
+    ident, weight = details
+    return runtime.live_flight_checkouts.add_missing_baggage(principal, chat, ident, weight)
 
 
 def flight_follow_up(runtime, principal, chat, key, words, lang, *, voice_turn=None):

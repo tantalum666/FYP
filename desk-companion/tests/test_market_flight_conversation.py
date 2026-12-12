@@ -487,6 +487,24 @@ def test_no_real_order_and_actual_prices_are_separate_instructions():
         assert checkout_seller(phrase, None, **request) == ("nuitee_production", False)
 
 
+@pytest.mark.parametrize("words,expected", [
+    ("一个人，单程，要托运二十公斤的行李。", 20),
+    ("每人 23 kg checked luggage", 23),
+    ("一個人，托運行李二十五公斤", 25),
+    ("这次不需要托运二十公斤行李", None),
+    ("买一件20公斤的商品", None),
+    ("不要托运，随身带七公斤", None),
+    ("选第二个吧", None),
+    ("20 kg or 25 kg of checked luggage", None),
+    ("no checked bag, hand luggage 7kg", None),
+    ("托运行李 120 公斤", None),
+    ("托运行李 12.5 公斤", None),
+])
+def test_checked_weight_requires_unambiguous_customer_evidence(words, expected):
+    from desk.flight_booking.itinerary_text import stated_checked_weight
+    assert stated_checked_weight(words) == expected
+
+
 def test_dates_can_be_given_in_reverse_order_without_swapping_legs():
     from desk.flight_booking.itinerary_text import interpret
 

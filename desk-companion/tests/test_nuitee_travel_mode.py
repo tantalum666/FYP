@@ -117,6 +117,70 @@ def opened(tmp_path, monkeypatch):
     return client, app.state.runtime
 
 
+def test_late_voice_bag_condition_replaces_only_the_unselected_search(tmp_path, monkeypatch):
+    from desk import offer_review, voice_commerce
+    from desk.conversation import memory_context
+
+    client, runtime = opened(tmp_path, monkeypatch)
+    service = runtime.live_flight_checkouts
+    service.nuitee.keys = {"private": "sand_" + "s" * 22, "public": "pk_test_" + "p" * 22}
+    service.agency_card = AgencyTestCard(Merchant())
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.open(owner, memory_context(runtime, True)[0])
+    initial, final, release = Event(), Event(), Event()
+    def rates(request):
+        assert request.url.path.endswith("/flights/rates")
+        first = not initial.is_set()
+        if first:
+            initial.set()
+            assert release.wait(8)
+        else:
+            final.set()
+        air = AgencyAir()
+        air.price = 400 if first else 1200
+        offer = air.raw()
+        offer.update(searchId="receipt", offerId="stale" if first else "current")
+        return httpx.Response(200, json={"data": [{
+            "searchId": "receipt", "journeys": [{"segments": offer["segments"], "offers": [offer]}],
+        }]})
+    service.nuitee.transport = httpx.MockTransport(rates)
+    service.start_lookups()
+    try:
+        words = "先演练一下，帮我查机票，四月十九号从香港飞北京。"
+        group = ("line", 1)
+        chat.append_voice_fragment("user", words, *group)
+        query = {**QUERY, "checked_bag_kg": 0, "environment": "sandbox"}
+        event, _ = voice_commerce.prepare(
+            runtime, owner, chat, "voice-no-bag", {"market_flight_request": query}, words, "zh",
+            voice_turn=group,
+        )
+        offer_review.remember(chat, event, voice_turn=group)
+        before = event["live_flight_checkout"]
+        assert initial.wait(3)
+        extra = "，单程，要托运二十公斤的行李。"
+        chat.append_voice_fragment("user", extra, *group)
+        assert not voice_commerce.late_baggage(runtime, owner, chat, extra, ("line", 2))
+        updated = voice_commerce.late_baggage(runtime, owner, chat, words + extra, group)
+        assert final.wait(3)
+        assert updated["id"] == before["id"] and updated["version"] > before["version"]
+        assert updated["market"]["checked_bag_kg"] == 20
+        release.set()
+        until = monotonic() + 5
+        while service.lookups.pending and monotonic() < until:
+            sleep(.02)
+        card = service.view(owner, chat.id, before["id"])
+        assert card["state"] == "offers" and len(card["choices"]) == 1
+        assert card["choices"][0]["total_minor"] == 120000
+        assert not voice_commerce.late_baggage(runtime, owner, chat, extra, group)
+        assert client.post(PATH + card["id"] + "/actions", json={
+            "conversation_id": chat.id, "version": before["version"], "action": "select", "number": 1,
+        }).status_code == 409
+        assert not client.get("/api/assistant/purchases").json()["purchases"]
+    finally:
+        release.set()
+        service.stop_lookups()
+
+
 def test_flight_history_keeps_the_request_but_only_the_original_login_reopens_it(tmp_path, monkeypatch):
     c, runtime = opened(tmp_path, monkeypatch)
     model = install_session_protocol(runtime)

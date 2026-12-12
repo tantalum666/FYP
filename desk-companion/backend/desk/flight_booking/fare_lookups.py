@@ -24,14 +24,14 @@ class FareLookups:
         for index, route in enumerate(row["route_searches"]):
             if route["state"] != "queued":
                 continue
-            key = (row["id"], row["search_deadline"], index)
+            key = (row["id"], row["search_deadline"], index, row["market"].get("checked_bag_kg", 0))
             if self.closed or key in self.pending or len(self.pending) >= 16:
                 continue
             self.pending.add(key)
             self.executor.submit(self._lookup, key, owner, chat)
 
     def _current(self, key, owner, chat):
-        ident, deadline, index = key
+        ident, deadline, index, weight = key
         if self.closed:
             return None
         row = self.service._read_row(ident, owner, chat, following=True)
@@ -39,6 +39,7 @@ class FareLookups:
             return None
         if (
             row["search_deadline"] != deadline
+            or row["market"].get("checked_bag_kg", 0) != weight
             or row["route_searches"][index]["state"] != "queued"
             or row["account_version"] != self.service._account(row).get("version")
         ):
