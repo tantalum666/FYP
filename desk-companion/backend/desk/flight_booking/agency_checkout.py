@@ -10,9 +10,10 @@ from .nuitee_sandbox import AGENCY_SETTLEMENT, RevisedSandboxFare
 from .nuitee_travellers import checked_manifest
 
 
-def approve(service, principal, row, session, offer, *, defer=False):
-    card = service.agency_card
-    session["merchant"] = card.account()
+def approve(service, principal, row, session, offer, *, merchant, defer=False):
+    if service.agency_card.account() != merchant:
+        raise DomainError("FLIGHT_TEST_MERCHANT_CHANGED", 409)
+    session["merchant"] = merchant
     session["approved_version"] = row["version"]
     session["approved_at"] = iso(service.store.clock())
     session["binding"] = payment_reference(

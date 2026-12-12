@@ -342,7 +342,7 @@ class VoiceService:
         instructions += facts
         instructions += draft_context(self.runtime, principal["kind"] == "owner")
         instructions += self.runtime.permissions.instructions(principal)
-        from . import voice_commerce
+        from . import offer_review, voice_commerce
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
@@ -351,7 +351,11 @@ class VoiceService:
                                  "same hotel and test or live environment as the traveller supplies stay details. "
                                  "Ask only for missing details, including nationality. Only use a public website "
                                  "when the traveller explicitly asks for that website. "
-                                 "Use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
+                                 "For ordinary product requests, including trying out shopping, use public_shop_search. "
+                                 "Carry the buyer's requested color, size and quantity into that search. "
+                                 "Distinguish a whole-order budget from a per-item price limit using currency minor units. "
+                                 "For a follow-up about a displayed Shopify product, hotel or flight use review_current_offer. "
+                                 "Only for the explicitly chosen test shop use sandbox_shop_search for browsing, sandbox_shop_quote for a named basket, "
                                  "and sandbox_shop_revise for changes to the same unpaid basket. Use live_flight_search "
                                  "with the owner's exact route, dates, party and checked baggage. Test shop prices are simulated. "
                                  "For flights follow the spoken choice of live or test inventory and retain it during clarifications. Ask when essential details "
@@ -412,7 +416,7 @@ class VoiceService:
                     key = "voice-flight/" + sha256(f"{session_id}/{turn_id}".encode()).hexdigest()
                     continuation = await asyncio.to_thread(
                         voice_commerce.flight_follow_up, self.runtime, principal, conversation,
-                        key, protocol.input_words, language,
+                        key, protocol.input_words, language, voice_turn=(session_id, caption_group),
                     )
                 if continuation:
                     view, sentence = continuation
@@ -430,9 +434,14 @@ class VoiceService:
                 return {"error":"CONVERSATION_SCOPE_CHANGED", "saved":False}
             if expected_turn is not None and (not turns.current or turns.current.id != expected_turn):
                 return {"error": "TOOL_CANCELLED", "saved": False}
-            await send_client({"type":"flight_checkout", "conversation_id":conversation.id,
-                               **({"caption_group":caption_group} if caption_group is not None else {}),
-                               "message":sentence, "live_flight_checkout":view})
+            card = {"type":"flight_checkout", "conversation_id":conversation.id,
+                    **({"caption_group":caption_group} if caption_group is not None else {}),
+                    "message":sentence, "live_flight_checkout":view}
+            await send_client(card)
+            if spoken_history is not None and not image_count:
+                spoken_history.delivered(card)
+            offer_review.remember(conversation, {"live_flight_checkout": view},
+                                  voice_turn=(session_id, caption_group))
             if isinstance(protocol, OpenAILiveProtocol):
                 source = view.get('source') or {}
                 event = None
@@ -1025,7 +1034,7 @@ class VoiceService:
                                             )
                                         turns.transcript(words, visual_context=image_count > 0,
                                                          expects_fare_lookup=expects_fare_lookup)
-                                    if conversation and event.get("final"):
+                                    if conversation and event.get("final") and not isinstance(protocol, OpenAILiveProtocol):
                                         conversation.append("user", event.get("text", ""))
                                 else:
                                     if (
@@ -1073,8 +1082,22 @@ class VoiceService:
                                 if event["name"] == "weather_query" and turns.current.weather_query:
                                     # Bind a standalone spoken request to its actual place and local day.
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
+                                words = getattr(protocol, "input_words", "")
+                                caption = getattr(protocol, "input_group", None)
+                                if dispatcher.classroom_quotes and event["name"] in {
+                                    "hotel_rate_search", "public_shop_search", "flight_purchase_review",
+                                    "live_flight_search", "review_current_offer",
+                                }:
+                                    choice = offer_review.direct_choice(conversation, words, (session_id, caption))
+                                    if choice:
+                                        event = {**event, "name": "review_current_offer",
+                                                 "arguments": choice.model_dump_json(exclude_none=True)}
+                                    elif stay := hotel_rates.same_stay_test(conversation, words, (session_id, caption)):
+                                        event = {**event, "name": "hotel_rate_search", "arguments": json.dumps(stay)}
                                 event = {
                                     **event,
+                                    "_quote_words": words,
+                                    "_quote_group": caption,
                                     "_turn_id": turns.tool(event["id"], event["name"]),
                                 }
                                 browser_for_hotel = (
@@ -1085,7 +1108,9 @@ class VoiceService:
                                         reversed(getattr(conversation, "items", ())[-8:]),
                                     )
                                 )
-                                dispatcher.submit(event, refusal=dict(hotel_rates.USE_CONNECT) if browser_for_hotel else None)
+                                refusal = (dict(hotel_rates.USE_CONNECT) if browser_for_hotel else
+                                           voice_commerce.shopping_refusal(self.runtime, conversation, event["name"], words))
+                                dispatcher.submit(event, refusal=refusal)
                                 if waiting := turns.work_wait(event["_turn_id"]):
                                     await send_client(waiting)
                                 continue
@@ -1217,22 +1242,22 @@ class VoiceService:
                             if grounded is not None:
                                 result.clear()
                                 result.update(grounded)
-                        if any(result.get(key) for key in (
-                            "shop_quote", "market_flight_request", "shop_revision_request", "hotel_rate_query",
-                        )):
+                        if any(result.get(field) for field in voice_commerce.QUOTE_RESULTS):
                             from hashlib import sha256
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
-                            caption_group = getattr(protocol, "input_group", None)
+                            caption_group = event.get("_quote_group")
                             try:
                                 review, grounded = await asyncio.to_thread(
                                     voice_commerce.prepare, self.runtime, principal, conversation, key, result,
-                                    getattr(protocol, "input_words", ""), language)
+                                    event.get("_quote_words", ""), language,
+                                    voice_turn=(session_id, caption_group))
                                 if dispatcher.current_result(event, result).get("error"):
                                     raise DomainError("TOOL_CANCELLED", 409)
-                                if review["type"] in {"flight_checkout", "hotel_checkout"} and caption_group is not None:
+                                if caption_group is not None:
                                     review["caption_group"] = caption_group
                                 await send_client(review)
-                                if spoken_history is not None and not image_count and review["type"] == "hotel_checkout":
+                                offer_review.remember(conversation, review, voice_turn=(session_id, caption_group))
+                                if spoken_history is not None and not image_count and review["type"] in {"hotel_checkout", "flight_checkout"}:
                                     spoken_history.delivered(review)
                             except DomainError as error:
                                 grounded = {"error": error.code, "saved": False}
@@ -1261,6 +1286,7 @@ class VoiceService:
                                         {"tool": event.get("name"), "result": result},
                                         ensure_ascii=False,
                                     ),
+                                    tool_context=True,
                                 )
                         last_activity = time.monotonic()
 

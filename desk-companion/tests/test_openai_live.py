@@ -403,15 +403,14 @@ def test_live_service_drains_final_usage_before_releasing_slot(tmp_path, monkeyp
             {"id": "voice_fixture"} if finish == "stop" else "marin"
         )
         tools = setup["delegation"]["responses"]["tools"]
-        # Regular owner Live can open a hotel quote, including an unconfigured
-        # provider result. Other quote tools still follow their enrollment.
+        # Owner Live can search Shopify and review the latest offer. The
+        # dedicated test merchant and flight tools follow their enrollment.
         voice_capabilities = set(CAPABILITIES) - {
             "live_flight_search",
             "sandbox_flight_quote",
             "sandbox_shop_quote",
             "sandbox_shop_search",
             "sandbox_shop_revise",
-            "public_shop_search",
             "booked_flight_calendar_draft",
             "revisit_flight_shortlist",
         }

@@ -17,7 +17,9 @@ export type ConversationTurn = {
   historyId?: string;
   browserProposal?: string;
   hotelReview?: { id: string; chat: string };
+  flightReview?: { id: string; chat: string };
   hotelQuote?: string;
+  offerNotice?: string;
   catalogHandle?: import("./RealShopResults").CatalogHandle;
   turn_work?: import("./TurnWork").TurnWork;
   orderKey?: string;
@@ -33,6 +35,22 @@ export type ConversationTurn = {
   voiceGroup?: number;
   files?: Array<{ id: string; name: string }>;
 };
+
+/** Rehydrate a card at its original message even if several replies followed it. */
+export function withSavedTurns(saved: ConversationTurn[], current: ConversationTurn[]) {
+  const key = (turn: ConversationTurn) => turn.historyId ?? turn.id;
+  const live = new Map(current.map(turn => [key(turn), turn]));
+  const result = saved.map(turn => {
+    const updated = live.get(key(turn));
+    if (!updated) return turn;
+    live.delete(key(turn));
+    if (updated.catalogHandle && !updated.body) {
+      return { ...turn, catalogHandle: updated.catalogHandle, commerceChat: updated.commerceChat };
+    }
+    return updated;
+  });
+  return [...result, ...live.values()];
+}
 
 export type ReplyAnchor = Pick<
   ConversationTurn,
@@ -50,7 +68,14 @@ export function spokenReplyAnchor(session: string, group?: number): ReplyAnchor 
 export function placeCardAtReply(
   turns: ConversationTurn[],
   anchor: ReplyAnchor | undefined,
+  undatedReceiptId?: string,
 ) {
+  if (!anchor && undatedReceiptId) {
+    // Early clients stored only a login-scoped booking identifier. Keep an
+    // issued ticket visible before later messages without inventing a time.
+    const reply: ConversationTurn = { id: "receipt:" + undatedReceiptId, role: "assistant", body: "" };
+    return { turns: [reply, ...turns], reply };
+  }
   if (!anchor) return { turns, reply: undefined };
   const existing = turns.find((turn) => turn.role === "assistant" && (
     turn.id === anchor.id ||

@@ -14,8 +14,39 @@ from .conversation import Conversations
 from .shop_guest_checkout import CheckoutChoice, GuestReference, ShopGuestCheckout
 from .shopify_catalog_provider import CatalogQuery, GlobalCatalog
 from .store import DomainError, encode
+from .turn_activity import note_tool
 
 LIFETIME = 9 * 60
+
+
+def compare_offers(offers, currency, quantity=1):
+    """Only compare like currencies. A listed price does not include delivery."""
+    offers = [offer for offer in offers if offer.get("available") is True and offer.get("within_budget", True)]
+    priced = [offer for offer in offers if offer["currency"] == currency]
+    rated = [offer for offer in offers if offer.get("rating")]
+    summary = {"priced": len(priced), "rated": len(rated), "count": len(offers)}
+    if priced:
+        minimum = min(o["amount_minor"] for o in priced)
+        summary["lowest_price"] = [o["number"] for o in priced if o["amount_minor"] == minimum]
+    for key, metric in (("most_reviewed", "count"), ("highest_rating", "value")):
+        if rated:
+            maximum = max(o["rating"][metric] for o in rated)
+            summary[key] = [o["number"] for o in rated if o["rating"][metric] == maximum]
+    # Expose a concrete trade-off instead of converting sparse ratings into a
+    # quality score. A seller quoting in a different currency cannot set the gap.
+    reviews = [o for o in priced if o.get("rating")]
+    if len(reviews) >= 2 and len(summary.get("lowest_price", ())) == 1:
+        cheap = next(o for o in priced if o["number"] == summary["lowest_price"][0])
+        popular = max(reviews, key=lambda o: o["rating"]["count"])
+        if (cheap.get("rating") and cheap is not popular and
+                sum(o["rating"]["count"] == popular["rating"]["count"] for o in reviews) == 1):
+            summary["tradeoff"] = {
+                "cheapest": cheap["number"], "alternative": popular["number"],
+                "difference_minor": (popular["amount_minor"] - cheap["amount_minor"]) * quantity,
+                "currency": currency, "quantity": quantity,
+                "cheapest_count": cheap["rating"]["count"], "alternative_count": popular["rating"]["count"],
+            }
+    return summary
 
 
 @dataclass
@@ -29,6 +60,8 @@ class Search:
     deadline: float
     guests: dict = field(default_factory=dict)
     last_guest: tuple[int, int] | None = None
+    checked_offer: dict | None = None
+    verified: dict = field(default_factory=dict)
 
 
 class ShopCatalogue:
@@ -89,6 +122,7 @@ class ShopCatalogue:
             self._prune()
 
     def _snapshot(self, token, record):
+        offers = [{"number": n, **record.verified.get(n, row["offer"])} for n, row in enumerate(record.rows, 1)]
         return {
             "token": token,
             "query": record.query.model_dump(exclude_none=True),
@@ -99,7 +133,9 @@ class ShopCatalogue:
                 if record.last_guest
                 else {}
             ),
-            "offers": [{"number": n, **dict(row["offer"])} for n, row in enumerate(record.rows, 1)],
+            "offers": offers,
+            "comparison": compare_offers(offers, record.query.currency, record.query.quantity or 1),
+            **({"checked_offer": record.checked_offer} if record.checked_offer else {}),
         }
 
     def search(self, principal, chat, query, operation, language):
@@ -148,6 +184,7 @@ class ShopCatalogue:
             if not 1 <= number <= len(entry.rows):
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             selected = entry.rows[number - 1]
+            entry.checked_offer = None
         latest = self.api.inspect(selected, entry.query, entry.language)
         if self._scope(principal, chat) != scope:
             raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
@@ -155,22 +192,28 @@ class ShopCatalogue:
             if self.rows.get(token) is not entry or entry.deadline <= self.clock():
                 raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
             if latest is None:
+                entry.verified[number] = {**selected["offer"], "available": None}
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             offer = dict(latest["offer"])
-            under = entry.query.max_unit_minor is None or (
+            unit_ok = entry.query.max_unit_minor is None or (
                 offer["currency"] == entry.query.currency
                 and offer["amount_minor"] <= entry.query.max_unit_minor
             )
+            under = entry.query.within_budget(offer)
+            # Keep original numbering and price-change evidence. Future comparisons
+            # must use the latest stock and price without copying checkout URLs.
+            entry.verified[number] = {**offer, "within_budget": under}
             if latest["checkout"] and entry.query.quantity in (None, 1) and offer["available"] is True and under:
                 offer["checkout_url"] = latest["checkout"]
-            return {
+            checked = {
                 "number": number,
                 **offer,
                 "expires": entry.expires,
                 "checked_at": iso(self.runtime.store.clock()),
                 "price_changed": (offer["amount_minor"], offer["currency"])
                 != (selected["offer"]["amount_minor"], selected["offer"]["currency"]),
-                "within_unit_budget": under,
+                "within_unit_budget": unit_ok,
+                "within_budget": under,
                 "existing_quantity": entry.last_guest[1]
                 if entry.last_guest and entry.last_guest[0] == number
                 else None,
@@ -181,6 +224,8 @@ class ShopCatalogue:
                     and under
                 ),
             }
+            entry.checked_offer = checked
+            return {**checked, "comparison": self._snapshot(token, entry)["comparison"]}
 
     def checkout(self, principal, chat, token, number, quantity, *, choice=None):
         scope = self._scope(principal, chat)
@@ -224,13 +269,7 @@ class ShopCatalogue:
                     offer["available"] is not True
                     or (choice.unit_minor, choice.currency)
                     != (offer["amount_minor"], offer["currency"])
-                    or (
-                        entry.query.max_unit_minor is not None
-                        and (
-                            offer["currency"] != entry.query.currency
-                            or offer["amount_minor"] > entry.query.max_unit_minor
-                        )
-                    )
+                    or not entry.query.within_budget(offer, quantity)
                 ):
                     raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
                 guard()
@@ -309,12 +348,84 @@ def recent_test_shop(turns):
     # Recent mode choices inform the model. Only a fresh explicit test request
     # suppresses the public catalogue for the current turn.
     for item in [turn for turn in turns if turn.get("role") == "user"][:3]:
-        words = item.get("body", "")
+        words = item.get("body", item.get("text", ""))
         if _SKIP_TEST_SHOP.search(words) or seller_intent(words):
             return False
         if test_shop_requested(words):
             return True
     return False
+
+
+def catalogue_reply(view, message):
+    return {
+        "kind": "real_shop_catalog",
+        "mode": "local",
+        "saved": False,
+        "message": message,
+        "catalog_handle": {k: view[k] for k in ("token", "query", "observed_at", "expires")},
+    }
+
+
+def comparison_message(view, zh):
+    comparison = view["comparison"]
+    currency = view["query"]["currency"]
+    parts = []
+    if comparison["priced"] >= 2 and len(comparison.get("lowest_price", [])) == 1:
+        cheapest = comparison["lowest_price"][0]
+        parts.append(
+            f"按 {currency} 商品价比较，第 {cheapest} 款最低" if zh else
+            f"Option {cheapest} has the lowest listed price in {currency}"
+        )
+    if comparison["rated"] > 1 and len(comparison["most_reviewed"]) == 1:
+        popular = comparison["most_reviewed"][0]
+        parts.append(f"第 {popular} 款的评价最多" if zh else f"Option {popular} has the most ratings")
+    if not parts:
+        return "可比的同币种价格和评价资料有限，请看各款详情。" if zh else "Comparable prices and ratings are limited. Review the individual offers."
+    if zh:
+        return "，".join(parts) + "。运费和税费要向商家核实。"
+    return ". ".join(parts) + ". Shipping and tax need a merchant quote."
+
+
+def review_option(runtime, principal, chat, token, choice, zh):
+    def clarify(message):
+        return {"kind": "clarify", "mode": "local", "saved": False, "message": message}
+
+    catalogue = runtime.shop_catalogue
+    view = catalogue.read(principal, chat, token)
+    if not view:
+        return clarify("这组商品报价已过期，请在原卡查询当前售价。" if zh else
+                       "These offers expired. Check current prices on the original card.")
+    if choice.action == "compare":
+        return catalogue_reply(view, comparison_message(view, zh))
+    count = len(view["offers"])
+    if choice.action == "inspect":
+        number = choice.number
+    else:
+        winners = view["comparison"].get(choice.action, [])
+        if len(winners) != 1 or (choice.action == "lowest_price"
+                                 and view["comparison"]["priced"] != view["comparison"]["count"]):
+            return catalogue_reply(view, comparison_message(view, zh))
+        number = winners[0]
+    if not number or number > count:
+        return catalogue_reply(view, f"这次有 {count} 款，请按列表序号选择。" if zh else
+                               f"There are {count} offers. Choose a number from the list.")
+    started = time.monotonic()
+    try:
+        offer = catalogue.inspect(principal, chat, token, number)
+    except DomainError as error:
+        if not error.code.startswith("SHOPIFY_"):
+            raise
+        note_tool("shopify_variant", error.code, duration_ms=round((time.monotonic()-started)*1000))
+        return clarify("商家暂时无法核实这款商品，请查新报价。" if zh else
+                       "I couldn’t verify this variant with the seller. Check current prices.")
+    note_tool("shopify_variant", "ok", duration_ms=round((time.monotonic()-started)*1000))
+    if offer["available"] is not True or not offer["within_budget"]:
+        message = "这款商品目前缺货、库存待核实或超出预算。" if zh else "This variant is unavailable, unverified or over budget."
+    elif offer["price_changed"]:
+        message = "商家更新了这款的价格，请核对新报价。" if zh else "The seller’s price changed. Review the new quote."
+    else:
+        message = f"已核对第 {number} 款的商家、规格和单价，下一步核对结账总价。" if zh else f"Option {number} is verified. Check the seller’s checkout total next."
+    return catalogue_reply(view, message)
 
 
 def present(runtime, principal, chat, key, query, language):
@@ -352,13 +463,7 @@ def present(runtime, principal, chat, key, query, language):
             if language == "zh"
             else "This Shopify search did not verify an available variant that matches."
         )
-    return {
-        "kind": "real_shop_catalog",
-        "mode": "local",
-        "saved": False,
-        "message": message,
-        "catalog_handle": {k: view[k] for k in ("token", "query", "observed_at", "expires")},
-    }
+    return catalogue_reply(view, message)
 
 
 def routes(runtime, authenticated):

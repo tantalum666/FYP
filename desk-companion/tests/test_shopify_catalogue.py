@@ -164,6 +164,10 @@ def test_changed_variant_budget_and_unavailable_stock_suppress_checkout(catalog)
         and not detail["within_unit_budget"]
         and "checkout_url" not in detail
     )
+    result = c.get(path, params=params).json()
+    assert result["comparison"]["count"] == 0 and "lowest_price" not in result["comparison"]
+    assert result["offers"][0]["amount_minor"] == 3000
+    assert "checkout_url" not in result["offers"][0]
     shop.amount = 2499
     shop.stock = False
     sold = c.get(path + "/choices/1", params=params).json()
@@ -226,6 +230,8 @@ def test_natural_model_request_reaches_live_catalogue_and_never_creates_a_test_o
     result = send(c, "natural-public", "我想买真实在售的 A5 笔记本，请查香港商家的款式。").json()
     assert result["kind"] == "real_shop_catalog", result
     assert provider.calls and model.requests
+    request = send(c, "natural-want", "我要两本 A5 笔记本，帮我挑一下").json()
+    assert request["kind"] == "real_shop_catalog" and "proposal" not in request
     with rt.store.connection() as db:
         assert not db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0]
     provider.fail = True
@@ -291,3 +297,110 @@ def test_explicit_test_store_can_continue_in_same_conversation(catalog):
     scope = model.creations[-1]["agent"]["tools"]
     assert {"sandbox_shop_quote", "public_shop_search"} <= {tool["name"] for tool in scope}
     assert not supplier.calls
+
+
+def test_select_and_compare_the_last_catalogue_without_a_second_search(catalog):
+    client, rt, supplier, model = catalog
+    supplier.other_variant = {
+        "id": "gid://shopify/ProductVariant/52",
+        "seller": {"id": "gid://shopify/Shop/789", "name": "Second seller",
+                   "domain": "other.myshopify.com", "url": "https://stationery.example.hk"},
+        "price": {"amount": 4800, "currency": "HKD"},
+        "rating": {"value": 5.0, "count": 1, "scale_max": 5},
+    }
+    initial, path, scope = original(client, {"query": "notebook", "quantity": 2})
+    view = client.get(path, params=scope).json()
+    assert len(view["offers"]) == 2
+    comparison = view["comparison"]
+    assert comparison["lowest_price"] == comparison["most_reviewed"] == [2]
+    assert comparison["highest_rating"] == [1]
+    compared = send(client, "compare", "哪款性价比最高？", **scope).json()
+    assert "第 2 款" in compared["message"] and "运费" in compared["message"]
+    chosen = send(client, "second", "嗯选第二件吧", **scope).json()
+    assert chosen["catalog_handle"] == initial["catalog_handle"]
+    detail = client.get(path, params=scope).json()["checked_offer"]
+    assert detail["number"] == 2 and "checkout_url" not in detail
+    assert [name for name, _ in supplier.calls] == ["search_catalog", "get_product"]
+    assert not model.requests
+    assert send(client, "second", "嗯选第二件吧", **scope).json()["catalog_handle"] == initial["catalog_handle"]
+    assert len(supplier.calls) == 2
+    model.next_calls = [("review_current_offer", {"category": "product", "action": "most_reviewed"})]
+    phrase = send(client, "express", "评价基数大一点的那个，给我核对下", **scope).json()
+    assert phrase["catalog_handle"] == initial["catalog_handle"]
+    assert len(supplier.calls) == 3 and supplier.calls[-1][0] == "get_product"
+    with rt.store.connection() as db:
+        saved = " ".join(r[0] for r in db.execute("SELECT result FROM assistant_replies"))
+        assert "Fixture Stationery" not in saved and "gid://shopify" not in saved
+        assert not db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0]
+
+
+def test_quantity_and_a_new_topic_do_not_pick_from_an_old_list(catalog):
+    client, _, supplier, model = catalog
+    _, _, scope = original(client)
+    model.next_calls = [("public_shop_search", {"query": "notebook", "quantity": 2})]
+    changed = send(client, "quantity", "2件", **scope).json()
+    assert changed["catalog_handle"]["query"]["quantity"] == 2
+    model.next_calls = []
+    model.final = "你想订哪家酒店？"
+    send(client, "hotel", "我想换个话题，看看酒店", **scope).raise_for_status()
+    response = send(client, "other-choice", "选第一个", **scope).json()
+    assert "catalog_handle" not in response
+    assert [name for name, _ in supplier.calls] == ["search_catalog", "search_catalog"]
+
+
+def test_saved_product_dialogue_contains_no_checkout_handle_or_shared_model_context(catalog):
+    from test_home_continuity import preferences
+
+    client, rt, supplier, model = catalog
+    client.headers["X-Desk-Request"] = "1"
+    preferences(client).raise_for_status()
+    first, _, scope = original(client)
+    text = "就选第一款"
+    chosen = send(client, "select", text, **scope).json()
+    assert chosen["catalog_handle"] == first["catalog_handle"]
+    history = client.get("/api/assistant/continuity").json()["turns"]
+    assert history[-2]["body"] == text and history[-1]["id"] == chosen["history_ids"][1]
+    assert not any(secret in json.dumps(history) for secret in (
+        first["catalog_handle"]["token"], supplier.domain, supplier.seller, "checkout_url",
+    ))
+    assert not rt.home_history.provider_turns({"kind": "owner", "session": client.cookies[COOKIE]}, "text")
+
+
+def test_comparing_mixed_currencies_and_tied_ratings_never_picks_a_seller(catalog):
+    client, _, supplier, _ = catalog
+    supplier.other_variant = {
+        "id": "gid://shopify/ProductVariant/52",
+        "seller": {"id": "gid://shopify/Shop/789", "name": "Another shop",
+                   "domain": "other.myshopify.com", "url": "https://stationery.example.hk"},
+        "price": {"amount": 100, "currency": "USD"},
+    }
+    _, path, scope = original(client)
+    view = client.get(path, params=scope).json()
+    assert [offer["currency"] for offer in view["offers"]] == ["HKD", "USD"]
+    assert view["comparison"]["priced"] == 1 and len(view["comparison"]["highest_rating"]) == 2
+    send(client, "cheapest", "选最便宜的", **scope).raise_for_status()
+    assert len(supplier.calls) == 1
+    assert "checked_offer" not in client.get(path, params=scope).json()
+
+
+def test_compare_subtotals_and_review_counts_only_for_in_stock_matching_currency():
+    from desk.shopify_catalogue import compare_offers
+
+    def offer(number, amount, count, currency="HKD", **updates):
+        return {"number": number, "amount_minor": amount, "currency": currency, "available": True,
+                "rating": {"value": 4.5, "count": count}, **updates}
+
+    rows = [
+        offer(1, 7300, 1), offer(2, 52000, 22), offer(3, 30000, 623),
+        offer(4, 1295, 1500, "AUD"), offer(5, 6000, 3000, available=False),
+    ]
+    result = compare_offers(rows, "HKD", 2)
+    assert result["tradeoff"] == {"cheapest": 1, "alternative": 3, "currency": "HKD",
+                                    "difference_minor": 45400, "quantity": 2,
+                                    "cheapest_count": 1, "alternative_count": 623}
+    assert result["priced"] == 3 and result["lowest_price"] == [1]
+    assert result["most_reviewed"] == [4]
+    for ambiguous in (offer(6, 7300, 3), offer(6, 12000, 623)):
+        assert "tradeoff" not in compare_offers(rows + [ambiguous], "HKD", 2)
+    rows[0].pop("rating")
+    assert "tradeoff" not in compare_offers(rows, "HKD", 2)

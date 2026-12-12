@@ -147,6 +147,8 @@ def create_app(
 
         if scheduler:
             services.public_captures.start()
+        if scheduler or commerce_worker:
+            services.live_flight_checkouts.start_lookups()
         workers = [
             asyncio.create_task(worker(name, action, interval))
             for name, action, interval in schedule
@@ -161,6 +163,7 @@ def create_app(
                 services.notify.locked.stop()
             failure = None
             for stop in (
+                services.live_flight_checkouts.stop_lookups,
                 services.public_captures.stop,
                 services.shop_catalogue.close,
                 services.agent_runs.shutdown,

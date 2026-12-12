@@ -213,7 +213,8 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
     assert "生产密钥" in real["message"] and len(calls) == 2
 
 
-def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
+@pytest.mark.parametrize("request_test", ["那我们走一遍测试", "用测试卡", "use the sandbox"])
+def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch, request_test):
     client, runtime, model = start(tmp_path, monkeypatch)
     model.next_calls = [("hotel_rate_search", {**QUERY, "hotel_name": "Fixture Harbour"})]
     received = []
@@ -231,7 +232,7 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
     live = send(client, "香港的 Fixture Harbour 酒店，19号入住21号离店，1位成人，国籍代码HK", "hotel")
     assert "生产密钥" in live["message"] and not received
     model_requests = len(model.requests)
-    demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
+    demo = send(client, request_test, "same-stay-demo", live["conversation_id"])
     assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
     assert received == ["GET", "POST"] and len(model.requests) == model_requests
     assert [step["tool"] for step in demo["turn_work"]["steps"]] == [

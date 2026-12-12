@@ -227,8 +227,16 @@ def test_ticket_and_processor_capture_are_independently_reconciled(lane):
     assert issued["state"] == "ticketed_payment_pending"
     assert issued["receipt"]["ticket_numbers"] == ["9990000000001"]
     assert "charged_minor" not in issued["receipt"]
+    assert issued["authorization_only"] is True
+    from desk.flight_booking.live_chat import describe
+
+    assert "流程已完成" in describe(issued, True)
+    (record,) = client.get("/api/assistant/purchases?kind=flights").json()["purchases"]
+    assert record["status"] == "ticketed_authorization_only"
+    assert record["held_minor"] == 120000 and record["charged_minor"] is None
     supplier.intent = "succeeded"
     unknown = act(issued, "status")
+    assert "authorization_only" not in unknown
     assert (
         unknown["state"] == "ticketed_payment_pending" and "charged_minor" not in unknown["receipt"]
     )
@@ -423,7 +431,8 @@ def test_ticket_receipt_followup_stays_in_the_original_chat(lane):
     response.raise_for_status()
     data = response.json()
     assert data["live_flight_checkout"]["receipt"]["pnr"] == "ABC123"
-    assert all(text in data["message"] for text in ("9990000000001", "ABC123", "预授权", "待核实"))
+    assert all(text in data["message"] for text in ("9990000000001", "ABC123", "只做", "预授权", "流程已完成"))
+    assert "待核实" not in data["message"] and "已扣款" not in data["message"]
     assert len(supplier.orders) == 1
 
 

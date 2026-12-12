@@ -81,7 +81,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             "Do not end every answer with a generic follow-up question. "
             "Listen to corrections and natural interruptions. Delegate every calendar, task, "
             "saved-memory, email, application or factual lookup request to your backend. "
-            "For a request to choose a shown flight, buy a shown flight, or use a test card for the current trip, call flight_purchase_review before speaking. "
+            "For a request to reopen a flight or use a test card for the current flight, call flight_purchase_review before speaking. "
             "Use the returned next step. Keep the current seller unless the owner explicitly asks for a test, which uses separate test inventory. "
             "Only verified backend results establish actions. A proposed draft still needs "
             "the owner's approval; never say it is saved, sent, bought or booked without a receipt. "
@@ -91,7 +91,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
-            prompt += (" Delegate requested quotes to the available shopping or flight tool. Label test inventory "
+            prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
+                       "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
                        "and preserve requests for a real seller. For a complete itinerary, call the flight tool "
                        "before speaking. After the lookup starts or returns results, speak one complete short "
                        "reply using the supplied spoken summary. Do not start a spoken preamble before the lookup. "

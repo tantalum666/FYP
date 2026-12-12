@@ -73,6 +73,7 @@ export type LiveCheckout = {
   state: string;
   provider?: "letsfg" | "nuitee_sandbox" | "nuitee_production";
   settlement?: "agency_sandbox";
+  authorization_only?: boolean;
   test_travellers?: string[];
   itinerary_calendar?: ItineraryCalendar;
   fare_comparison?: ComparedFares;
@@ -222,6 +223,12 @@ export function LiveFlightCheckout({
               ? t("A booking from this price alert was already submitted. Check the original receipt.","这次到价提醒已提交过一笔预订，请在购买记录查看原单。")
             : code === "FLIGHT_SEARCH_UPDATING"
               ? t("This price is still updating. Check the current card.", "这班票价还在核对，请稍候。")
+            : code === "SHOP_TEST_ENROLMENT_EXPIRED"
+              ? t("The test merchant’s Stripe access expired. No ticket was booked or charged.",
+                  "测试商户的 Stripe 授权已到期。这次没有订票，也没有扣款。")
+            : code === "FLIGHT_TEST_MERCHANT_CHANGED" || code === "FLIGHT_TEST_MERCHANT_UNAVAILABLE"
+              ? t("The test merchant could not be verified. Nothing was submitted. Recheck the original fare.",
+                  "暂时无法核实测试商户，尚未提交订单。可以重新核对原票价。")
             : code === "FLIGHT_LIVE_REVIEW_CHANGED"
               ? t(
                   "The review changed. Check the current terms.",
@@ -254,7 +261,7 @@ export function LiveFlightCheckout({
     let valid = true,
       pending = false;
     const refresh = async () => {
-      if (!valid || pending || inFlight.current || document.hidden) return;
+      if (!valid || pending || inFlight.current || document.hidden || current.current.authorization_only) return;
       pending = true;
       const prior = current.current;
       try {
@@ -390,7 +397,8 @@ export function LiveFlightCheckout({
   return (
     <section
       className="commerce-order live-flight-checkout"
-      aria-label={isNuitee ? t("Nuitée test flight", "Nuitée 测试机票") : t("Real flight purchase", "真实机票购买")}
+      aria-label={isNuitee ? t("Nuitée test flight", "Nuitée 测试机票") : view.state === "no_source"
+        ? t("Flight search", "航班查询") : t("Real flight purchase", "真实机票购买")}
     >
       {["no_source", "source_unavailable", "source_changed"].includes(view.state) && (
         <p>{t(freshQuote.en, freshQuote.zh)}</p>
@@ -471,7 +479,9 @@ export function LiveFlightCheckout({
           {view.market && choices.length
             ? t("Showing early fares. More options and final prices are still updating.", "先显示已查到的票价，其他航班和最终价格还在核对。")
             : view.market
-              ? t("Checking live fares…", "正在查实时票价…")
+              ? isNuitee
+                ? t("Checking Nuitée test fares…", "正在查询 Nuitée 测试票价…")
+                : t("Checking live fares…", "正在查实时票价…")
               : t("Checking the original itinerary…", "正在核对原行程…")}
         </p>
       )}
@@ -619,6 +629,9 @@ export function LiveFlightCheckout({
       {isNuitee && ["review", "card_pending", "reconfirm_original"].includes(view.state) && selected?.payable && selected.total_minor != null && (
         <>
           {view.reason === "terms_changed" && <p role="status">{t("Review the changed fare before confirming.", "票价或条款有变，请核对后重新确认。")}</p>}
+          {view.reason === "test_merchant_changed" && <p role="status">{t(
+            "The test merchant changed. No order was submitted. Review the test payment again.",
+            "测试商户已经更换，尚未提交订单。请重新核对测试付款。")}</p>}
           {view.state === "reconfirm_original" && <p role="status">{t("The original terms are available again. Reconfirm to book with the original test payment.", "原票价和行李条件已恢复。再次确认后将使用原测试付款出票。")}</p>}
           {agency ? <>
             <p>{t("Test travellers", "测试旅客")} {(view.test_travellers ?? ["John Doe"]).join(t(", ", "、"))} · {t("Visa ending 4242", "Visa 尾号 4242")}</p>
@@ -818,7 +831,9 @@ export function LiveFlightCheckout({
           )}
         </p>
       )}
-      {view.state === "ticketed_payment_pending" && <p role="status">{t("Test ticket issued. Card capture pending.", "测试票已出票，实扣待核实。")}</p>}
+      {view.state === "ticketed_payment_pending" && <p role="status">{view.authorization_only
+        ? t("Test ticket issued. Nuitée’s flight sandbox finishes with a card authorization.", "测试票已出票。Nuitée 航班沙盒只做预授权，流程已完成。")
+        : t("Test ticket issued. Card capture pending.", "测试票已出票，实扣待核实。")}</p>}
       {agency && view.state === "processing" && <p role="status">{receipt?.held_minor != null
         ? t("Test Visa authorized. Alice is checking ticket issuance with Nuitée.", "测试 Visa 已预授权，Alice 正在向 Nuitée 核对出票结果。")
         : t("Purchase approved. Alice is checking the test payment.", "已收到购票确认，Alice 正在核对测试付款。")}</p>}

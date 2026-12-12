@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import re
 import unicodedata
 
-from .market_search import MarketFlightRequest
+from .market_search import MarketFlightRequest, test_mode_continuation
 from .timetable import departure_day, known_airport
 
 
@@ -140,7 +140,8 @@ def command_words(words):
 
 
 def test_card_switch(words):
-    return bool(_SWITCH.fullmatch(command_words(words)))
+    text = command_words(words)
+    return bool(_SWITCH.fullmatch(text)) or test_mode_continuation(text)
 
 
 def names_this_flight(words):

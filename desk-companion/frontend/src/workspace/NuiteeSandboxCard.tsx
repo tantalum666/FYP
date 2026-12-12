@@ -50,6 +50,7 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
   currency,
   t,
   onUpdate,
+  onRecover,
   kind = "flight",
 }: {
   view: View;
@@ -59,6 +60,7 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
   t: Translate;
   kind?: "flight" | "hotel";
   onUpdate: (chat: string, next: View) => void;
+  onRecover?: () => void;
 }) {
   const { frame, origin, confirm } = useTestCard();
   const [loaded, setLoaded] = useState(false);
@@ -129,13 +131,15 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
         );
       }
     } catch {
-      if (alive.current)
+      if (alive.current) {
+        onRecover?.();
         setMessage(
           t(
             "Check the original booking before retrying.",
             "请先查回原订单，再决定是否重试。",
           ),
         );
+      }
     } finally {
       sending.current = false;
       if (alive.current) setBusy(false);

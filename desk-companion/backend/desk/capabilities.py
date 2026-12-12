@@ -26,6 +26,7 @@ from .flight_booking.provider import SEARCH_WINDOW_SECONDS, BookedFlightCalendar
 from .flight_booking.shortlist import ShortlistQuery
 from .flight_booking.market_search import MarketFlightRequest
 from .hotel_rates import HotelRateQuery
+from .offer_review import OfferChoice
 from .shop_checkout.provider import ShopQuery
 from .shop_checkout.terms import ShopBrowse
 from .shopify_catalog_provider import CatalogQuery
@@ -85,6 +86,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("flight_purchase_review", "read", EmptyArgs),
         Capability("live_flight_search", "read", MarketFlightRequest),
         Capability("hotel_rate_search", "read", HotelRateQuery),
+        Capability("review_current_offer", "read", OfferChoice),
         Capability("sandbox_flight_quote", "draft", FlightQuery, timeout=SEARCH_WINDOW_SECONDS+4),
         Capability("revisit_flight_shortlist", "draft", ShortlistQuery),
         Capability("browser_research_draft", "draft", BrowserResearchDraft),

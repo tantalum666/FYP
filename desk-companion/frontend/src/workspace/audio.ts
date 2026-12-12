@@ -16,6 +16,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   history_ids?: [string,string];
   live_flight_checkout?: import("./LiveFlightCheckout").LiveCheckout;
   hotel_checkout?: import("./HotelSandboxCheckout").HotelCheckout;
+  catalog_handle?: import("./RealShopResults").CatalogHandle;
   shopping_order?: import("./commercePresentation").SandboxShop;
   message?: string;
   caption_group?: number;

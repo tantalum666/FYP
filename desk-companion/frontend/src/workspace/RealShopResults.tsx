@@ -9,6 +9,7 @@ export type RealShopQuery = {
   country: string;
   currency: string;
   max_unit_minor?: number;
+  max_total_minor?: number;
   quantity?: number;
   color?: string;
   size?: string;
@@ -29,14 +30,27 @@ type Offer = {
   amount_minor: number;
   currency: string;
   available: boolean | null;
+  within_budget?: boolean;
   options?: Partial<Record<"color" | "size", string>>;
   rating?: { value: number; count: number };
 };
 type Catalog = CatalogHandle & {
   offers: Offer[];
   guest_draft?: { number: number; quantity: number };
+  checked_offer?: CheckedOffer;
+  comparison?: {
+    priced: number;
+    rated: number;
+    lowest_price?: number[];
+    most_reviewed?: number[];
+    tradeoff?: {
+      cheapest: number; alternative: number; difference_minor: number;
+      currency: string; quantity: number; cheapest_count: number; alternative_count: number;
+    };
+  };
 };
 type CheckedOffer = Offer & {
+  comparison?: Catalog["comparison"];
   checkout_url?: string;
   checked_at: string;
   expires: string;
@@ -74,6 +88,9 @@ export function RealShopResults({
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const quantity = handle.query.quantity ?? 1;
+  const tradeoff = catalog?.comparison?.tradeoff;
   const [market, setMarket] = useState(handle.query.country);
   const [keywords, setKeywords] = useState(handle.query.query);
   const priceDigits = (cc: string) =>
@@ -91,6 +108,8 @@ export function RealShopResults({
   );
   const chosenCurrency =
     markets.find((m) => m[0] === market)?.[1] ?? handle.query.currency;
+  const [totalLimit, setTotalLimit] = useState(handle.query.max_total_minor == null
+    ? "" : String(handle.query.max_total_minor / 10 ** priceDigits(handle.query.currency)));
   const pending = useRef<AbortController | null>(null);
   const expires = Math.min(
     Date.parse(handle.expires),
@@ -126,8 +145,17 @@ export function RealShopResults({
       pending.current = controller;
       request<Catalog>(root + query, { signal: controller.signal })
         .then((value) => {
-          if (active && !controller.signal.aborted && Date.now() < expires)
+          if (active && !controller.signal.aborted && Date.now() < expires) {
             setCatalog(value);
+            if (value.checked_offer) {
+              const draft = value.guest_draft;
+              setDetail({
+                ...value.checked_offer,
+                existing_quantity: draft?.number === value.checked_offer.number ?
+                  draft.quantity : value.checked_offer.existing_quantity,
+              });
+            }
+          }
         })
         .catch((reason) => {
           if (!active || controller.signal.aborted) return;
@@ -182,7 +210,13 @@ export function RealShopResults({
         root + "/choices/" + number + query,
         { signal: controller.signal },
       );
-      if (!controller.signal.aborted && Date.now() < expires) setDetail(value);
+      if (!controller.signal.aborted && Date.now() < expires) {
+        setDetail(value);
+        setCatalog(previous => previous && ({
+          ...previous, comparison: value.comparison,
+          offers: previous.offers.map(offer => offer.number === value.number ? value : offer),
+        }));
+      }
     } catch (reason) {
       if (controller.signal.aborted) return;
       if ((reason as { status?: number })?.status === 410) {
@@ -200,6 +234,9 @@ export function RealShopResults({
     const ceiling = limit.trim()
       ? Math.round(Number(limit) * 10 ** digits)
       : null;
+    const totalCeiling = totalLimit.trim()
+      ? Math.round(Number(totalLimit) * 10 ** digits)
+      : null;
     if (keywords.trim())
       onSearch({
         query: keywords.trim(),
@@ -209,6 +246,7 @@ export function RealShopResults({
         ...(keywords.trim() === handle.query.query && handle.query.color ? { color: handle.query.color } : {}),
         ...(keywords.trim() === handle.query.query && handle.query.size ? { size: handle.query.size } : {}),
         ...(ceiling == null ? {} : { max_unit_minor: ceiling }),
+        ...(totalCeiling == null ? {} : { max_total_minor: totalCeiling }),
       });
   }
   return (
@@ -234,6 +272,10 @@ export function RealShopResults({
             {amount(handle.query.max_unit_minor, handle.query.currency)}
           </>
         )}
+        {handle.query.max_total_minor != null && <>
+          {" · "}{t("Order budget", "整单预算")}{" "}
+          {amount(handle.query.max_total_minor, handle.query.currency)}
+        </>}
       </p>
       {expired ? (
         <p role="status">
@@ -255,12 +297,19 @@ export function RealShopResults({
           )}
           {catalog && (
             <>
+              {tradeoff && !detail && <p className="catalogue-price-note">
+                {t(
+                  `For ${tradeoff.quantity}, option ${tradeoff.cheapest} saves ${amount(tradeoff.difference_minor,tradeoff.currency)} before delivery and tax. It has ${tradeoff.cheapest_count} rating(s) compared with ${tradeoff.alternative_count} for option ${tradeoff.alternative}.`,
+                  `按 ${tradeoff.quantity} 件算，第 ${tradeoff.cheapest} 款比第 ${tradeoff.alternative} 款省 ${amount(tradeoff.difference_minor,tradeoff.currency)}，运费和税费另计。两款分别有 ${tradeoff.cheapest_count} 条和 ${tradeoff.alternative_count} 条评分。`,
+                )}
+              </p>}
               <ul className="real-product-list">
-                {catalog.offers.map((offer) => (
+                {catalog.offers.slice(0, expanded ? undefined : 3).map((offer) => (
                   <li key={offer.number}>
                     <button
                       type="button"
                       className="real-product-choice"
+                      aria-pressed={detail?.number === offer.number}
                       disabled={busy !== null}
                       onClick={() => void inspect(offer.number)}
                     >
@@ -276,22 +325,37 @@ export function RealShopResults({
                         />
                       )}
                       <span>
-                        <b>{offer.title}</b>
+                        <b>{offer.number}. {offer.title}</b>
                         <small>{offer.seller}</small>
+                        {offer.available !== true && <small>{offer.available === false
+                          ? t("Out of stock", "已缺货") : t("Stock not verified", "库存待核对")}</small>}
+                        {offer.within_budget === false && <small>{t("Over budget", "超出预算")}</small>}
                         {(offer.options?.color || offer.options?.size) && (
                           <small>{[offer.options.color, offer.options.size].filter(Boolean).join(" · ")}</small>
                         )}
                         {offer.rating && (
-                          <small>{offer.rating.value}/5 · {t(`${offer.rating.count} ratings`, `${offer.rating.count} 条评分`)}</small>
+                          <small>{offer.rating.value}/5 · {t(offer.rating.count === 1 ? "1 rating" : `${offer.rating.count} ratings`, `${offer.rating.count} 条评分`)}</small>
                         )}
+                        {catalog.comparison && catalog.comparison.rated > 1 &&
+                          catalog.comparison.most_reviewed?.length === 1 && catalog.comparison.most_reviewed[0] === offer.number &&
+                          <small className="comparison-note">{t("Most ratings", "评价数最多")}</small>}
                       </span>
                       <strong>
                         {amount(offer.amount_minor, offer.currency)}
+                        {quantity > 1 && <small>{t("Subtotal", "小计")} {amount(offer.amount_minor * quantity, offer.currency)}</small>}
+                        {catalog.comparison && catalog.comparison.priced > 1 &&
+                          catalog.comparison.lowest_price?.length === 1 && catalog.comparison.lowest_price[0] === offer.number &&
+                          <small className="comparison-note">{t(`Lowest in ${offer.currency}`, `${offer.currency} 商品价最低`)}</small>}
                       </strong>
                     </button>
                   </li>
                 ))}
               </ul>
+              {catalog.offers.length > 3 && (
+                <button className="text-button" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+                  {expanded ? t("Show fewer", "收起") : t(`Show all ${catalog.offers.length} offers`, `查看全部 ${catalog.offers.length} 款`)}
+                </button>
+              )}
               {!catalog.offers.length && (
                 <p>
                   {t(
@@ -323,7 +387,7 @@ export function RealShopResults({
               className="real-product-detail"
               aria-label={t("Verified merchant variant", "已核验的商家款式")}
             >
-              <strong>{detail.title}</strong>
+              <strong>{detail.number}. {detail.title}</strong>
               <p>
                 {detail.seller} · {detail.variant}
               </p>
@@ -341,11 +405,15 @@ export function RealShopResults({
                   {t("The price changed after the search.", "商家价格已更新。")}
                 </p>
               )}
+              {quantity > 1 && <p>{t("Item subtotal", "商品小计")} · {quantity} × {amount(detail.amount_minor, detail.currency)} = <b>{amount(detail.amount_minor * quantity, detail.currency)}</b></p>}
               {!detail.within_unit_budget && (
                 <p role="status">
                   {t("Above your unit budget", "已超出单件预算")}
                 </p>
               )}
+              {detail.within_unit_budget && detail.within_budget === false && <p role="status">
+                {t("The item subtotal exceeds your order budget.", "商品小计已超过整单预算。")}
+              </p>}
               <div className="classroom-search-actions">
                 <a
                   href={detail.product_url}
@@ -376,6 +444,8 @@ export function RealShopResults({
                   expires={expires}
                   existingQuantity={detail.existing_quantity}
                   requestedQuantity={handle.query.quantity}
+                  budget={handle.query.max_total_minor}
+                  budgetCurrency={handle.query.currency}
                   t={t}
                   recheck={() => void inspect(detail.number)}
                 />
@@ -391,6 +461,8 @@ export function RealShopResults({
               currency={returning.currency}
               expires={expires}
               existingQuantity={catalog.guest_draft.quantity}
+              budget={handle.query.max_total_minor}
+              budgetCurrency={handle.query.currency}
               t={t}
               recheck={() => void inspect(returning.number)}
             />
@@ -430,7 +502,11 @@ export function RealShopResults({
                 {t("Delivery market", "配送市场")}
                 <select
                   value={market}
-                  onChange={(e) => setMarket(e.target.value)}
+                  onChange={(e) => {
+                    setMarket(e.target.value);
+                    setLimit("");
+                    setTotalLimit("");
+                  }}
                 >
                   {markets.map(([code, cc, zh]) => (
                     <option key={code} value={code}>
@@ -440,7 +516,7 @@ export function RealShopResults({
                 </select>
               </label>
               <label>
-                {t("Maximum unit price", "单件最高价")}
+                {t("Maximum unit price", "单件最高价")} · {chosenCurrency}
                 <input
                   type="number"
                   min={1 / 10 ** priceDigits(chosenCurrency)}
@@ -449,6 +525,13 @@ export function RealShopResults({
                   value={limit}
                   onChange={(e) => setLimit(e.target.value)}
                 />
+              </label>
+              <label>
+                {t("Order budget", "整单预算")} · {chosenCurrency}
+                <input type="number" min={1 / 10 ** priceDigits(chosenCurrency)}
+                  step={1 / 10 ** priceDigits(chosenCurrency)} value={totalLimit}
+                  required={handle.query.max_total_minor != null}
+                  onChange={(e) => setTotalLimit(e.target.value)} />
               </label>
             </div>
             <button type="submit" className="secondary">

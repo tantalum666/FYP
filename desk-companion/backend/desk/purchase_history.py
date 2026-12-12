@@ -8,7 +8,7 @@ import unicodedata
 
 from .calendar import iso
 from .conversation import Conversations, task_context
-from .flight_booking import agency_checkout
+from .flight_booking import agency_checkout, nuitee_checkout
 from .flight_booking.nuitee_sandbox import AGENCY_SETTLEMENT
 from .store import DomainError
 
@@ -34,10 +34,23 @@ SOURCES = {
         "CAST(strftime('%s',json_extract(data,'$.purchase_at')) AS INTEGER)",
         3,
     ),
+    "hotel": (
+        "sandbox_hotel_checkouts",
+        "$.approved",
+        "CAST(strftime('%s',json_extract(data,'$.purchase_at')) AS INTEGER)",
+        4,
+    ),
+}
+FILTERS = {
+    "all": tuple(SOURCES),
+    "shop": ("shop",),
+    "flights": ("air", "flight_sandbox"),
+    "hotels": ("hotel",),
 }
 SUBMITTED = (
     "air_cancel_pending", "air_refund_pending", "air_cancelled", "air_cancel_attention",
     "completed",
+    "confirmed",
     "partially_refunded",
     "refunded",
     "refund_pending",
@@ -58,7 +71,7 @@ SUBMITTED = (
     "unverified",
     "needs_attention",
 )
-CURSOR = re.compile(r"([0-9]{1,12})\.([123])\.([a-f0-9]{32})")
+CURSOR = re.compile(r"([0-9]{1,12})\.([1234])\.([a-f0-9]{32})")
 
 
 def amount(value):
@@ -127,7 +140,26 @@ def describe(source, row, stamp, *, detail=False):
         "held_minor": held,
         "at": iso(datetime.fromtimestamp(stamp, UTC)) if stamp else None,
     }
-    if source == "shop":
+    if source == "hotel":
+        stay = row["stay"]
+        quote = row["quote"]
+        paid = row["state"] == "completed" and receipt.get("paid") is True
+        result.update(
+            provider="nuitee_hotel",
+            hotel_name=quote["name"],
+            checkin=stay["checkin"],
+            checkout=stay["checkout"],
+            adults=stay["adults"],
+            can_verify=bool(row.get("reference") and row.get("payment_session")),
+            charged_minor=approved if paid else None,
+        )
+        if paid:
+            result["status"] = "hotel_paid"
+        elif receipt.get("confirmation"):
+            result["status"] = "hotel_confirmed"
+        if detail:
+            result.update(room=quote.get("room"), confirmation=receipt.get("confirmation"))
+    elif source == "shop":
         quote = row.get("quote") or {}
         lines = lines_of(quote)
         result.update(
@@ -223,6 +255,8 @@ def describe(source, row, stamp, *, detail=False):
             result["status"] = (
                 "ticketed" if numbers else "booked" if locator else "paid_pending_ticket"
             )
+        elif nuitee_checkout.hosted_test_authorized(row):
+            result["status"] = "ticketed_authorization_only"
         elif (
             held or receipt.get("processor_status") == "requires_capture" or row["state"] == "held"
         ):
@@ -245,12 +279,10 @@ def describe(source, row, stamp, *, detail=False):
 
 def listing(runtime, principal, task_id=None, kind="all", cursor=None, limit=12):
     owner = owner_scope(runtime, principal, task_id)
-    if kind not in {"all", "shop", "flights"} or type(limit) is not int or not 1 <= limit <= 30:
+    if kind not in FILTERS or type(limit) is not int or not 1 <= limit <= 30:
         raise DomainError("INVALID_PURCHASE_FILTER", 422)
     parts, args = [], []
-    for source in SOURCES:
-        if kind == "shop" and source != "shop" or kind == "flights" and source == "shop":
-            continue
+    for source in FILTERS[kind]:
         parts.append(source_select(source))
         args.extend([owner, task_id, *SUBMITTED])
     query = "SELECT * FROM (" + " UNION ALL ".join(parts) + ")"
@@ -294,7 +326,15 @@ def read_row(runtime, principal, task_id, source, ident):
 
 def verify_original(runtime, source, row):
     """Read the existing merchant order and payment. Never advance a pending sale."""
-    if source == "shop":
+    if source == "hotel":
+        receipt = runtime.hotel_checkouts.verify_booking(row)
+        previous = row.get("receipt") or {}
+        if not receipt or (
+            previous.get("confirmation") and previous["confirmation"] != receipt["confirmation"]
+        ) or (previous.get("paid") and not receipt["paid"]):
+            raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
+        row.update(receipt=receipt, state="completed" if receipt["paid"] else "confirmed")
+    elif source == "shop":
         service = runtime.shop_orders
         receipt = service._provider_for(row).receipt(row["id"], row["quote"])
         if not receipt:
@@ -364,7 +404,7 @@ _WORDS = json.loads(
         encoding="utf-8"
     )
 )
-_PATTERNS = {kind: re.compile(_WORDS[kind], re.I) for kind in ("all", "flights", "shop")}
+_PATTERNS = {kind: re.compile(_WORDS[kind], re.I) for kind in FILTERS}
 
 
 def normalize_message(message):

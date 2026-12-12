@@ -327,6 +327,34 @@ def status(c, path, approval, version=1):
     return r.json()
 
 
+def test_expired_test_account_stops_before_prebook_and_does_not_start_recovery(agency, monkeypatch):
+    from desk.store import DomainError
+
+    client, path, approval, air, merchant, _ = agency
+    def expired():
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+
+    monkeypatch.setattr(merchant, "stripe", expired)
+    failed = client.post(path + "/agency-test-purchase", json=approval, headers={"Prefer": "respond-async"})
+    assert failed.status_code == 503 and failed.json()["error"]["code"] == "SHOP_TEST_ENROLMENT_EXPIRED"
+    row = client.get(path, params={"conversation_id": approval["conversation_id"]}).json()
+    assert row["state"] == "review" and row["version"] == approval["version"]
+    assert not merchant.writes and not air.orders and not air.prebooks
+
+
+def test_review_on_rotated_merchant_requires_a_new_decision(agency, monkeypatch):
+    client, path, approval, air, merchant, _ = agency
+    monkeypatch.setattr(merchant, "config", lambda: (
+        {"stripe_account": "acct_rotated"}, {"test_secret_key": "rkcs_test_rotated"},
+    ))
+    result = client.post(path + "/agency-test-purchase", json=approval).json()
+    assert result["reason"] == "test_merchant_changed" and result["state"] == "review"
+    assert result["version"] > approval["version"]
+    again = client.post(path + "/agency-test-purchase", json=approval).json()
+    assert again["version"] == result["version"]
+    assert not merchant.writes and not air.orders and not air.prebooks
+
+
 def test_one_approval_reopens_both_original_receipts_after_restart(agency):
     c, path, approval, air, merchant, connect = agency
     assert c.post(path + "/test-card", json=approval).status_code == 409

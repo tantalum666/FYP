@@ -51,10 +51,28 @@ class CatalogQuery(StrictModel):
     )
     country: str = Field(default="HK", pattern=r"^[A-Z]{2}$")
     currency: str = Field(default="HKD", pattern=r"^[A-Z]{3}$")
-    max_unit_minor: int | None = Field(default=None, strict=True, gt=0, le=10**9)
+    max_unit_minor: int | None = Field(
+        default=None, strict=True, gt=0, le=10**9, description="Explicit per-item limit in currency minor units.",
+    )
+    max_total_minor: int | None = Field(
+        default=None, strict=True, gt=0, le=10**10,
+        description="Budget for the entire quantity in minor units. Shipping and taxes still need checkout.",
+    )
     quantity: int | None = Field(default=None, strict=True, ge=1, le=99)
     color: str | None = Field(default=None, min_length=1, max_length=50)
     size: str | None = Field(default=None, min_length=1, max_length=50)
+
+    def unit_limit(self, quantity=None):
+        bounds = []
+        if self.max_unit_minor is not None:
+            bounds.append(self.max_unit_minor)
+        if self.max_total_minor is not None:
+            bounds.append(self.max_total_minor // (quantity or self.quantity or 1))
+        return min(bounds, default=None)
+
+    def within_budget(self, offer, quantity=None):
+        limit = self.unit_limit(quantity)
+        return limit is None or (offer["currency"] == self.currency and offer["amount_minor"] <= limit)
 
     @field_validator("query", "color", "size")
     @classmethod
@@ -80,7 +98,7 @@ class CatalogQuery(StrictModel):
 
 TOOL = {
     "name": "public_shop_search",
-    "description": "Find real retail product offers in the official Shopify Global Catalog for a buyer who asks for public or real products. Send only product keywords and the requested market and currency. A unit-price ceiling applies to the item, delivery and tax remain to be quoted. The owner reviews the original seller. This tool never creates a cart or places an order.",
+    "description": "Search and compare Shopify merchants. Send only product keywords, market, quantity, color, size and explicit budget. Distinguish a total budget for all items from a per-unit budget. Use English option labels. Delivery and tax require a separate quote. This search cannot place an order.",
     "parameters": CatalogQuery.model_json_schema(),
 }
 
@@ -317,8 +335,8 @@ class GlobalCatalog:
         ]
         if attributes:
             filters["attributes"] = attributes
-        if query.max_unit_minor is not None:
-            filters["price"] = {"max": query.max_unit_minor}
+        if (limit := query.unit_limit()) is not None:
+            filters["price"] = {"max": limit}
         data = self.call(
             "search_catalog",
             {
@@ -326,7 +344,7 @@ class GlobalCatalog:
                 "context": self.context(query, language),
                 "filters": filters,
                 "view": "compact",
-                "pagination": {"limit": 5},
+                "pagination": {"limit": 10},
             },
         )
         products = data.get("products")
@@ -334,28 +352,30 @@ class GlobalCatalog:
             raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
         seen = set()
         result = []
-        for product in products[:5]:
+        for product in products[:10]:
             variants = product.get("variants") if isinstance(product, dict) else None
             if not isinstance(variants, list):
                 continue
+            sellers = set()
             for raw in variants:
                 candidate = merchant_variant(product, raw)
-                if not candidate or candidate["ids"][1:] in seen:
+                if (not candidate or candidate["ids"][1:] in seen
+                        or candidate["ids"][2] in sellers):
                     continue
                 if not matches_options(raw, query):
                     continue
                 offer = candidate["offer"]
                 if offer["available"] is not True:
                     continue
-                if query.max_unit_minor is not None and (
-                    offer["currency"] != query.currency
-                    or offer["amount_minor"] > query.max_unit_minor
-                ):
+                if not query.within_budget(offer):
                     continue
                 seen.add(candidate["ids"][1:])
+                sellers.add(candidate["ids"][2])
                 result.append(candidate)
-                break
-        return result
+        # Preserve relevance within each currency group and keep other sellers
+        # from the same product cluster visible.
+        result.sort(key=lambda item: item["offer"]["currency"] != query.currency)
+        return result[:10]
 
     def inspect(self, selected, query, language):
         _, variant_id, seller_id = selected["ids"]

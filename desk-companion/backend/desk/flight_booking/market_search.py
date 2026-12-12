@@ -1,4 +1,4 @@
-"""Expand an owner's airport choices into exact, read-only LetsFG searches."""
+"""Expand the traveller's airport choices into independent read-only searches."""
 
 from datetime import datetime, timedelta
 from itertools import product
@@ -29,6 +29,13 @@ _REAL = re.compile(
     re.I,
 )
 _FLIGHT = re.compile(r"机票|機票|航班|机场|機場|\b(?:flights?|airports?|airfare|tickets?)\b", re.I)
+_TEST_CONTINUATION = re.compile(
+    r"(?:(?:那(?:就|么|麼)?|我[们們]|先|就|[请請]|[帮幫]我|好的?)[\s,，]*)*"
+    r"(?:[走跑做来來试試用](?:一遍|一轮|一輪|一下|一次|个|個)?)?"
+    r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)(?:模式|流程|一遍|一下|卡)?(?:吧)?"
+    r"|(?:switch to |use |let['’]s (?:do|run) (?:a )?)?(?:the |a )?(?:sandbox|test)(?: mode| run| card)?",
+    re.I,
+)
 _EITHER = re.compile(
     r"(?:两个|兩個|两个机场|兩個機場|这两个|這兩個|两边|兩邊)?(?:都行|都可以|没偏好|沒偏好|都查)|(?:either|both)(?: airports?)?(?: (?:is fine|are fine|works?|work for me))?",
     re.I,
@@ -46,6 +53,24 @@ def _airport_choice(text):
     return len(text) <= 100 and _EITHER.search(text) and not new_search
 
 
+def test_mode_continuation(words):
+    """The same short request can follow a hotel or a flight. The caller binds the trip."""
+    return bool(_TEST_CONTINUATION.fullmatch(words.strip(" .,，。!！?？")))
+
+
+def _recent_trip(chat):
+    for item in reversed(getattr(chat, "items", ())):
+        if item.get("role") != "user" or item.get("tool_context"):
+            continue
+        ref = item.get("shown_offer")
+        words = item.get("text", "")
+        if (ref and ref[0] != "flight") or re.search(
+            r"酒店|[订訂]房|入住|退房|[购購]物|商店|\b(?:hotel|shopping|shopify|checkout)\b", words, re.I
+        ):
+            break
+        yield words
+
+
 def explicit_test(message, chat):
     if _REAL.search(message):
         return False
@@ -53,9 +78,8 @@ def explicit_test(message, chat):
         return True
     if _FLIGHT.search(message) and not _airport_choice(message):
         return False
-    for item in reversed(getattr(chat, "items", ())):
-        text = item.get("text", "")
-        if item.get("role") == "user" and _FLIGHT.search(text) and not _airport_choice(text):
+    for text in _recent_trip(chat):
+        if _FLIGHT.search(text) and not _airport_choice(text):
             return bool(_TEST.search(text))
     return False
 
@@ -73,14 +97,7 @@ _TEST_PAYMENT = re.compile(
 
 def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
     """A test account must never substitute for a real travel request."""
-    for text in [
-        message,
-        *(
-            item.get("text", "")
-            for item in reversed(getattr(chat, "items", ()))
-            if item.get("role") == "user"
-        ),
-    ]:
+    for text in [message, *_recent_trip(chat)]:
         if _REAL.search(text):
             return False
         if classroom and re.search(
@@ -89,7 +106,7 @@ def nuitee_test_requested(message, chat, *, classroom=False, enrolled=False):
             return not re.search(r"\bLetsFG\b", text, re.I)
         if (classroom and enrolled and (text == message or _FLIGHT.search(text))
                 and not re.search(r"LetsFG|Nuit[ée]e", text, re.I)
-                and _TEST_PAYMENT.search(text)):
+                and (_TEST_PAYMENT.search(text) or test_mode_continuation(text))):
             return True
         if (
             not classroom
@@ -109,7 +126,9 @@ def checkout_seller(message, chat, *, test_only=False, enrolled=False, live_prov
     agency = test_only or nuitee_test_requested(message, chat, classroom=True, enrolled=enrolled)
     if agency or nuitee_test_requested(message, chat):
         return "nuitee_sandbox", agency
-    if not real_fare_requested(message) and (explicit_test(message, chat) or _TEST_PAYMENT.search(message)):
+    if not real_fare_requested(message) and (
+        explicit_test(message, chat) or _TEST_PAYMENT.search(message) or test_mode_continuation(message)
+    ):
         raise DomainError("FLIGHT_TEST_SELLER_UNAVAILABLE", 409)
     return live_provider, False
 
@@ -248,15 +267,16 @@ def combine(left, right):
     return {**left, "origin": origin, "destination": destination}
 
 
-def route_for(row, offer):
-    # Search IDs may be cached by the supplier. The verified route is part of the binding.
+def route_key(offer):
+    # A supplier may reuse identifiers for different airport pairs.
     first, last = offer["outbound"][0], offer["outbound"][-1]
+    return offer["search_id"], first["origin"], last["destination"]
+
+
+def route_for(row, offer):
+    key = route_key(offer)
     for route in row["route_searches"]:
-        if (route.get("search_id"), route["origin"], route["destination"]) == (
-            offer["search_id"],
-            first["origin"],
-            last["destination"],
-        ):
+        if (route.get("search_id"), route["origin"], route["destination"]) == key:
             return route
     raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
 
@@ -359,56 +379,64 @@ def calendar_matches(store, offers):
     ]
 
 
+def lookup_route(service, principal, row, request, route, *, start_only=False):
+    """Return one airport pair without holding the checkout lock during supplier I/O."""
+    if service.store.clock() >= datetime.fromisoformat(row["search_deadline"]):
+        return {**route, "state": "unavailable", "reason": "supplier_timeout"}
+    query = request.query(route)
+    try:
+        provider = service.provider_for(row)
+        if start_only and row.get("provider") == "letsfg" and route["state"] == "queued":
+            result = provider.search(query, principal=principal, start_only=True)
+        else:
+            result = provider.search(query, principal=principal, search_id=route.get("search_id"))
+    except DomainError as error:
+        if error.code in {"OWNER_SIGN_IN_REQUIRED", "PRIVATE_CONTEXT_HIDDEN", "LETSFG_ACCOUNT_CHANGED"}:
+            raise
+        return {**route, "state": "unavailable", "reason": error.code}
+    route = dict(route, state=result["state"], search_id=result.get("search_id"), reason=result.get("reason"))
+    offers = result.get("offers", [])
+    if request.max_hkd is not None:
+        offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
+    if request.avoid_calendar_conflicts:
+        offers = calendar_matches(service.store, offers)
+    if offers or route["state"] != "searching":
+        route.update(matched_count=len(offers), offers=shortlist(offers))
+    if route["state"] == "offers" and not offers:
+        route.update(state="no_verified_offer", reason="no_matching_itinerary")
+    return route
+
+
+def publish(service, principal, row, routes, *, incremental=False):
+    groups = [route.get("offers", []) for route in routes]
+    pending = any(r["state"] in {"queued", "searching"} for r in routes)
+    leaders = [group[0] for group in groups if group]
+    offers = shortlist((o for group in groups for o in group), leaders)
+    positions = {}
+    if incremental:
+        # A later airport must not move the first fare while the traveller says
+        # “select the first one”. Show one leader per finished pair until done.
+        shown = {}
+        for offer in row["offers"] + (leaders if pending else offers):
+            shown.setdefault((route_key(offer), offer["offer_id"]), offer)
+        offers = list(shown.values())[:8]
+        # Keep only the append-only versions of this search. A click from
+        # before a late airport arrived may select a previously visible row.
+        positions = {**row.get("published_counts", {}), str(row["version"] + 1): len(offers)}
+    state = "searching" if pending else ("offers" if offers else "market_empty")
+    service._write(principal, row, route_searches=routes, state=state, offers=offers, selected=None,
+                   published_counts=positions)
+
+
 def poll(service, principal, row, *, start_only=False):
     request = MarketFlightRequest.model_validate(row["market"])
-    routes = [dict(part) for part in row["route_searches"]]
-    deadline = datetime.fromisoformat(row["search_deadline"])
-    for route in routes:
-        if route["state"] not in {"queued", "searching"}:
-            continue
-        if service.store.clock() >= deadline:
-            route.update(state="unavailable", reason="supplier_timeout")
-            continue
-        query = request.query(route)
-        try:
-            provider = service.provider_for(row)
-            if start_only and row.get("provider") == "letsfg" and route["state"] == "queued":
-                result = provider.search(query, principal=principal, start_only=True)
-            else:
-                result = provider.search(query, principal=principal, search_id=route.get("search_id"))
-        except DomainError as error:
-            if error.code in {
-                "OWNER_SIGN_IN_REQUIRED",
-                "PRIVATE_CONTEXT_HIDDEN",
-                "LETSFG_ACCOUNT_CHANGED",
-            }:
-                raise
-            route.update(state="unavailable", reason=error.code)
-            continue
-        route.update(
-            state=result["state"], search_id=result.get("search_id"), reason=result.get("reason")
-        )
-        offers = result.get("offers", [])
-        if request.max_hkd is not None:
-            offers = [o for o in offers if offer_price(o) <= minor(request.max_hkd)]
-        if request.avoid_calendar_conflicts:
-            offers = calendar_matches(service.store, offers)
-        if offers or route["state"] != "searching":
-            route["matched_count"] = len(offers)
-            route["offers"] = shortlist(offers)
-        if route["state"] == "offers" and not offers:
-            route.update(state="no_verified_offer", reason="no_matching_itinerary")
-    # Give every successful airport a place even when all its fares are more expensive.
-    groups = [route.get("offers", []) for route in routes]
-    offers = shortlist(
-        (o for group in groups for o in group), [group[0] for group in groups if group]
-    )
-    pending = any(r["state"] == "searching" for r in routes)
-    state = "searching" if pending else ("offers" if offers else "market_empty")
+    routes = [
+        lookup_route(service, principal, row, request, route, start_only=start_only)
+        if route["state"] in {"queued", "searching"} else route
+        for route in row["route_searches"]
+    ]
     if service._sync_source(principal, row):
-        service._write(
-            principal, row, route_searches=routes, state=state, offers=offers, selected=None
-        )
+        publish(service, principal, row, routes)
 
 
 def initial(request, now):
