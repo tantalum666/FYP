@@ -1046,10 +1046,8 @@ class VoiceService:
                                             words = protocol.input_words
                                         expects_fare_lookup = False
                                         if isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes and "live_flight_search" in protocol.classroom_quotes:
-                                            from .flight_booking import itinerary_text
-
-                                            expects_fare_lookup = itinerary_text.expects_fare_lookup(words) or (
-                                                itinerary_text.test_card_switch(words) and itinerary_text.names_this_flight(words)
+                                            expects_fare_lookup = voice_commerce.expects_flight_read(
+                                                conversation, words, (session_id, group)
                                             )
                                         turns.transcript(words, visual_context=image_count > 0,
                                                          expects_fare_lookup=expects_fare_lookup)

@@ -42,6 +42,25 @@ def available(runtime, principal):
     return bool(quote_tools(runtime, principal))
 
 
+def expects_flight_read(chat, words, voice_turn):
+    """Hold a response from its first syllable if this utterance needs a fare check."""
+    from .flight_booking.preferences import asks_to_reprice
+    from .flight_booking.shortlist import plain_offer_selection
+
+    if itinerary_text.expects_fare_lookup(words) or (
+        itinerary_text.test_card_switch(words) and itinerary_text.names_this_flight(words)
+    ):
+        return True
+    prior = offer_review.previous(chat, voice_turn)
+    if not prior or prior[0] != "flight":
+        return False
+    # This is a playback guard only. It cannot choose a flight or approve a sale.
+    text = itinerary_text.command_words(words)
+    return plain_offer_selection(text) is not None or (
+        asks_to_reprice(text) and ("价" in text or "價" in text or "total" in text.lower())
+    )
+
+
 def pending_baggage(chat, words, voice_turn):
     caller = preceding_user(chat)
     if not caller.get("awaiting_bag_detail"):
@@ -105,6 +124,7 @@ def shopping_refusal(runtime, chat, tool, words):
 
 
 def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_turn=None):
+    fare = None
     tool = next((name for field, name in QUOTE_RESULTS.items() if field in result), None)
     if (
         tool not in quote_tools(runtime, principal)
@@ -127,6 +147,16 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         row = {"state": reply["kind"]}
         if reply.get("live_flight_checkout"):
             row = reply["live_flight_checkout"]
+            if (tool == "review_current_offer" and row.get("state") == "review" and row.get("provider") == "nuitee_sandbox"
+                    and not row.get("revised_terms") and row.get("reason") not in {"terms_changed", "review_expired"}
+                    and (number := row.get("selected")) and choice.action == "inspect"):
+                selected = next((o for o in row["choices"] if o["number"] == number), None)
+                if selected and selected.get("payable") and selected.get("currency") == "HKD":
+                    fare = hkd.amount(selected.get("total_minor"))
+                    if fare:
+                        sentence = (f"第 {number} 班的测试总价是 {fare['display']}，尚未付款。" if lang == "zh" else
+                                    f"The test total for flight {number} is {fare['display']}. No payment yet.")
+                        spoken = hkd.present_text(sentence, spoken=lang == "zh")
             event = {"type": "flight_checkout", "live_flight_checkout": row}
         elif reply.get("hotel_checkout"):
             event = {"type": "hotel_checkout", "hotel_checkout": reply["hotel_checkout"]}
@@ -190,6 +220,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     return {**event, "message": sentence, "conversation_id": chat.id}, {
         "review_ready": True,
         "spoken_summary": spoken,
+        **({"verified_test_fare_minor": fare["minor"]} if fare else {}),
         "state": row["state"],
         "saved": False,
     }

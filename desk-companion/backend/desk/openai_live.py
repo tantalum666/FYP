@@ -205,7 +205,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def fare_instruction(self, review_sentence=None):
         instruction = self.fare_speech.start(review_sentence)
         if instruction and review_sentence:
-            instruction += " Read this locally prepared review: " + hkd.present_text(review_sentence, spoken=True)
+            instruction += (" Read only this short review once, without any preamble or extra sentences. "
+                            + hkd.present_text(review_sentence, spoken=True))
         return self.spoken_instruction(instruction) if instruction else None
 
     @staticmethod
@@ -218,6 +219,13 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def result(self, call, value):
         spoken = speech_result(value)
         price = None
+        review = None
+        if (call.get("name") == "review_current_offer" and value.get("state") == "review"
+                and value.get("review_ready") and value.get("verified_test_fare_minor")):
+            price = hkd.amount(value["verified_test_fare_minor"])
+            if price:
+                spoken["fare_amount"] = price
+                review = value.get("spoken_summary")
         if call.get("name") == "browser_research_status" and value.get("record_verified"):
             price = kiwi_hkd_price(value.get("quote"))
             if price:
@@ -234,9 +242,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
         ]
 
         if price:
-            self.fare_speech.remember(price, "Kiwi.com 报价为 ")
+            self.fare_speech.remember(price, "Nuitée 测试总价为 " if review else "Kiwi.com 报价为 ")
             if hkd.chinese(self.input_words) or (not self.input_words and self.language == "zh"):
-                responses.append(self.fare_instruction())
+                responses.append(self.fare_instruction(review))
         return responses
 
     def usage_snapshot(self):
@@ -252,18 +260,27 @@ class OpenAILiveProtocol(RealtimeProtocol):
 
     def poll(self):
         started = self.fare_speech.started
-        if started is not None and (
-            self.clock() - started >= 8
-            or (self.last_output is not None and self.last_output >= started
-                and self.response_idle.is_set() and self.clock() - self.last_output >= 1.2)
-        ):
+        now = self.clock()
+        quiet = not self.has_silent_audio or self.silent_samples >= 14400  # 600ms at 24kHz
+        if started is not None:
+            # A slow connection may still be delivering the end of a valid
+            # amount after eight seconds. Waiting for data is not silence.
+            complete = (self.last_output is not None and self.last_output >= started
+                        and self.response_idle.is_set() and quiet and now - self.last_output >= 1.2)
+            if not complete:
+                idle = now - max(started, self.last_output or 0)
+                if idle < 8 and now - started < 30:
+                    return None
+                # A hard stop must not release part of a sentence, even
+                # when an earlier part happened to include the right price.
+                self.fare_speech.audio.clear()
             self.caption_group_open = False
             return {"type": "turn_complete", "boundary": "local_caption_group"}
         activity = max(self.last_output or 0, self.last_input or 0)
         if (
             self.caption_group_open
             and self.response_idle.is_set()
-            and self.clock() - activity > 1.2
+            and now - activity > 1.2 and (quiet or now - activity >= 8)
             and (self.last_output or 0) > self.backend_finished_at
         ):
             self.caption_group_open = False
@@ -334,10 +351,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
             # the PCM timeline and made ordinary word gaps sound like underruns.
             # Continuous idle silence must still never keep a session alive.
             quiet = not any(pcm)
+            self.silent_samples = min(24000, self.silent_samples + len(pcm)) if quiet else 0
             if quiet:
                 self.has_silent_audio = True
             if self.drop_tail:
-                self.silent_samples = self.silent_samples + len(pcm) if quiet else 0
                 if self.silent_samples >= 4800:  # 200 ms at 24 kHz
                     self.drop_tail = False
                 return []

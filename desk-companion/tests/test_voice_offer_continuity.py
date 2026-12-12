@@ -245,12 +245,18 @@ def test_missing_checked_baggage_in_tool_arguments_uses_only_current_voice_evide
     ))
     card = first["live_flight_checkout"]
     assert card["market"]["checked_bag_kg"] == 20 and card["choices"][0]["checked_bag_kg"] >= 20
+    from desk.voice_commerce import expects_flight_read
+    current = runtime.voice.conversations.entries[first["conversation_id"]]
+    for phrase in ("选第一个吧", "嗯,选第一个吧,帮我核对总价"):
+        assert expects_flight_read(current, phrase, ("next", 1))
+    assert not expects_flight_read(current, "今天天气好吗", ("next", 1))
     second = asyncio.run(spoken(
         runtime, owner, first["conversation_id"], "嗯，选第一个吧，帮我核对总价",
         [("review_current_offer", {"category": "flight", "action": "inspect", "number": 1})],
     ))
     verified = second["live_flight_checkout"]
     assert verified["id"] == card["id"] and verified["selected"] == 1
+    assert "HK$1,200.00" in second["message"] and "尚未付款" in second["message"]
     assert verified["state"] == "review" and verified["market"]["checked_bag_kg"] == 20
     assert not merchant.writes and not air.orders
 
