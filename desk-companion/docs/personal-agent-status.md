@@ -1,5 +1,17 @@
 # Group 2 · Personal agent delivery status
 
+## 13 December · Shopify development store
+
+The everyday Mac has two [verified development-store purchases](../../output/qa/2026-12-13-shopify-development-store/verification.md). Both matched the original paid Shopify test transactions. Production use with external merchants remains outside this test.
+
+## 12 December · Integration checks before enrolment
+
+[Model and supplier evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md) covers real GPT‑6.2 Sol and GPT‑Live 1.1 calls, local name detection, catalogue pagination, verified flight and hotel test payments and the test checkout adapter. The Shopify dev gateway was exercised with an isolated protocol fixture. At that time the dev store and commercial travel access were still pending. Mac Web, iPhone and Pi release states are recorded separately in the handoff.
+
+## 12 December · Earlier shopping and travel checks
+
+The [earlier verification record](../../output/qa/2026-12-12-commerce-continuity/verification.md) covers real Shopify variant prices and unpaid guest checkout, a separate WooCommerce test purchase, Nuitée Air tickets and a hotel stay. In the isolated browser, each approved test transaction matched an independent supplier read. The language interfaces used recorded or scripted protocol events. Real model recognition, native iPhone capture, Pi operation, Shopify test-store enrolment and commercial travel activation remain distinct acceptance steps.
+
 ## 6 December · Fare and notification update
 
 Everyday Mac build `b12a3fa2` displayed the first HKG–HND live fare batch in 8.4 seconds for the test itinerary and played a complete search acknowledgement with A3 v9. The owner’s renewed Chrome subscription delivered one live test to the macOS notification service. [Verification](../../output/qa/2026-12-06-flight-voice-notifications/verification.md).

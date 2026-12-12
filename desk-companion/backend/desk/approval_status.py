@@ -89,7 +89,7 @@ def clarify_decision(runtime, payload, principal, chat):
                 kind = "SHOP" if payload.shopping_review else "FLIGHT"
                 # Amount-bearing replies still need an unambiguous original quote.
                 if amount is not None:
-                    items = [i for i in items if i.commerce_ref and i.commerce_ref[0] in {kind, "LIVE_FLIGHT"}
+                    items = [i for i in items if i.commerce_ref and i.commerce_ref[0] in {kind, "LIVE_FLIGHT", "HOTEL"}
                              and i.commerce_ref[2] == amount]
                     if not items:
                         return None  # The original card reports changed terms.
@@ -133,6 +133,20 @@ def _commerce(service, db, chat, now, zh):
         else:
             reason = f"订票前请核对总价 {total}" if zh else f"review the {total} fare before booking"
         items.append(_Item(title, reason, revised, (service.kind, row["id"], row["review_minor"])))
+    return items, limited
+
+
+def _hotels(service, db, chat, now, zh):
+    rows, limited = service.pending_reviews(db, chat, now, _SOURCE_LIMIT)
+    items = []
+    for row in rows:
+        total = price(row["amount"])
+        reason = (f"请在酒店卡核对房型和测试总价 {total}" if zh else
+                  f"review the room and {total} test total on the hotel card")
+        items.append(_Item(
+            f"{_short(row['name'])} · {row['checkin']}", reason,
+            row["previous"] is not None, ("HOTEL", row["id"], row["amount"]),
+        ))
     return items, limited
 
 
@@ -242,7 +256,8 @@ def _pending(runtime, principal, chat, zh):
         runtime.personal_context.require_owner_transaction(db, principal)
         for read, source in (
             (_commerce, runtime.flight_bookings), (_commerce, runtime.shop_orders),
-            (_live_flights, runtime.live_flight_checkouts), (_work, runtime)
+            (_live_flights, runtime.live_flight_checkouts), (_hotels, runtime.hotel_checkouts),
+            (_work, runtime)
         ):
             deadline = time.monotonic() + _SOURCE_TIMEOUT_MS / 1000
             db.set_progress_handler(lambda: time.monotonic() >= deadline, 1000)

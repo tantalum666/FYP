@@ -15,7 +15,8 @@ from .store import DomainError
 from .tasks import TaskAction, TaskInput
 
 _OPENING = re.compile(
-    r"^(?:goal|promise|i will|i promise to|目标|承诺|我要)\s*[:：]?\s*(.+)$",
+    r"^(?:goal\b|promise\b|i will\b|i promise to\b|目标|目標|承诺|承諾|"
+    r"我要(?=\s*(?:[:：]|回复|回覆|坚持|堅持|跟进|跟進|每天|每周)))\s*[:：]?\s*(.+)$",
     re.I | re.S,
 )
 _BY_SUFFIX = re.compile(
@@ -86,7 +87,9 @@ def parse_goal(text: str, now_local: datetime) -> dict | None:
     raw = text.strip()
     title, token = "", ""
     body = raw
-    for lead in ("目标：", "目标:", "承诺：", "承诺:", "我要"):
+    # “我要” by itself commonly starts a shopping or booking request. Only a
+    # commitment or a dated promise belongs to the local goal shortcut.
+    for lead in ("目标：", "目标:", "目標：", "目標:", "承诺：", "承诺:", "承諾：", "承諾:", "我要"):
         if body.startswith(lead):
             body = body[len(lead) :].strip()
             break
@@ -221,7 +224,7 @@ class GoalService:
             "follow_up_enabled": True,
             "visibility": "private",
         }
-        TaskInput.model_validate(task)
+        task = TaskInput.model_validate(task).model_dump(mode="json")
         result = self.runtime.assistant.propose(
             "task_create",
             {

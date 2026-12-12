@@ -1,7 +1,9 @@
 """Owner-selected Live voice; no credentials or business authority are changed."""
 
 import hashlib
+import os
 from pathlib import Path
+import wave
 from pydantic import Field
 from .schemas import StrictModel
 from .store import DomainError
@@ -131,6 +133,31 @@ class VoiceSettings:
             / "voice-samples"
             / (hashlib.sha256(voice.encode()).hexdigest() + ".wav")
         )
+
+    def wake_path(self, selected, language, model):
+        # An optional, operator-provisioned fixed greeting only. It is separate
+        # from voice previews and never populated from a user's conversation.
+        key = "\0".join((selected["voice"], str(selected["version"]), language, model))
+        return (Path(self.store.directory) / "voice-samples"
+                / ("wake-" + hashlib.sha256(key.encode()).hexdigest() + ".wav"))
+
+    def wake_audio(self, selected, language, model):
+        path = self.wake_path(selected, language, model)
+        try:
+            if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+                return None
+            info = path.stat()
+            if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 100_000:
+                return None
+            with wave.open(str(path), "rb") as source:
+                length = source.getnframes()
+                if (source.getnchannels() != 1 or source.getsampwidth() != 2
+                        or source.getframerate() != 24000 or not 4800 <= length <= 48000):
+                    return None
+                audio = source.readframes(length)
+                return audio if len(audio) == 2 * length and any(audio) else None
+        except (OSError, EOFError, ValueError, wave.Error):
+            return None
 
     def has_sample(self, voice):
         path = self.sample_path(voice)

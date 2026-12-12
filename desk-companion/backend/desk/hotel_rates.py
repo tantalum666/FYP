@@ -13,7 +13,7 @@ import httpx
 from pydantic import Field, model_validator
 
 from .commerce_review import language_for
-from .flight_booking.market_search import real_fare_requested
+from .flight_booking.market_search import real_fare_requested, test_mode_continuation
 from .flight_booking.live_fares import minor_amount
 from .flight_booking.nuitee_sandbox import API, credentials
 from .recall import zone_of
@@ -92,22 +92,11 @@ USE_CONNECT = {
                "Use a website when the owner asks to use that website.",
     "saved": False,
 }
-_TEST_CONTINUATION = re.compile(
-    r"(?:(?:那(?:就|么|麼)?|我[们們]|先|就|[请請]|[帮幫]我|好的?)[\s,，]*)*"
-    r"(?:[走跑做来來试試](?:一遍|一轮|一輪|一下|一次|个|個)?)?"
-    r"(?:测试|測試|沙[盒箱]|演示|模拟|模擬)(?:模式|流程|一遍|一下|吧)?"
-    r"|(?:switch to |use |let['’]s (?:do|run) (?:a )?)?(?:the )?(?:sandbox|test)(?: mode| run)?",
-    re.I,
-)
 _BARE_HOTEL_TEST = re.compile(
     r"(?:(?:[请請]|[帮幫]我)\s*)*(?:[查订訂]|[预預][订訂]|查[询詢])?\s*(?:测试|測試|沙[盒箱])酒店"
     r"|(?:(?:book|find|search for) (?:a )?)?(?:test|sandbox) hotels?",
     re.I,
 )
-
-
-def _test_continuation(words):
-    return bool(_TEST_CONTINUATION.fullmatch(words.strip(" .,，。!！?？")))
 
 
 def prefers_connect(words, recent_turns=()):
@@ -139,7 +128,7 @@ def follow_up(runtime, payload, principal, chat):
         return None
     bare_request = _BARE_HOTEL_TEST.fullmatch(payload.message.strip(" .,，。!！?？"))
     previous = chat.preceding_hotel()
-    if not bare_request and not (previous and _test_continuation(payload.message)):
+    if not bare_request and not (previous and test_mode_continuation(payload.message)):
         return None
     if not previous and (chat.items or (
         chat.home_generation is not None and payload.continue_home and payload.task_id is None
@@ -159,6 +148,13 @@ def follow_up(runtime, payload, principal, chat):
     )
 
 
+def same_stay_test(chat, words, voice_turn=None):
+    if chat and not chat.attachment_ids and test_mode_continuation(words):
+        if prior := chat.preceding_hotel(voice_turn):
+            return {**prior, "environment": "sandbox"}
+    return None
+
+
 def _production_requested(words):
     return real_fare_requested(words) or bool(re.search(
         r"\b(?:real|live|production) hotel", words, re.I,
@@ -175,13 +171,13 @@ def _sample(words):
     ))
 
 
-def _sandbox_for_turn(words, chat, retained=()):
+def _sandbox_for_turn(words, chat, retained=(), voice_turn=None):
     if _production_requested(words):
         return False
     if _sample(words):
         return True
-    testing = _test_continuation(words)
-    previous = chat.preceding_hotel() if chat else None
+    testing = test_mode_continuation(words)
+    previous = chat.preceding_hotel(voice_turn) if chat else None
     if previous:
         if testing:
             return True
@@ -191,6 +187,10 @@ def _sandbox_for_turn(words, chat, retained=()):
     # Use the latest explicit environment in this hotel discussion.
     continuing_stay = False
     for item in reversed(getattr(chat, "items", ()) or retained):
+        if item.get("tool_context") or (
+            voice_turn and (item.get("voice_stream"), item.get("voice_group")) == voice_turn
+        ):
+            continue
         text = item.get("text", item.get("body", ""))
         if item.get("role") == "assistant":
             continuing_stay = bool(_STAY_DETAILS.search(text) or _HOTEL_TOPIC.search(text))
@@ -202,9 +202,19 @@ def _sandbox_for_turn(words, chat, retained=()):
                     return True
             elif not continuing_stay:
                 break
-            testing = testing or _test_continuation(text)
+            testing = testing or test_mode_continuation(text)
             continuing_stay = False
     return False
+
+
+def property_answer(words, query):
+    """An answer consisting of a hotel name cannot switch a test stay to live prices."""
+    if not query.hotel_name or _production_requested(words):
+        return False
+    compact = words.strip(" .!！。")
+    if re.fullmatch(r"[^，。！？,?!\n]{1,60}(?:酒店|旅[馆館])", compact):
+        return not re.search(r"查|搜|[订訂]|改|价格|價錢|[实實][际際]|官网|官網", compact)
+    return compact.casefold() == query.hotel_name.casefold()
 
 
 def _list(obj, field):
@@ -216,6 +226,23 @@ def supplier_error(payload):
     error = payload.get("error") if isinstance(payload, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
     return code if type(code) is int else None
+
+
+def room_details(room):
+    rates = _list(room, "rates")
+    if len(rates) != 1 or not isinstance(rates[0], dict):
+        return {}
+    rate = rates[0]
+    policy = rate.get("cancellationPolicies")
+    fields = {
+        "room": rate.get("name"),
+        "board": rate.get("boardName"),
+        "refundable_tag": policy.get("refundableTag") if isinstance(policy, dict) else None,
+    }
+    return {
+        name: " ".join(value.split())[:160]
+        for name, value in fields.items() if isinstance(value, str) and value.strip()
+    }
 
 
 class HotelRates:
@@ -230,7 +257,6 @@ class HotelRates:
         with client.stream(method, endpoint, **params) as response:
             if response.status_code in {401, 403}:
                 raise DomainError("HOTEL_NUITEE_ACCESS_REQUIRED", 403)
-            response.raise_for_status()
             body = bytearray()
             for block in response.iter_bytes():
                 if len(body) + len(block) > 8_000_000:
@@ -239,6 +265,7 @@ class HotelRates:
         value = json.loads(body)
         if endpoint == "hotels/rates" and supplier_error(value) == 2001:
             return None
+        response.raise_for_status()
         if not isinstance(value, dict) or not isinstance(value.get("data"), list):
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502)
         return value
@@ -277,24 +304,35 @@ class HotelRates:
                     ):
                         names[ident] = " ".join(label.split())[:120]
                 stay = query.model_dump(mode="json")
-                return version, self._rates(client, names, stay, query.nationality, sandbox)
+                return version, self._rates(
+                    client, names, stay, query.nationality, sandbox,
+                    by_room=bool(query.hotel_name and len(names) == 1),
+                )
         except (httpx.HTTPError, ValueError) as error:
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502) from error
 
-    def refresh_option(self, keys, stay, nationality, option):
+    def property_rates(self, keys, stay, nationality, option):
         try:
             with self._client(keys) as client:
                 rows = self._rates(
                     client, {option["hotel"]: option["name"]}, stay, nationality,
-                    sandbox=True, bookable=True,
+                    sandbox=True, bookable=True, by_room=True,
                 )
         except (httpx.HTTPError, ValueError) as error:
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502) from error
         if not rows:
             raise DomainError("HOTEL_RATE_UNAVAILABLE", 409)
-        return rows[0]
+        return rows
 
-    def _rates(self, client, names, stay, nationality, sandbox, *, bookable=False):
+    def refresh_option(self, keys, stay, nationality, option):
+        rows = self.property_rates(keys, stay, nationality, option)
+        for fresh in rows:
+            if all(not option.get(field) or option[field] == fresh.get(field)
+                   for field in ("room", "board", "refundable_tag")):
+                return fresh
+        raise DomainError("HOTEL_RATE_UNAVAILABLE", 409)
+
+    def _rates(self, client, names, stay, nationality, sandbox, *, bookable=False, by_room=False):
         if not names:
             return []
         rates = self._request(client, "POST", "hotels/rates", json={
@@ -328,17 +366,21 @@ class HotelRates:
                     offer = None
                 if bookable and not offer:
                     continue
-                candidate = {"amount_minor": price, "name": names[ident], "offer": offer, "hotel": ident}
-                previous = prices.get(ident)
-                if not previous or (price, not offer) < (previous["amount_minor"], not previous["offer"]):
-                    prices[ident] = candidate
+                details = room_details(room)
+                candidate = {"amount_minor": price, "name": names[ident], "offer": offer, "hotel": ident, **details}
+                key = (ident, *details.items()) if by_room else (ident,)
+                previous = prices.get(key)
+                if not previous or (sandbox and not offer, price) < (
+                    sandbox and not previous["offer"], previous["amount_minor"]
+                ):
+                    prices[key] = candidate
         return sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"].casefold()))[:5]
 
 
 ERRORS = {
     "HOTEL_PRODUCTION_KEY_REQUIRED": (
-        "查真实酒店房价需要先接入 Nuitée Connect 的生产密钥。",
-        "A Nuitée Connect production key is required for real hotel prices.",
+        "真实房价需要 Nuitée Connect 生产密钥。行程已保留，说「走一遍测试」就能按原条件查测试房价。",
+        "Live prices require a Nuitée Connect production key. Say “use the sandbox” to check the same stay with test rates.",
     ),
     "HOTEL_SANDBOX_REQUIRED": ("这台设备还没接入 Nuitée 沙盒。", "The Nuitée sandbox has not been connected on this desk."),
     "HOTEL_NUITEE_ACCESS_REQUIRED": ("Nuitée 拒绝了酒店查询，请核对该环境的权限。", "Nuitée denied the hotel lookup. Check the key and access for that environment."),
@@ -347,23 +389,124 @@ ERRORS = {
 }
 
 
-def present(runtime, principal, payload, request, *, chat=None, key=None):
+def review_option(runtime, principal, chat, ident, choice, zh):
+    service = runtime.hotel_checkouts
+    view = service.view(principal, chat.id, ident)
+    options = view["options"]
+    current = [o for o in options if not o.get("withdrawn") and o["number"] != view.get("unavailable_option")]
+    refundable = [o for o in current if o.get("refundable_tag") == "RFN"]
+    if view["state"] not in {"offers", "review"}:
+        message = (
+            "这笔测试预订已有付款流程，请查看原订单。" if zh
+            else "This test stay already has a payment in progress or a receipt. Check its original order."
+        )
+    elif not current and choice.action != "inspect":
+        message = ("这组报价都已失效。可以在原酒店卡换日期，或重查原日期。" if zh else
+                   "These rates are no longer available. Change or recheck the stay dates on the hotel card.")
+    elif choice.action == "lowest_refundable" and not refundable:
+        message = ("这组报价中没有明确标注可退款的房型。还没有选择房间。" if zh else
+                   "None of these rates is marked refundable. No new room was selected.")
+    elif choice.action == "reopen":
+        if view["state"] == "review":
+            message = ("已找回上次选定的测试房型、价格和条款。" if zh else
+                       "I found the room, price and terms you selected for this test stay.")
+        else:
+            message = ("可以用测试卡。先选一个房型，我会核对总价。" if zh else
+                       "A test card is available. Choose a room so I can check the total.")
+    elif choice.action == "compare":
+        cheapest = current[0]
+        total = f"HK${cheapest['amount_minor'] / 100:,.2f}"
+        number = options.index(cheapest) + 1
+        message = (
+            f"还有 {len(current)} 项可核价，第 {number} 项的住宿总价最低，{total}。"
+            if zh else
+            f"Of {len(current)} rates left to check, option {number} has the lowest stay total at {total}."
+        )
+        if refundable:
+            position = options.index(refundable[0]) + 1
+            extra = refundable[0]["amount_minor"] - cheapest["amount_minor"]
+            difference = f"HK${extra / 100:,.2f}"
+            if position == number:
+                message += ("这项标注可按条款退款，核价后查看取消费。" if zh else
+                            " It is conditionally refundable. Recheck for cancellation fees.")
+            else:
+                message += (f"其中可按条款退款的最低价是第 {position} 项，多 {difference}。" if zh else
+                            f" The lowest refundable rate is option {position}, {difference} more.")
+    else:
+        if choice.action == "inspect":
+            index = choice.number - 1
+        else:
+            index = options.index(refundable[0] if choice.action == "lowest_refundable" else current[0])
+        if index >= len(options):
+            message = (f"这次有 {len(options)} 个选项，请按列表上的序号选择。" if zh else
+                       f"There are {len(options)} options. Which one did you mean?")
+            return {**reply(message), "hotel_checkout": view}
+        selected = options[index]
+        started = monotonic()
+        try:
+            view = service.select(principal, chat.id, ident, view["version"], selected["number"])
+        except DomainError as error:
+            if error.code not in {
+                "HOTEL_RATE_UNAVAILABLE", "HOTEL_RATES_UNAVAILABLE", "HOTEL_REVIEW_CHANGED",
+                "HOTEL_CHECKOUT_UNVERIFIED", "HOTEL_REFRESH_NATIONALITY_REQUIRED",
+                "FLIGHT_SUPPLIER_RECEIPT_UNVERIFIED", "FLIGHT_NUITEE_REQUEST_FAILED",
+            }:
+                raise
+            note_tool("nuitee_hotel_prebook", error.code, duration_ms=round((monotonic() - started) * 1000))
+            return reply(
+                "暂时核实不到这家酒店的总价，请在原卡重新核价或选择其他酒店。" if zh else
+                "I couldn’t verify this hotel’s total. Recheck its rate or select another hotel on the original card.",
+                clarify=True,
+            )
+        if view.get("unavailable_option"):
+            note_tool("nuitee_hotel_prebook", "HOTEL_RATE_UNAVAILABLE",
+                      duration_ms=round((monotonic() - started) * 1000))
+            checkin = view["stay"]["checkin"]
+            message = (f"{checkin} 入住的第 {index + 1} 项已失效。可以另选房型或更改日期。" if zh else
+                       f"Option {index + 1} for {checkin} is no longer available. Choose another rate or change the dates.")
+            return {**reply(message), "hotel_checkout": view}
+        note_tool("nuitee_hotel_prebook", "ok", duration_ms=round((monotonic() - started) * 1000))
+        quote = view["quote"]
+        total = f"HK${quote['amount_minor'] / 100:,.2f}"
+        message = (
+            f"第 {index + 1} 项的测试总价是 {total}。"
+            if zh else f"Option {index + 1} has a verified test total of {total}."
+        )
+    return {**reply(message), "hotel_checkout": view}
+
+
+def present(runtime, principal, payload, request, *, chat=None, key=None, voice_turn=None):
     runtime.personal_context.require_visible(principal)
     query = HotelRateQuery.model_validate(request)
     zh = language_for(payload.message, payload.language) == "zh"
-    if query.environment is None:
-        # Older Function results lack mode. Reuse the authorized context for these receipts.
+    if test_mode_continuation(payload.message):
+        previous = same_stay_test(chat, payload.message, voice_turn)
+        if not previous:
+            return reply("你想测试哪项服务？" if zh else "Which service would you like to try?", clarify=True)
+        query = HotelRateQuery.model_validate(previous)
+    elif _sample(payload.message):
+        query.environment = "sandbox"
+    elif _production_requested(payload.message) and not re.search(
+        r"测试|測試|模拟|模擬|沙[盒箱]|演示|演[练練]|\b(?:test|sandbox|demo|rehearsal)\b", payload.message, re.I
+    ):
+        query.environment = "production"
+    elif query.environment is None or (
+        query.environment == "production" and property_answer(payload.message, query)
+    ):
+        # A model can fill in a default of production while soliciting a hotel
+        # name. Preserve the explicitly selected mode for that narrow answer.
         retained = (
             runtime.home_history.provider_turns(principal, "text")
             if chat and not chat.items and chat.home_generation is not None
             and payload.continue_home and payload.task_id is None else ()
         )
-        query.environment = "sandbox" if _sandbox_for_turn(payload.message, chat, retained) else "production"
+        testing = _sandbox_for_turn(payload.message, chat, retained, voice_turn)
+        query.environment = "sandbox" if testing else "production"
     sandbox = query.environment == "sandbox"
     if query.checkin < runtime.store.clock().astimezone(zone_of(runtime)).date():
         return reply("请提供尚未过去的入住日期。" if zh else "Please give a check-in date that is still ahead.", clarify=True)
     if chat and key:
-        chat.hotel_turn = key, query.model_dump(mode="json")
+        chat.hotel_turn = voice_turn or key, query.model_dump(mode="json")
     started = monotonic()
     try:
         version, options = runtime.hotel_rates.search(query, sandbox=sandbox)
@@ -386,16 +529,18 @@ def present(runtime, principal, payload, request, *, chat=None, key=None):
     dates = f"{query.checkin.isoformat()} → {query.checkout.isoformat()}"
     party = f"1 间房 · {query.adults} 位成人" if zh else f"1 room · {query.adults} adult(s)"
     lines = [f"{label} · {query.city.strip()} · {dates} · {party}"]
-    lines.extend(f"{option['name']} · HK${option['amount_minor'] / 100:,.2f}" for option in options)
+    bookable = [row for row in options if row["offer"]] if sandbox and chat and key else []
+    lines.extend(
+        f"{i}. {option['name']}{' · ' + option['room'] if option.get('room') else ''} · HK${option['amount_minor'] / 100:,.2f}"
+        for i, option in enumerate(bookable or options, start=1)
+    )
     lines.append("这是查询报价。房型、税费和退改条款以预订核价为准。" if zh else
                  "These are search quotes. Confirm room type, fees and cancellation terms at prebooking.")
     result = reply("\n\n".join(lines))
-    if sandbox and chat and key:
-        bookable = [row for row in options if row["offer"]]
-        if bookable:
-            result["hotel_checkout"] = runtime.hotel_checkouts.attach(
-                principal, chat, key, query, version, bookable,
-            )
+    if bookable:
+        result["hotel_checkout"] = runtime.hotel_checkouts.attach(
+            principal, chat, key, query, version, bookable,
+        )
     return result
 
 

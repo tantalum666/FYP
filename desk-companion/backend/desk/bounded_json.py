@@ -37,6 +37,7 @@ def bounded_json_request(
     *,
     headers,
     json_body=None,
+    form_body=None,
     params=None,
     clock=None,
     deadline=None,
@@ -56,6 +57,7 @@ def bounded_json_request(
         endpoint,
         headers={**headers, "Accept-Encoding": "identity"},
         json=json_body,
+        data=form_body,
         params=params,
     ) as response:
         if not response.is_success:

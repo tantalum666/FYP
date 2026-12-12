@@ -16,6 +16,7 @@ from . import agency_aftercare, agency_cancellation, agency_checkout, cancelled_
 from .agency_card import AgencyTestCard
 from .nuitee_sandbox import AGENCY_SETTLEMENT, NAME as NUITEE, PRODUCTION, NuiteeProductionRates, NuiteeSandbox
 from .timetable import departure_day
+from .fare_lookups import FareLookups
 from .nuitee_travellers import FIXTURES, display_name
 
 
@@ -76,6 +77,22 @@ class LiveFlightCheckouts(ChatReviews):
         self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
         merchant = runtime.shop_orders.classroom_provider
         self.agency_card = AgencyTestCard(merchant) if merchant else None
+        self.lookups = None
+
+    def start_lookups(self):
+        if self.lookups is None:
+            self.lookups = FareLookups(self)
+
+    def stop_lookups(self):
+        if self.lookups:
+            self.lookups.close()
+            self.lookups = None
+
+    def _request_rates(self, principal, chat_id, row, *, start_only=False):
+        if self.lookups and row.get("provider") in {NUITEE, PRODUCTION}:
+            self.lookups.start(row, self.owner(principal), chat_id)
+        else:
+            market_search.poll(self, principal, row, start_only=start_only)
 
     @property
     def test_purchase_available(self):
@@ -140,6 +157,7 @@ class LiveFlightCheckouts(ChatReviews):
             # _write_row checks the current login, privacy scope and original serial.
             if fields.get("approved_minor") is not None and row.get("settlement")==AGENCY_SETTLEMENT:
                 self.runtime.price_watches.claim_purchase(db,"air",row)
+            row.pop("published_counts", None)
             row.update(fields, version=row["version"] + 1)
             self._write_row(db, row)
         return row
@@ -263,6 +281,26 @@ class LiveFlightCheckouts(ChatReviews):
         auth = getattr(self.runtime, "letsfg_auth", None)
         return auth.account() if auth else {"connected": False}
 
+    def add_missing_baggage(self, principal, chat, ident, weight):
+        """A late voice clause can refine only the original, unselected read."""
+        with self.lock:
+            row = self._get(ident, self.owner(principal), chat.id)
+            market = row.get("market")
+            if (not market or market.get("checked_bag_kg") or row.get("selected") is not None
+                    or not row.get("active") or row.get("approved_minor") is not None
+                    or row.get("card_session") or row.get("price_watch_origin")
+                    or row.get("provider") not in {NUITEE, PRODUCTION}
+                    or row["state"] not in {"searching", "offers", "market_empty"}
+                    or row.get("task_id") != chat.task_id
+                    or self.runtime.voice.conversations.entries.get(chat.id) is not chat
+                    or not row.get("account_version") or self._account(row).get("version") != row["account_version"]):
+                return None
+            request = market_search.MarketFlightRequest.model_validate({**market, "checked_bag_kg": weight})
+            self._write(principal, row, **market_search.initial(request, self.store.clock()), state="searching",
+                        source=None, seller_check=None, seller_history=[], reason=None)
+            self._request_rates(principal, chat.id, row, start_only=True)
+            return self._view(row)
+
     def start_market(
         self, principal, chat, arguments, key, *, provider=None, agency=False,
         price_watch_origin=None, validate_source=None, start_only=False,
@@ -291,7 +329,7 @@ class LiveFlightCheckouts(ChatReviews):
             if row["state"] not in PAYMENT_STATES and not self._sync_source(principal, row):
                 return self._view(row)
             if row["state"] == "searching" and row["version"] == 1:
-                market_search.poll(self, principal, row, start_only=start_only)
+                self._request_rates(principal, chat.id, row, start_only=start_only)
             return self._view(row)
 
     @staticmethod
@@ -358,6 +396,7 @@ class LiveFlightCheckouts(ChatReviews):
                 for route in row.get("route_searches", [])
             ]} if row.get("market") else {}),
             "provider": row.get("provider", "letsfg"),
+            **({"authorization_only": True} if nuitee_checkout.hosted_test_authorized(row) else {}),
             **({"test_travellers": party} if party else {}),
             **issued_calendar.display(self, row),
             **cancelled_calendar.display(self,row),
@@ -673,9 +712,13 @@ class LiveFlightCheckouts(ChatReviews):
             state = "review" if self._payable(row, offer) else "seller_only"
             if row.get("provider") == PRODUCTION:
                 state = "quote_verified" if state == "review" else "seller_only"
+            enrolment = {}
+            if state == "review" and row.get("settlement") == AGENCY_SETTLEMENT and self.agency_card:
+                enrolment["merchant_enrolment"] = self.agency_card.enrolment()
             self._write(
                 principal,
                 row,
+                **enrolment,
                 state=state,
                 selected=number,
                 source=source,
@@ -775,6 +818,10 @@ class LiveFlightCheckouts(ChatReviews):
                 if action == "status":
                     return self._view(row)
                 raise DomainError("FLIGHT_LETSFG_RETIRED", 409)
+            if (action == "status" and row["version"] != version and row.get("market")
+                    and row["state"] not in PAYMENT_STATES and self.lookups
+                    and row.get("provider") in {NUITEE, PRODUCTION}):
+                return self._view(row)
             if action in {"fare_price","fare_duration","fare_both"}:
                 if row["version"] != version:
                     raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED",409)
@@ -789,7 +836,14 @@ class LiveFlightCheckouts(ChatReviews):
                 return agency_cancellation.reconcile(self, principal, row, settle=False)
             if action == "status" and row["state"] in PAYMENT_STATES:
                 return self._read_payment(principal, row)
-            if row["version"] != version or row["state"] in PAYMENT_STATES or not row.get("active"):
+            # Only reprice an option already visible at that version. Any
+            # refresh, selection or payment invalidates all earlier positions.
+            stable_position = (
+                action == "select" and row["state"] in {"searching", "offers"}
+                and number is not None and 1 <= number <= row.get("published_counts", {}).get(str(version), 0)
+            )
+            if ((row["version"] != version and not stable_position)
+                    or row["state"] in PAYMENT_STATES or not row.get("active")):
                 raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)
             if not self._sync_source(principal, row) and not (
                 row.get("market") and action == "search" and self._account(row).get("connected")
@@ -805,7 +859,7 @@ class LiveFlightCheckouts(ChatReviews):
                     request = market_search.MarketFlightRequest.model_validate(row["market"])
                     self._write(principal, row, **market_search.initial(request, self.store.clock()), state="searching",
                                 source=None, seller_check=None, seller_history=[], reason=None)
-                market_search.poll(self, principal, row)
+                self._request_rates(principal, chat, row)
                 return self._view(row)
             if row.get("provider") in {NUITEE, PRODUCTION} and action in {"verify_seller", "verify_original"}:
                 raise DomainError("FLIGHT_LIVE_REVIEW_CHANGED", 409)

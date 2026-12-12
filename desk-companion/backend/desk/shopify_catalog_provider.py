@@ -1,6 +1,8 @@
 """Read current offers from the official Shopify Global Catalog MCP endpoint."""
 
-from urllib.parse import urlsplit
+from dataclasses import dataclass
+from decimal import Decimal
+from urllib.parse import unquote, urlsplit
 import ipaddress
 import re
 import time
@@ -15,6 +17,7 @@ from .store import DomainError
 
 
 ENDPOINT = "https://catalog.shopify.com/api/ucp/mcp"
+IMAGE_ROOT = "https://cdn.shopify.com/s/files/"
 PROFILE = "https://cdn.jsdelivr.net/gh/tantalum666/FYP@07ad3b77b73210cefd6db269b493ce7b2d1d4a1a/desk-companion/integrations/shopify/agent-profile.json"
 VERSION = "2026-08-25"
 PUBLIC_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
@@ -45,16 +48,42 @@ DENIED = re.compile(
 )
 
 
+def money_unit(currency):
+    return Decimal(1) if currency in {"JPY", "KRW"} else Decimal("0.01")
+
+
 class CatalogQuery(StrictModel):
     query: str = Field(
         min_length=1, max_length=150, description="Only product keywords supplied by the buyer."
     )
     country: str = Field(default="HK", pattern=r"^[A-Z]{2}$")
     currency: str = Field(default="HKD", pattern=r"^[A-Z]{3}$")
-    max_unit_minor: int | None = Field(default=None, strict=True, gt=0, le=10**9)
+    max_unit_minor: int | None = Field(
+        default=None, strict=True, gt=0, le=10**9, description="Explicit per-item limit in currency minor units.",
+    )
+    max_total_minor: int | None = Field(
+        default=None, strict=True, gt=0, le=10**10,
+        description="Budget for the entire quantity in minor units. Shipping and taxes still need checkout.",
+    )
     quantity: int | None = Field(default=None, strict=True, ge=1, le=99)
+    test_checkout: bool | None = Field(
+        default=None, strict=True,
+        description="True only when the buyer requests a test payment. This flag stays on the desk.",
+    )
     color: str | None = Field(default=None, min_length=1, max_length=50)
     size: str | None = Field(default=None, min_length=1, max_length=50)
+
+    def unit_limit(self, quantity=None):
+        bounds = []
+        if self.max_unit_minor is not None:
+            bounds.append(self.max_unit_minor)
+        if self.max_total_minor is not None:
+            bounds.append(self.max_total_minor // (quantity or self.quantity or 1))
+        return min(bounds, default=None)
+
+    def within_budget(self, offer, quantity=None):
+        limit = self.unit_limit(quantity)
+        return limit is None or (offer["currency"] == self.currency and offer["amount_minor"] <= limit)
 
     @field_validator("query", "color", "size")
     @classmethod
@@ -80,7 +109,7 @@ class CatalogQuery(StrictModel):
 
 TOOL = {
     "name": "public_shop_search",
-    "description": "Find real retail product offers in the official Shopify Global Catalog for a buyer who asks for public or real products. Send only product keywords and the requested market and currency. A unit-price ceiling applies to the item, delivery and tax remain to be quoted. The owner reviews the original seller. This tool never creates a cart or places an order.",
+    "description": "Search and compare Shopify merchants. Send only product keywords, market, quantity, color, size and explicit budget. Distinguish a total budget for all items from a per-unit budget. Use English option labels. Delivery and tax require a separate quote. This search cannot place an order.",
     "parameters": CatalogQuery.model_json_schema(),
 }
 
@@ -142,36 +171,116 @@ def seller_link(value, product_url, merchant_host=None):
     return None
 
 
+_ATTRIBUTE = {
+    "color": "color", "colour": "color", "颜色": "color", "顏色": "color",
+    "size": "size", "尺码": "size", "尺碼": "size", "尺寸": "size",
+    "internal storage capacity": "capacity", "storage capacity": "capacity",
+    "capacity": "capacity", "容量": "capacity", "存储容量": "capacity", "儲存容量": "capacity",
+}
+_FLASH_STORAGE = re.compile(
+    r"u\s*[盘盤]|[随隨]身碟|[储儲]存卡|存[储儲]卡|[记記][忆憶]卡|"
+    r"\b(?:usb(?:[- ]?(?:type[- ]?)?[ac])?|flash drive|thumb drive|pen drive|memory (?:card|stick)|(?:micro)?sd(?: card)?)\b",
+    re.I,
+)
+_CAPACITY = re.compile(r"(?<![\d.])([1-9]\d{0,5})\s*([gmt]b)(?![a-z]|\s*/\s*s)", re.I)
+
+
+def capacities(text):
+    return {n + unit.upper() for n, unit in _CAPACITY.findall(unicodedata.normalize("NFKC", text))}
+
+
+def requested_storage(query):
+    if not _FLASH_STORAGE.search(query.query):
+        return None
+    sizes = capacities(query.query + " " + (query.size or ""))
+    return next(iter(sizes)) if len(sizes) == 1 else None
+
+
 def variant_options(raw):
     options = raw.get("options")
     if not isinstance(options, list):
         return {}
     return {
-        name.casefold(): value
+        field: value
         for option in options
         if isinstance(option, dict)
         and (name := label(option.get("name")))
-        and name.casefold() in {"color", "size"}
+        and (field := _ATTRIBUTE.get(name.casefold()))
         and (value := label(option.get("label")))
     }
 
 
 def option_value(name, value):
     normalized = unicodedata.normalize("NFKC", value).casefold().strip()
-    if name == "size" and normalized in {"x-large", "x large", "extra large"}:
-        return "xl"
-    if name == "color" and normalized in {"白色", "纯白", "純白", "pure white"}:
-        return "white"
-    return normalized
+    if name == "size" and normalized in {"xl", "x-large", "x large", "extra large"}:
+        return "XL"
+    if name == "color" and normalized in {"白", "白色", "纯白", "純白", "纯白色", "純白色", "pure white", "white"}:
+        return "White"
+    return unicodedata.normalize("NFKC", value).strip()
 
 
-def matches_options(raw, query):
+def filter_attributes(query):
+    # The catalogue applies filters before we can inspect a variant. Send the
+    # same canonical option that we will verify on both read paths.
+    attributes = []
+    for name in ("color", "size"):
+        value = getattr(query, name)
+        if not value or (name == "size" and requested_storage(query) and capacities(value)):
+            continue
+        attributes.append({"name": name.title(), "values": [option_value(name, value)]})
+    return attributes
+
+
+_SHIRT = re.compile(r"\b(?:t[\s-]?shirts?|tees?)\b|[Tt][恤裇]", re.I)
+_MULTIPACK = re.compile(r"\b(\d{1,2})[\s-]*(?:pack|pcs?|pieces?)\b|\bpack of (\d{1,2})\b|(\d{1,2})件[装裝]", re.I)
+
+
+def pack_size(text):
+    match = _MULTIPACK.search(text)
+    return int(next(filter(None, match.groups()))) if match else None
+
+
+def matches_options(raw, query, product=None):
     values = variant_options(raw)
+    if _SHIRT.search(query.query):
+        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
+        # Two individually priced T-shirts are not two three-packs. Retain
+        # explicit multipack searches without treating XL numbers as pack sizes.
+        if (pack_size(title) or 1) != (pack_size(query.query) or 1):
+            return False
+    if storage := requested_storage(query):
+        # Marketplace titles may advertise several capacities while the
+        # selected SKU is just one. A variant option is stronger evidence.
+        specific = values.get("capacity")
+        if not specific and capacities(values.get("size", "")):
+            specific = values["size"]
+        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
+        if capacities(specific or title) != {storage}:
+            return False
     return all(
-        option_value(name, values.get(name, "")) == option_value(name, expected)
+        option_value(name, values.get(name, "")).casefold() == option_value(name, expected).casefold()
         for name in ("color", "size")
         if (expected := getattr(query, name)) is not None
+        and not (name == "size" and storage and capacities(expected))
     )
+
+
+def product_image(item):
+    media = item.get("media")
+    if not isinstance(media, list):
+        return None
+    for entry in media:
+        if not isinstance(entry, dict) or entry.get("type") != "image":
+            continue
+        url = public_link(entry.get("url"))
+        if not url or not url.startswith(IMAGE_ROOT):
+            continue
+        path = unquote(urlsplit(url).path)
+        if "\\" in path or any(part in {".", ".."} for part in path.split("/")):
+            continue
+        if path.lower().endswith((".jpeg", ".jpg", ".png", ".webp", ".avif", ".gif")):
+            return url
+    return None
 
 
 def merchant_variant(product, raw):
@@ -227,22 +336,22 @@ def merchant_variant(product, raw):
         if (rating.get("scale_max") == 5 and type(value) in {int, float}
                 and 0 <= value <= 5 and type(count) is int and count > 0):
             candidate["rating"] = {"value": value, "count": count}
-    media = product.get("media") if isinstance(product.get("media"), list) else []
-    image = next(
-        (
-            public_link(m.get("url"))
-            for m in media
-            if isinstance(m, dict)
-            and m.get("type") == "image"
-            and public_link(m.get("url"))
-            and urlsplit(m["url"]).hostname == "cdn.shopify.com"
-        ),
-        None,
-    )
+    image = product_image(raw) or product_image(product)
     if image:
         candidate["image"] = image
     # The checkout URL is released to the buyer only following a current lookup of this exact seller and variant.
     return {"ids": tuple(keys), "offer": candidate, "checkout": checkout, "domain": domain}
+
+
+PAGE_SIZE = 32
+MAX_OFFERS = 512
+
+
+@dataclass(frozen=True)
+class CatalogPage:
+    rows: list
+    scanned: int
+    cursor: str | None
 
 
 class GlobalCatalog:
@@ -267,6 +376,7 @@ class GlobalCatalog:
                 follow_redirects=False,
                 transport=self.transport,
                 headers={"Accept-Encoding": "identity"},
+                timeout=httpx.Timeout(15, connect=5),
             ) as client:
                 result = bounded_json_request(
                     client,
@@ -274,7 +384,7 @@ class GlobalCatalog:
                     ENDPOINT,
                     headers={
                         "Accept": "application/json, text/event-stream",
-                        "User-Agent": "FYP-Alice-Catalog/1",
+                        "User-Agent": "Alice-Journeys-Catalog/1",
                     },
                     json_body=request,
                     max_bytes=1_000_000,
@@ -310,52 +420,66 @@ class GlobalCatalog:
         }
 
     def search(self, query, language):
+        return self.search_page(query, language).rows
+
+    def search_page(self, query, language, cursor=None):
         filters = {"available": True, "ships_to": {"country": query.country}}
-        attributes = [
-            {"name": name.title(), "values": [value]}
-            for name in ("color", "size") if (value := getattr(query, name))
-        ]
+        attributes = filter_attributes(query)
         if attributes:
             filters["attributes"] = attributes
-        if query.max_unit_minor is not None:
-            filters["price"] = {"max": query.max_unit_minor}
+        if (limit := query.unit_limit()) is not None:
+            filters["price"] = {"max": limit}
+        keywords = query.query
+        if (storage := requested_storage(query)) and not capacities(keywords):
+            keywords = f"{keywords} {storage}"
         data = self.call(
             "search_catalog",
             {
-                "query": query.query,
+                "query": keywords,
                 "context": self.context(query, language),
                 "filters": filters,
                 "view": "compact",
-                "pagination": {"limit": 5},
+                "pagination": {"limit": PAGE_SIZE, **({"cursor": cursor} if cursor else {})},
             },
         )
         products = data.get("products")
-        if not isinstance(products, list):
+        page = data.get("pagination", {})
+        if not isinstance(products, list) or len(products) > PAGE_SIZE or not isinstance(page, dict):
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        if type(page.get("has_next_page", False)) is not bool:
+            raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
+        next_cursor = page.get("cursor") if page.get("has_next_page") else None
+        if page.get("has_next_page") and (
+            not isinstance(next_cursor, str) or not next_cursor.strip()
+            or len(next_cursor) > 8192 or next_cursor == cursor
+        ):
             raise DomainError("SHOPIFY_CATALOG_UNVERIFIED", 502)
         seen = set()
         result = []
-        for product in products[:5]:
+        for product in products:
             variants = product.get("variants") if isinstance(product, dict) else None
             if not isinstance(variants, list):
                 continue
+            sellers = set()
             for raw in variants:
                 candidate = merchant_variant(product, raw)
-                if not candidate or candidate["ids"][1:] in seen:
+                if (not candidate or candidate["ids"][1:] in seen
+                        or candidate["ids"][2] in sellers):
                     continue
-                if not matches_options(raw, query):
+                if not matches_options(raw, query, product):
                     continue
                 offer = candidate["offer"]
                 if offer["available"] is not True:
                     continue
-                if query.max_unit_minor is not None and (
-                    offer["currency"] != query.currency
-                    or offer["amount_minor"] > query.max_unit_minor
-                ):
+                if not query.within_budget(offer):
                     continue
                 seen.add(candidate["ids"][1:])
+                sellers.add(candidate["ids"][2])
                 result.append(candidate)
-                break
-        return result
+        # Preserve relevance within each currency group and keep other sellers
+        # from the same product cluster visible.
+        result.sort(key=lambda item: item["offer"]["currency"] != query.currency)
+        return CatalogPage(result, len(products), next_cursor)
 
     def inspect(self, selected, query, language):
         _, variant_id, seller_id = selected["ids"]
@@ -373,6 +497,6 @@ class GlobalCatalog:
             return None
         for raw in product["variants"]:
             item = merchant_variant(product, raw)
-            if item and item["ids"][1:] == (variant_id, seller_id) and matches_options(raw, query):
+            if item and item["ids"][1:] == (variant_id, seller_id) and matches_options(raw, query, product):
                 return item
         return None

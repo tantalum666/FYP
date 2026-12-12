@@ -1,6 +1,8 @@
 """The selected travel supplier fences old approvals and keeps both Nuitée environments distinct."""
 
 import json
+from threading import Event
+from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
 import httpx
@@ -14,10 +16,95 @@ from test_classroom_flight import AgencyAir, Merchant
 from test_market_flight_conversation import send
 from test_nuitee_card import NOW, QUERY
 from desk.flight_booking.agency_card import AgencyTestCard
+from session_protocol_fixture import install_session_protocol
+from test_home_continuity import preferences
 
 
 WORDS = "帮我查4月19日香港飞北京首都，单程，1人，20公斤托运行李"
 PATH = "/api/assistant/flight-checkouts/"
+
+
+@pytest.mark.parametrize("forget", [False, True])
+def test_desk_search_returns_before_supplier_and_keeps_visible_positions(tmp_path, monkeypatch, forget):
+    client, runtime = opened(tmp_path, monkeypatch)
+    service = runtime.live_flight_checkouts
+    service.nuitee.keys = {"private": "sand_" + "s" * 22, "public": "pk_test_" + "p" * 22}
+    service.agency_card = AgencyTestCard(Merchant())
+    started = {code: Event() for code in ("PEK", "PKX")}
+    release = Event()
+    requests = []
+
+    def supplier(request):
+        assert request.url.path.endswith("/flights/rates")
+        destination = json.loads(request.content)["legs"][0]["destination"]
+        requests.append(destination)
+        started[destination].set()
+        if destination == "PEK":
+            assert release.wait(6)
+        air = AgencyAir()
+        air.price = 800 if destination == "PEK" else 1200
+        offer = air.raw()
+        offer["segments"][0]["destinationCode"] = destination
+        offer.update(searchId="cached-search", offerId="cached-offer")
+        return httpx.Response(200, json={"data": [{
+            "searchId": offer["searchId"],
+            "journeys": [{"segments": offer["segments"], "offers": [offer]}],
+        }]})
+
+    service.nuitee.transport = httpx.MockTransport(supplier)
+    service.start_lookups()
+    try:
+        first = send(client, "帮我查测试机票", "intro")
+        chat = first["conversation_id"]
+        message = "香港去北京，4月19号出发，单程，一位成人，15公斤行李"
+        result = send(client, message, "trip", chat)["live_flight_checkout"]
+        assert result["state"] == "searching" and not result["choices"]
+        assert all(done.wait(2) for done in started.values())
+        path = PATH + result["id"]
+        owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+
+        def progress():
+            return client.post(path + "/actions", json={
+                "conversation_id": chat, "version": result["version"], "action": "status",
+            }).json()
+
+        end = monotonic() + 4
+        partial = progress()
+        while not partial["choices"] and monotonic() < end:
+            sleep(.02)
+            partial = progress()
+        assert partial["state"] == "searching"
+        assert partial["choices"][0]["outbound"][0]["destination"] == "PKX"
+        assert send(client, message, "trip", chat)["live_flight_checkout"]["id"] == result["id"]
+        if forget:
+            service.forget_chat(owner, chat)
+        release.set()
+        while service.lookups.pending and monotonic() < end:
+            sleep(.02)
+        assert not service.lookups.pending and sorted(requests) == ["PEK", "PKX"]
+        if forget:
+            assert client.get(path, params={"conversation_id": chat}).status_code == 404
+            return
+        complete = progress()
+        assert complete["state"] == "offers"
+        assert [o["outbound"][0]["destination"] for o in complete["choices"]] == ["PKX", "PEK"]
+        assert complete["choices"][0]["total_minor"] > complete["choices"][1]["total_minor"]
+        selected = []
+        monkeypatch.setattr(service, "_refresh_offer", lambda who, row, n: selected.append(
+            row["offers"][n - 1]["outbound"][0]["destination"]
+        ))
+        select = {"conversation_id": chat, "version": partial["version"], "action": "select"}
+        assert client.post(path + "/actions", json={**select, "number": 2}).status_code == 409
+        assert client.post(path + "/actions", json={**select, "number": 1}).status_code == 200
+        assert selected == ["PKX"]
+        assert client.post(path + "/actions", json={
+            **select, "action": "search", "version": complete["version"],
+        }).status_code == 200
+        assert client.post(path + "/actions", json={**select, "number": 1}).status_code == 409
+        assert selected == ["PKX"]
+    finally:
+        release.set()
+        service.stop_lookups()
 
 
 def opened(tmp_path, monkeypatch):
@@ -30,7 +117,111 @@ def opened(tmp_path, monkeypatch):
     return client, app.state.runtime
 
 
-def test_retired_supplier_cannot_search_or_reconnect_and_sandbox_stays_explicit(tmp_path, monkeypatch):
+def test_late_voice_bag_condition_replaces_only_the_unselected_search(tmp_path, monkeypatch):
+    from desk import offer_review, voice_commerce
+    from desk.conversation import memory_context
+
+    client, runtime = opened(tmp_path, monkeypatch)
+    service = runtime.live_flight_checkouts
+    service.nuitee.keys = {"private": "sand_" + "s" * 22, "public": "pk_test_" + "p" * 22}
+    service.agency_card = AgencyTestCard(Merchant())
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.open(owner, memory_context(runtime, True)[0])
+    initial, final, release = Event(), Event(), Event()
+    def rates(request):
+        assert request.url.path.endswith("/flights/rates")
+        first = not initial.is_set()
+        if first:
+            initial.set()
+            assert release.wait(8)
+        else:
+            final.set()
+        air = AgencyAir()
+        air.price = 400 if first else 1200
+        offer = air.raw()
+        offer.update(searchId="receipt", offerId="stale" if first else "current")
+        return httpx.Response(200, json={"data": [{
+            "searchId": "receipt", "journeys": [{"segments": offer["segments"], "offers": [offer]}],
+        }]})
+    service.nuitee.transport = httpx.MockTransport(rates)
+    service.start_lookups()
+    try:
+        words = "先演练一下，帮我查机票，四月十九号从香港飞北京。"
+        group = ("line", 1)
+        chat.append_voice_fragment("user", words, *group)
+        query = {**QUERY, "checked_bag_kg": 0, "environment": "sandbox"}
+        event, _ = voice_commerce.prepare(
+            runtime, owner, chat, "voice-no-bag", {"market_flight_request": query}, words, "zh",
+            voice_turn=group,
+        )
+        offer_review.remember(chat, event, voice_turn=group)
+        before = event["live_flight_checkout"]
+        assert initial.wait(3)
+        extra = "，单程，要托运二十公斤的行李。"
+        chat.append_voice_fragment("user", extra, *group)
+        assert not voice_commerce.late_baggage(runtime, owner, chat, extra, ("line", 2))
+        updated = voice_commerce.late_baggage(runtime, owner, chat, words + extra, group)
+        assert final.wait(3)
+        assert updated["id"] == before["id"] and updated["version"] > before["version"]
+        assert updated["market"]["checked_bag_kg"] == 20
+        release.set()
+        until = monotonic() + 5
+        while service.lookups.pending and monotonic() < until:
+            sleep(.02)
+        card = service.view(owner, chat.id, before["id"])
+        assert card["state"] == "offers" and len(card["choices"]) == 1
+        assert card["choices"][0]["total_minor"] == 120000
+        assert not voice_commerce.late_baggage(runtime, owner, chat, extra, group)
+        assert client.post(PATH + card["id"] + "/actions", json={
+            "conversation_id": chat.id, "version": before["version"], "action": "select", "number": 1,
+        }).status_code == 409
+        assert not client.get("/api/assistant/purchases").json()["purchases"]
+    finally:
+        release.set()
+        service.stop_lookups()
+
+
+def test_flight_history_keeps_the_request_but_only_the_original_login_reopens_it(tmp_path, monkeypatch):
+    c, runtime = opened(tmp_path, monkeypatch)
+    model = install_session_protocol(runtime)
+    preferences(c).raise_for_status()
+    service = runtime.live_flight_checkouts
+    air, merchant = AgencyAir(), Merchant()
+    service.nuitee.keys = {"private": "sand_" + "s" * 22, "public": "pk_test_" + "p" * 22}
+    service.nuitee.transport = httpx.MockTransport(air.handle)
+    service.agency_card = AgencyTestCard(merchant)
+    first = send(c, "帮我查测试机票", "ask")
+    chat = first["conversation_id"]
+    request = "香港去北京首都，19号出发，单程，一位成人，15公斤行李"
+    found = send(c, request, "input", chat)
+    ident = found["live_flight_checkout"]["id"]
+    model.next_calls = [("review_current_offer", {"category": "flight", "action": "compare"})]
+    comparison = send(c, "时间跟钱都算上，刚才这几趟你怎么排？", "rank", chat)
+    assert comparison["live_flight_checkout"]["id"] == ident
+    assert comparison["live_flight_checkout"]["fare_comparison"]["state"] == "compared"
+    model.next_calls = [("review_current_offer", {"category": "flight", "action": "inspect", "number": 1})]
+    pick = "靠上那趟，麻烦核一核价钱"
+    selected = send(c, pick, "check", chat)
+    assert selected["live_flight_checkout"]["state"] == "review"
+    assert send(c, pick, "check", chat)["history_ids"] == selected["history_ids"]
+    history = c.get("/api/assistant/continuity").json()["turns"]
+    assert [item["body"] for item in history if item["role"] == "user"] == [
+        "帮我查测试机票", request, "时间跟钱都算上，刚才这几趟你怎么排？", pick,
+    ]
+    assert history[-1]["flightReview"] == {"chat": chat, "id": ident}
+    assert history[-1]["id"] == selected["history_ids"][1]
+    assert not any(word in json.dumps(history) for word in ("testsearch", "4242", "John Doe"))
+    assert not runtime.home_history.provider_turns({"kind": "owner", "session": c.cookies[COOKIE]}, "text")
+    other = TestClient(c.app, base_url="https://testserver", headers={"X-Desk-Request": "1"})
+    other.post("/api/session", json={"username": "owner", "password": "fixture"}).raise_for_status()
+    replay = other.get("/api/assistant/continuity").json()["turns"]
+    assert replay[-2]["body"] == pick and not any("flightReview" in turn for turn in replay)
+    assert other.get(PATH + ident, params={"conversation_id": chat}).status_code == 404
+    assert not air.orders and not merchant.writes
+
+
+@pytest.mark.parametrize("request_test", ["用测试卡", "那我们走一遍测试", "use the sandbox"])
+def test_retired_supplier_cannot_search_or_reconnect_and_sandbox_stays_explicit(tmp_path, monkeypatch, request_test):
     c, runtime = opened(tmp_path, monkeypatch)
     service = runtime.live_flight_checkouts
     air, merchant = AgencyAir(), Merchant()
@@ -71,7 +262,7 @@ def test_retired_supplier_cannot_search_or_reconnect_and_sandbox_stays_explicit(
             "action": action, "conversation_id": chat_id, "version": archived["version"],
         })
         assert answer.status_code == 409 and answer.json()["error"]["code"] == "FLIGHT_LETSFG_RETIRED"
-    sandbox = send(c, "用测试卡", "explicit-sandbox", chat_id)["live_flight_checkout"]
+    sandbox = send(c, request_test, "explicit-sandbox", chat_id)["live_flight_checkout"]
     assert sandbox["provider"] == "nuitee_sandbox" and sandbox["state"] == "offers"
     assert not air.orders and not merchant.writes
 

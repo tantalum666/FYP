@@ -351,7 +351,8 @@ export function AssistantPanel({
     priorHomeGeneration.current = generation;
   }, [data?.home_history?.generation, taskId]);
   const liveFlight = useLiveFlightReview(conversationId, taskId, data ? ownerView : undefined,
-    !!data?.personal_context_visible, !suspended && !reconnecting);
+    !!data?.personal_context_visible, !suspended && !reconnecting,
+    home.saved.slice().reverse().find(turn => turn.flightReview));
   const {current: ownerFlight, receive: receiveFlight, update: updateFlight} = liveFlight;
   useEffect(() => {
     const controller = new AbortController();
@@ -713,6 +714,7 @@ export function AssistantPanel({
       t,
     ],
   );
+  const savedBasketChat = home.saved.slice().reverse().find(turn => turn.orderKey?.startsWith("shop/"))?.commerceChat;
   useEffect(() => {
     if (!ownerView || !data?.personal_context_visible)
       return;
@@ -720,7 +722,7 @@ export function AssistantPanel({
     // A flight card and a shopping basket can restore independently into one chat.
     const stillCurrent = (chat: string) => current && (!conversationId.current || conversationId.current === chat);
     void commerce
-      .restore(taskId, stillCurrent)
+      .restore(taskId, stillCurrent, savedBasketChat)
       .then((result) => {
         if (result && stillCurrent(result.chat)) {
           conversationId.current = result.chat;
@@ -735,6 +737,7 @@ export function AssistantPanel({
     ownerView,
     data?.personal_context_visible,
     taskId,
+    savedBasketChat,
     commerce.restore,
     showOrderUpdates,
   ]);
@@ -1410,6 +1413,18 @@ export function AssistantPanel({
             spokenReplyAnchor(transcriptSession, event.caption_group));
           if(immersive && !suspended) onExpandedChange?.(true);
         }
+        if (event.type === "catalogue_review" && event.conversation_id && event.conversation_id === conversationId.current) {
+          const { conversation_id: chat, catalog_handle: handle, message } = event;
+          const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
+          if (handle) rememberCatalogue(handle, chat, taskId, anchor.id);
+          setTurns(old => {
+            const { turns: located, reply } = placeCardAtReply(old, anchor);
+            return located.map(turn => turn === reply ? {
+              ...turn, commerceChat: chat, catalogHandle: handle, offerNotice: message,
+            } : turn).slice(-40);
+          });
+          if (immersive && !suspended) onExpandedChange?.(true);
+        }
         if (event.type === "hotel_checkout" && event.conversation_id && event.conversation_id === conversationId.current) {
           const { conversation_id: chat, hotel_checkout: hotel, message } = event;
           const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
@@ -1605,18 +1620,24 @@ export function AssistantPanel({
       (turn.kind !== "quiet_catch_up" || turn.commerceChat === activeChat))) &&
     (turn.approvalTask === undefined ||
       (turn.approvalTask === (taskId ?? null) && turn.commerceChat === activeChat))
-  ), liveCard ? ownerFlight?.anchor : undefined);
+  ), liveCard ? ownerFlight?.anchor : undefined,
+    liveCard && ownerFlight?.view.receipt?.ticket_numbers?.length ? ownerFlight.view.id : undefined);
   const latestCatchUp = visibleTurns.filter(turn =>
     turn.kind === "quiet_catch_up" && turn.role === "assistant"
   ).at(-1);
   const lastTurn = visibleTurns.at(-1);
+  const latestOffers = new Map<string, ConversationTurn>();
+  for (const turn of visibleTurns) {
+    if (turn.hotelReview) latestOffers.set(turn.hotelReview.id, turn);
+    if (turn.catalogHandle) latestOffers.set(turn.catalogHandle.token, turn);
+    if (turn.orderKey && turn.commerceChat === activeChat) latestOffers.set(turn.orderKey, turn);
+  }
   const focusTurn = focusedOrderTurn(visibleTurns, orderRows);
   const focusedOrder = focusTurn
     ? orderRows.find((row) => orderKey(row) === focusTurn.orderKey)
     : orderRows.find(needsOwnerReview);
-  const otherOrders = focusedOrder
-    ? orderRows.filter((row) => row !== focusedOrder)
-    : orderRows;
+  const otherOrders = orderRows.filter(row =>
+    row !== focusedOrder && !latestOffers.has(orderKey(row)));
   const editedOrder = basketEdit && basketEdit.chat === activeChat && basketEdit.task === taskId
     ? orderRows.find(row => row.kind === "shop" && row.id === basketEdit.ref.id && row.version === basketEdit.ref.version)
     : undefined;
@@ -1657,14 +1678,30 @@ export function AssistantPanel({
       : orderStatus(homeOrder, t)
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   function turnBody(turn: ConversationTurn) {
-    if (turn.hotelReview && privateOrdersVisible && !suspended) return (
-      <HotelSandboxCheckout key={turn.hotelReview.id} review={turn.hotelReview} t={t} />
-    );
+    if (turn.hotelReview && privateOrdersVisible && !suspended) {
+      const id = turn.hotelReview.id;
+      if (latestOffers.get(id) !== turn)
+        return <p>{turn.body.split("\n")[0] || t("Hotel options", "酒店报价")}</p>;
+      const notice = turn.hotelQuote || turn.body;
+      return <>
+        {notice && !notice.includes("\n\n") && <p>{notice}</p>}
+        <HotelSandboxCheckout key={id} review={turn.hotelReview} t={t} />
+      </>;
+    }
     if (turn.hotelQuote && privateOrdersVisible && !suspended)
       return <p>{turn.hotelQuote}</p>;
-    if (turn.catalogHandle && turn.commerceChat) return privateOrdersVisible && turn.commerceChat === activeChat ?
-      <RealShopResults key={turn.catalogHandle.token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
-        onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} /> : <p>{turn.body}</p>;
+    if (turn.catalogHandle && turn.commerceChat) {
+      const token = turn.catalogHandle.token;
+      if (!privateOrdersVisible || turn.commerceChat !== activeChat ||
+          latestOffers.get(token) !== turn)
+        return <p>{turn.body || turn.offerNotice}</p>;
+      return <>
+        {(turn.offerNotice || turn.body) && <p>{turn.offerNotice || turn.body}</p>}
+        <RealShopResults key={token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
+          onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} />
+      </>;
+    }
+    if (turn.offerNotice && !turn.body) return <p>{turn.offerNotice}</p>;
 
     if (turn.deskVision) return <>
       {turn.body && <p>{turn.body}</p>}
@@ -1693,6 +1730,15 @@ export function AssistantPanel({
       turn.orderKey === orderKey(focusedOrder)
     ) {
       return <OrderCard row={focusedOrder} {...orderActions} />;
+    }
+    if (turn.orderKey && latestOffers.get(turn.orderKey) === turn) {
+      const row = orderRows.find(item => orderKey(item) === turn.orderKey);
+      if (row && row !== focusedOrder) return (
+        <details className="commerce-history">
+          <summary>{orderStatus(row, t)}</summary>
+          <OrderCard row={row} {...orderActions} />
+        </details>
+      );
     }
     if (
       turn.choices &&
@@ -1899,6 +1945,7 @@ export function AssistantPanel({
         aria-label={t("Conversation", "对话")}
       >
         <ConversationScroll followLatest={followLatest}>
+          {(!immersive || expanded) && <OtherOrders rows={otherOrders} {...orderActions} current={!!focusedOrder}/>}
           {(!immersive || expanded) && home.older && !taskId &&
             <button type="button" className="text-button" disabled={home.loadingOlder} onClick={()=>{ followLatest.current=false; home.loadOlder(); }}>
               {t("Earlier messages","更早的消息")}
@@ -2043,7 +2090,6 @@ export function AssistantPanel({
             </p>
           )}
           {(!immersive || expanded) && focusedOrder && !focusTurn && <OrderCard row={focusedOrder} {...orderActions}/>}
-          {(!immersive || expanded) && <OtherOrders rows={otherOrders} {...orderActions} current={!!focusedOrder}/>}
           {proposals.filter((proposal) => proposal.kind !== "followed_reply_draft").map((proposal) => (
             <ProposalActionCard
               key={proposal.id}
@@ -2222,7 +2268,8 @@ export function AssistantPanel({
                   if (!text.trim()) {
                     const pendingLiveFare = ownerFlight?.view.state === "review" &&
                       ownerFlight.chat === conversationId.current && ownerFlight.task === taskId;
-                    typedCommerceReview.current = !pendingLiveFare && commerce.tracked.current === conversationId.current
+                    const otherOffer = lastTurn?.hotelReview || lastTurn?.catalogHandle;
+                    typedCommerceReview.current = !pendingLiveFare && !otherOffer && commerce.tracked.current === conversationId.current
                       ? typedReviewRef(commerce.rows, commerce.hasShortlist.current)
                       : undefined;
                   }

@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 6 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 12 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1578,3 +1578,35 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-07 · 日常对话酒店沙盒预订
 
 在原对话加入已核对房价的酒店卡、Stripe 测试批准和原订房读回。隔离 Chrome 使用实际 Nuitée 沙盒与 Stripe 测试 Visa 走通 Cordis Superior 的一次订房，获 HK$2,740.24 的付款与酒店确认码。后端 230 项、前端 450 项、构建、Ruff 和差异检查通过。日常 Mac 安装 `fb757910` 后读回版本和会话数据。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
+## 2026-12-12 · 日常 Alice 购物与航旅
+
+核对 Nuitée Connect、邮件及生产向导，确认目前仍处于沙盒。试用个人助理的购物、机票及酒店流程，恢复失效的独立 Stripe 测试商户。正式购物调用 Shopify，测试购物和航班代收走独立测试商户，酒店由 Nuitée 的测试支付流程核实。修复语音和文字的报价选择、房型和日期恢复、跨机场先后返回、比较与确认、回执恢复以及刷新后的阅读位置。
+
+以 `3ba2b72a` 为基础，在独立分支 `codex/alice-commerce-continuity-20261212` 完成并安装 `db7389b7`。分批后端 3,441 项通过，最终前端 456 项和 19 项界面检查通过。日常 Mac 读回 12 个入口资源，旧版和升级前快照保留。核对 43 条订单和查询记录未变。独立测试数据中，原服务可核实两件商品、双人往返机票和广州四季订房的测试回执。语言工具使用回放，未调用付费模型。正式航旅权限、自有 Shopify 测试店及原生设备仍待独立核验。[本轮验证与后续工作](output/qa/2026-12-12-commerce-continuity/verification.md)。
+
+## 2026-12-12 · 日常语音、购物与旅行的实际调用
+
+自审 #213 至 #216，按实际多轮对话修正旅程模式、行李补充、报价播报、断线恢复和跨页选购。新购物指向 Shopify。提交了 Nuitée 业务资料并配置只读 MCP。独立测试用 Chrome、真实模型和供应商沙盒完成一笔机票及一笔酒店付款，原订单、金额和测试状态分别匹配。真实目录一次查到 32 家商户的 34 个白色 XL 选项。开发店付款仍只有协议验证，未建立真实 Shopify 订单。未发生真实消费。
+
+日常 Mac 从 `db7389b7` 更新到 `13bbdc1a`，随后补上 `59535047` 的唤醒修正。首个版本 251 个后端测试文件共 3,507 项通过。唤醒补丁只涉及三个后端文件和两份测试，复用未受影响的结果。唤醒补丁通过 94 项。后台语音实测分别在 Chrome 149 和 158 完成口算与真实目录比价。随后修复图片加载及变体照片选择，发布 `f79e688f`。最终相关后端分别通过 257 和 353 项检查，前端 457 项和 Chrome 交互 19 项通过。端口 8831 的入口和 12 个资源与发布清单一致，43 条订单及搜索记录逐条不变。原有设备连接和会话保留。三轮本地录音均识别四声，未验证真实房间的拾音和外放。只更新日常 Mac，iPhone 和 Pi 版本未变。
+
+[验收证据](output/qa/2026-12-12-connect-shopify-live/verification.md) · [当前交接](handoff.md) · [PR #216](https://github.com/tantalum666/FYP/pull/216)。商户开通尚需本人处理绑定真实支付卡的步骤和供应商批准。用户要求暂停的 Shopify 登录按本机说明继续。
+
+## 2026-12-13 · Shopify 组织资料及测试结账
+
+接手 Chrome 中的注册流程，核对地区和联系资料。完成原列表切换到测试的状态修复、完整交易核验和错误恢复。Chrome 协议回放经过刷新及原单核验，真实 Sol 与 Shopify 公开目录完成倒装查货、选款及切换，未向原卖家下单。真实网关回执尚待，详见[本轮验收](output/qa/2026-12-13-shopify-development-store/verification.md)。
+
+日常 Mac 已运行 `404f746b`。349 项后端、457 项前端、19 项 Chrome 交互检查通过，原有 43 条交易及查询记录保持一致。软件分支推至 [#216](https://github.com/tantalum666/FYP/pull/216)，未合并。
+
+## 2026-12-13 · 开发店启用、两笔 Shopify 测试付款与恢复
+
+在原 Chrome 完成组织、开发商店和应用设置。Shopify 确认测试网关已激活，使用香港时区和港币。真实草稿首次因授权读取失败。处理最低数据权限、用自定义行标记替换额外商品权限，并从同一份未付草稿恢复。真实商品查价、口头化选款、转测试、付款、回到 Alice 及独立 API 核验已经完成。第一笔经过拒付测试后成功，第二笔首试成功。两笔合计 HK$305 的测试金额，真实扣款为零。没有提交公共应用审核。
+
+[当前验收](output/qa/2026-12-13-shopify-development-store/verification.md) · [交接](handoff.md) · [PR #216](https://github.com/tantalum666/FYP/pull/216)。日常 Mac 软件 `187dafa2`。355 项相关后端、457 项前端和 19 项浏览器检查通过。保留早期模拟测试、第一次失败与恢复证据。
+
+## 2026-12-13 · 语音购物、确认页与后台恢复
+
+修复语音重述序号时工具校验失败、付款区域随输入复制、初次语音集中上传造成误断开的问题。已开启的本地叫名连接意外掉线后复用原麦克风恢复一次，授权失效、用户关闭或再度失败时停止。商家复核的规格和购买数量直接放在确认区。测试网关说明只在原草稿经核实仍未付款时显示。
+
+日常 Mac 最终软件 `a014560e`，保留上版 `13bef722` 和切换前快照。GitHub 分支 [#216](https://github.com/tantalum666/FYP/pull/216) 已推送，未合并。[验收](output/qa/2026-12-13-shopify-development-store/verification.md) · [当前交接](handoff.md)。最终构建通过 160 项后端定向测试、468 项前端及 20 项浏览器检查。日常服务原录音四段全部命中。两次隔离 Chrome 测试在后台断线后恢复，合成语音完成查货、选款、测试付款前确认。最后独立读取两笔已支付测试原单，均只有一笔成功交易，没有第三笔。外部商家数据保护要求、现场麦克风和系统休眠仍须分别验证。

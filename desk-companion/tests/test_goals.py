@@ -21,6 +21,9 @@ def test_friday_and_a_chinese_prefix_resolve_to_one_title():
     assert chinese["title"] == "完成报告"
     assert chinese["due_local"].date().isoformat() == "2026-10-30"
     assert parse_goal("hello", now) is None
+    assert parse_goal("我要周五前完成报告", now) == chinese
+    for ordinary in ("我要两件纯白的 XL T 恤，帮我挑一下", "我要订广州四季酒店", "我要查香港到东京的航班", "我要U盘"):
+        assert parse_goal(ordinary, now) is None
 
 
 def test_confirm_tracks_a_goal_and_closing_asks_first(tmp_path):
@@ -31,6 +34,9 @@ def test_confirm_tracks_a_goal_and_closing_asks_first(tmp_path):
         "state-goal",
     )
     assert reply["kind"] == "draft" and reply["saved"] is False
+    task_draft = reply["proposal"]["data"]["task"]
+    assert task_draft["steps"] == [] and task_draft["status"] == "todo"
+    assert task_draft["interval_minutes"] == 1440
     assert runtime.goals.listing()["goals"] == []
     runtime.assistant.decide(reply["proposal"]["id"], "confirm", "confirm-goal")
     goal = runtime.goals.listing()["goals"][0]

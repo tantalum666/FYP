@@ -327,6 +327,34 @@ def status(c, path, approval, version=1):
     return r.json()
 
 
+def test_expired_test_account_stops_before_prebook_and_does_not_start_recovery(agency, monkeypatch):
+    from desk.store import DomainError
+
+    client, path, approval, air, merchant, _ = agency
+    def expired():
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+
+    monkeypatch.setattr(merchant, "stripe", expired)
+    failed = client.post(path + "/agency-test-purchase", json=approval, headers={"Prefer": "respond-async"})
+    assert failed.status_code == 503 and failed.json()["error"]["code"] == "SHOP_TEST_ENROLMENT_EXPIRED"
+    row = client.get(path, params={"conversation_id": approval["conversation_id"]}).json()
+    assert row["state"] == "review" and row["version"] == approval["version"]
+    assert not merchant.writes and not air.orders and not air.prebooks
+
+
+def test_review_on_rotated_merchant_requires_a_new_decision(agency, monkeypatch):
+    client, path, approval, air, merchant, _ = agency
+    monkeypatch.setattr(merchant, "config", lambda: (
+        {"stripe_account": "acct_rotated"}, {"test_secret_key": "rkcs_test_rotated"},
+    ))
+    result = client.post(path + "/agency-test-purchase", json=approval).json()
+    assert result["reason"] == "test_merchant_changed" and result["state"] == "review"
+    assert result["version"] > approval["version"]
+    again = client.post(path + "/agency-test-purchase", json=approval).json()
+    assert again["version"] == result["version"]
+    assert not merchant.writes and not air.orders and not air.prebooks
+
+
 def test_one_approval_reopens_both_original_receipts_after_restart(agency):
     c, path, approval, air, merchant, connect = agency
     assert c.post(path + "/test-card", json=approval).status_code == 409
@@ -421,6 +449,43 @@ def test_daily_desk_requires_an_explicit_classroom_flight():
     assert not nuitee_test_requested("真实机票，不用课堂沙盒", None, classroom=True)
     assert not nuitee_test_requested("用 LetsFG 课堂沙盒订机票", None, classroom=True)
     assert not nuitee_test_requested("Nuitée 测试航班", None, classroom=True)
+
+
+def test_rehearsal_from_previous_turn_reaches_nuitee_for_text_and_voice(agency):
+    from desk import voice_commerce
+    from desk.app import COOKIE
+
+    client, _, _, air, merchant, _ = agency
+    runtime = client.app.state.runtime
+    runtime.letsfg_enabled = False
+    runtime.live_flight_checkouts.classroom = False
+    api = install_session_protocol(runtime)
+    request = {**QUERY, "environment": "sandbox"}
+    intro = client.post(
+        "/api/assistant/messages", headers={"X-Operation-Id": "rehearsal"},
+        json={"message": "行李也要算进去，想演练一下买机票的流程。", "language": "zh"},
+    ).json()
+    api.next_calls = [("live_flight_search", request)]
+    words = "我从香港走，去北京首都，四月十九日，一人十五公斤行李。"
+    reply = client.post(
+        "/api/assistant/messages", headers={"X-Operation-Id": "rehearsal-dates"},
+        json={"message": words, "conversation_id": intro["conversation_id"], "language": "zh"},
+    ).json()
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.entries[reply["conversation_id"]]
+    voice, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/rehearsal", {"market_flight_request": request}, words, "zh"
+    )
+    for result in (reply, voice):
+        card = result["live_flight_checkout"]
+        assert card["provider"] == "nuitee_sandbox"
+        assert "environment" not in card["market"]
+    real, _ = voice_commerce.prepare(
+        runtime, owner, chat, "voice/live", {"market_flight_request": request},
+        "现在换成真实票价，别用测试卡", "zh"
+    )
+    assert real["live_flight_checkout"]["provider"] == "nuitee_production"
+    assert not merchant.writes and not air.orders
 
 
 def test_daily_purchase_actions_and_voice_keep_the_selected_seller(agency, monkeypatch):

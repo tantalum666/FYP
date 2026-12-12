@@ -5,8 +5,47 @@ import {
   asksApprovalStatus,
   latestAssistantReply,
   placeCardAtReply,
+  withSavedTurns,
   type ConversationTurn,
 } from "../src/workspace/conversationTranscript.ts";
+
+test("restoring Shopify after a flight request never moves the old offer below the trip", () => {
+  const history: ConversationTurn[] = [
+    { id: "q", role: "user", body: "查两件白色 XL T 恤" },
+    { id: "catalogue", role: "assistant", body: "有五个选项", at: "2026-12-12T09:45:00Z" },
+    { id: "flight", role: "user", body: "31号回来" },
+    { id: "reply", role: "assistant", body: "已收到行程" },
+  ];
+  const restored = withSavedTurns(history, [{
+    id: "catalogue", role: "assistant", body: "", commerceChat: "original",
+    catalogHandle: {token:"token"} as ConversationTurn["catalogHandle"],
+  }]);
+  assert.deepEqual(restored.map(t => t.id), history.map(t => t.id));
+  assert.equal(restored[1].body, "有五个选项");
+  assert.equal(restored[1].catalogHandle?.token, "token");
+  assert.equal(restored[1].commerceChat, "original");
+  assert.equal(restored[1].at, history[1].at);
+});
+
+test("a local purchase-history action cannot push the next payable basket out of focus", () => {
+  const saved: ConversationTurn[] = [
+    { id: "early", role: "assistant", body: "早先的报价" },
+    { id: "request", role: "user", body: "一件白色 XL T 恤" },
+    { id: "result", role: "assistant", body: "历史报价" },
+  ];
+  const current: ConversationTurn[] = [
+    { id: 1, role: "user", body: "查看购买记录" },
+    { id: 2, role: "assistant", body: "已打开购买记录" },
+    saved[1],
+    { ...saved[2], orderKey: "shop/basket", body: "当前报价" },
+  ];
+  const result = withSavedTurns(saved, current);
+  assert.deepEqual(result.map(t => t.id), ["early", 1, 2, "request", "result"]);
+  assert.equal(result.at(-1)?.orderKey, "shop/basket");
+  assert.equal(result.at(-1)?.body, "当前报价");
+  const later: ConversationTurn = { id: 3, role: "user", body: "改成两件" };
+  assert.deepEqual(withSavedTurns(saved, [...current, later]), [...result, later]);
+});
 
 test("a late flight review belongs to its original spoken question", () => {
   let turns: ConversationTurn[] = [];
@@ -50,6 +89,10 @@ test("a restored review recovers its saved narration or the original time", () =
   assert.equal(legacy.turns[1], legacy.reply);
   assert.equal(latestAssistantReply(legacy.turns), "你要找什么 U 盘？");
   assert.equal(placeCardAtReply(turns, undefined).reply, undefined);
+  const receipt = placeCardAtReply(turns, undefined, "ticket-from-earlier-client");
+  assert.equal(receipt.turns[0], receipt.reply);
+  assert.equal(receipt.reply?.at, undefined);
+  assert.equal(latestAssistantReply(receipt.turns), "你要找什么 U 盘？");
 });
 
 test("two spoken questions remain two exchanges and home shows only the newest answer", () => {

@@ -131,11 +131,13 @@ export function useCommerceReviews() {
     [set, clear],
   );
   const restore = useCallback(
-    async (taskId: string | undefined, acceptsChat: (chat: string) => boolean) => {
-      const marker = loadMarker();
+    async (taskId: string | undefined, acceptsChat: (chat: string) => boolean, savedChat?: string) => {
+      const stored = loadMarker();
+      const marker = stored ?? (savedChat && !taskId ? { chat: savedChat, task: null, watch: [] } : undefined);
       if (!marker || marker.task !== (taskId ?? null) || !acceptsChat(marker.chat)) return;
+      const prior = latest.current;
       const result = await rowsFor(marker.chat);
-      if (!acceptsChat(marker.chat) || loadMarker()?.chat !== marker.chat) return;
+      if (!acceptsChat(marker.chat) || loadMarker()?.chat !== stored?.chat || latest.current !== prior) return;
       if (!result.rows.length && !result.has_flight_shortlist) {
         clear();
         return;

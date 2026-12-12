@@ -35,7 +35,14 @@ class WakeListening:
         self.lock = getattr(runtime.voice, "lock", None) or threading.Lock()
         self.tickets = {}
         self.active = None
-        self.detector_factory = lambda: WakeDetector(self.directory, phrase="alice")
+        self.detector_factory = WakeDetector.factory(self.directory, phrase="alice")
+        self._engine_lock = threading.Lock()
+
+    def _local(self, operation, *args):
+        # Cancelling to_thread does not interrupt a native decode. A new
+        # socket must wait for that call before using the same engines.
+        with self._engine_lock:
+            return operation(*args)
 
     def available(self):
         if not self.enabled or importlib.util.find_spec("sherpa_onnx") is None:
@@ -92,7 +99,9 @@ class WakeListening:
         started = time.monotonic()
         total = 0
         try:
-            detector = await asyncio.to_thread(self.detector_factory)
+            detector = await asyncio.to_thread(self._local, self.detector_factory)
+            if not self.runtime.store.session_valid(principal.get("session")):
+                return
             await socket.send_json({"type": "ready", "word": "Alice", "preroll_ms": PREROLL_MS})
             while self.runtime.store.session_valid(principal.get("session")):
                 try:
@@ -114,9 +123,12 @@ class WakeListening:
                 values = array("h", chunk)
                 if sys.byteorder != "little":
                     values.byteswap()
-                word = await asyncio.to_thread(detector.accept, [value / 32768 for value in values])
+                word = await asyncio.to_thread(
+                    self._local, detector.accept, [value / 32768 for value in values]
+                )
                 if word:
-                    await socket.send_json({"type": "wake", "word": "Alice"})
+                    if self.runtime.store.session_valid(principal.get("session")):
+                        await socket.send_json({"type": "wake", "word": "Alice"})
                     break
         except (DomainError, ValueError, OSError, RuntimeError, ImportError, WebSocketDisconnect):
             with contextlib.suppress(Exception):

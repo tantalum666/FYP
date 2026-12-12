@@ -115,6 +115,61 @@ def test_kiwi_minor_unit_and_unknown_total_survive_projection():
     assert instrument.fare_speech.expected["minor"] == 338959
 
 
+def test_slow_fare_readback_waits_for_real_silence_and_keeps_the_last_sentence():
+    now = [1.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.response_idle.set()
+    speech = protocol.fare_speech
+    def packet(value):
+        raw = base64.b64encode(value * 2400).decode()
+        for item in protocol.events({"type": "session.output_audio.delta", "delta": raw}):
+            assert speech.outgoing(item) == []
+    packet(bytes(2))
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] = 8.99
+    packet(b"\x11\x01")
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": SPOKEN + "。你可以在"})
+    now[0] = 10.6
+    # A tool response or a network gap alone cannot end this utterance.
+    assert protocol.poll() is None
+    packet(b"\x11\x02")
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": "卡片上确认。"})
+    for _ in range(7):
+        packet(bytes(2))
+    now[0] = 12.0
+    complete = protocol.poll()
+    events = speech.outgoing(complete)
+    assert events[0]["text"].endswith("你可以在卡片上确认。")
+    assert len([v for v in events if v["type"] == "audio"]) >= 2
+    assert events[-1]["type"] == "turn_complete"
+
+
+def test_stalled_fare_does_not_release_truncated_audio():
+    now = [0.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.has_silent_audio = True
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    speech = protocol.fare_speech
+    speech.outgoing({"type": "audio", "audio": "unfinished"})
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": SPOKEN + "。你可"})
+    now[0] = 9.0
+    results = speech.outgoing(protocol.poll())
+    assert not any(e["type"] == "audio" for e in results)
+    assert "你可" not in results[0]["text"]
+
+
+def test_selected_test_fare_uses_its_own_verified_hkd_readback():
+    protocol = OpenAILiveProtocol()
+    protocol.language = "zh"
+    wire = protocol.result({"name": "review_current_offer", "id": "test-selection"}, {
+        "state": "review", "review_ready": True, "verified_test_fare_minor": 294387,
+        "spoken_summary": "第 1 班的测试总价是 HK$2,943.87，尚未付款。",
+    })
+    assert len(wire) == 2 and "二千九百四十三点八七港元" in wire[1]["content"]
+    assert protocol.fare_speech.expected == hkd.amount(294387)
+    assert "Nuitée" in protocol.fare_speech.fare_source
+
+
 def test_ordinary_price_question_reads_verified_quote_before_model(desk, monkeypatch):
     _, client, api = desk
     from desk import browser_research

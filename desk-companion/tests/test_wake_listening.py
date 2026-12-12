@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import pytest
 from desk.app import create_app
 from desk.store import DomainError
@@ -67,6 +68,28 @@ def test_owner_revocation_duplicate_ticket_and_parallel_voice_are_fenced(tmp_pat
         r.wake.ticket(owner)
 
 
+@pytest.mark.parametrize("revoke_at", ["prepare", "decode"])
+def test_logout_during_native_work_suppresses_stale_socket_events(tmp_path, revoke_at):
+    r, owner = configured(tmp_path)
+
+    class RevokingDetector:
+        def __init__(self):
+            if revoke_at == "prepare":
+                r.store.logout(owner["session"])
+
+        def accept(self, samples):
+            r.store.logout(owner["session"])
+            return "ALICE"
+
+    r.wake.detector_factory = RevokingDetector
+    lease, principal = r.wake.consume(r.wake.ticket(owner)["ticket"])
+    socket = Socket([{"type": "websocket.receive", "bytes": bytes(1280)}])
+    asyncio.run(r.wake.listen(socket, lease, principal))
+    expected = [] if revoke_at == "prepare" else ["ready"]
+    assert [v["type"] for v in socket.sent] == expected
+    assert socket.closed and r.wake.active is None
+
+
 def test_invalid_frames_release_local_detector_slot(tmp_path):
     r, owner = configured(tmp_path)
     r.wake.detector_factory = Detector
@@ -75,6 +98,48 @@ def test_invalid_frames_release_local_detector_slot(tmp_path):
     asyncio.run(r.wake.listen(socket, lease, principal))
     assert socket.closed and r.wake.active is None
     assert socket.sent[-1] == {"type": "error", "code": "WAKE_UNAVAILABLE"}
+
+
+def test_cancelled_decode_drains_before_rearming_the_same_engines(tmp_path):
+    r, owner = configured(tmp_path)
+    decoding, release, reopened = threading.Event(), threading.Event(), threading.Event()
+
+    class BlockingDetector:
+        def accept(self, samples):
+            decoding.set()
+            assert release.wait(5)
+            return "ALICE"
+
+    def factory():
+        if decoding.is_set():
+            reopened.set()
+            return Detector()
+        return BlockingDetector()
+
+    async def run():
+        r.wake.detector_factory = factory
+        first = Socket([{"type": "websocket.receive", "bytes": bytes(1280)}])
+        second = Socket([{"type": "websocket.disconnect"}])
+        first_run = asyncio.create_task(r.wake.listen(
+            first, *r.wake.consume(r.wake.ticket(owner)["ticket"])
+        ))
+        try:
+            assert await asyncio.to_thread(decoding.wait, 2)
+            first_run.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first_run
+            assert first.closed and r.wake.active is None
+            second_run = asyncio.create_task(r.wake.listen(
+                second, *r.wake.consume(r.wake.ticket(owner)["ticket"])
+            ))
+            assert not await asyncio.to_thread(reopened.wait, 0.2)
+        finally:
+            release.set()
+        await asyncio.wait_for(second_run, 2)
+        assert reopened.is_set() and second.closed and r.wake.active is None
+        assert [v["type"] for v in first.sent] == [v["type"] for v in second.sent] == ["ready"]
+
+    asyncio.run(run())
 
 
 def test_wake_route_requires_origin_and_consumes_owner_ticket_once(tmp_path):

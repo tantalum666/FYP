@@ -1,6 +1,6 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
-from . import commerce_aftercare, hotel_rates, purchase_history, price_watches, shopify_catalogue
+from . import commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
 from .commerce_review import language_for
 from .flight_booking import calendar_handoff, issued_calendar, preferences
@@ -14,7 +14,8 @@ from .shop_checkout import cart_changes, repeat as repeat_basket
 
 def follow_orders(runtime):
     """Run on the desk even while its conversation surface is closed."""
-    for service in (runtime.shop_orders, runtime.flight_bookings, runtime.live_flight_checkouts):
+    for service in (runtime.shop_orders, runtime.flight_bookings, runtime.live_flight_checkouts,
+                    runtime.hotel_checkouts):
         try:
             service.follow_one()
         except DomainError as error:
@@ -25,6 +26,8 @@ def follow_orders(runtime):
                 "FLIGHT_REVIEW_CHANGED",
                 "LIVE_FLIGHT_REVIEW_CHANGED",
                 "LIVE_FLIGHT_NOT_FOUND",
+                "HOTEL_NOT_FOUND",
+                "HOTEL_REVIEW_CHANGED",
                 "SHOP_NOT_FOUND",
                 "FLIGHT_NOT_FOUND",
             }:
@@ -73,7 +76,7 @@ def validate_form(runtime, payload, principal):
         or payload.voice_steer or payload.voice_origin_ref or payload.steer_run_id or payload.catch_up_ref
         or (payload.basket_change and not payload.basket_edit_target)):
         raise DomainError("AMBIGUOUS_COMMERCE_REVIEW", 409)
-    if payload.classroom_query == "browse_shop" and not runtime.shop_orders.enabled:
+    if payload.classroom_query == "browse_shop" and not runtime.shop_orders.accepts_new_baskets:
         raise DomainError("CLASSROOM_COMMERCE_DISABLED", 403)
     if (payload.classroom_query and payload.classroom_query != "browse_shop"
             and not runtime.live_flight_checkouts.test_purchase_available):
@@ -155,7 +158,7 @@ def turn(runtime, payload, principal, chat, *, key=None):
                 "message":shopping.describe(row,lang)}
     local_shop = (not classroom_query and not edit_target and not payload.shopping_review and not payload.flight_review
                   and not payload.attachment_ids and chat and not chat.attachment_ids
-                  and principal and principal.get("kind") == "owner" and runtime.shop_orders.enabled
+                  and principal and principal.get("kind") == "owner" and runtime.shop_orders.accepts_new_baskets
                   and purchase_history.browses_test_shop(payload.message))
     if classroom_query or local_shop:
         if classroom_query == "browse_shop" or local_shop:
@@ -194,6 +197,8 @@ def turn(runtime, payload, principal, chat, *, key=None):
     if result := issued_calendar.chat_turn(runtime, payload, principal, chat):
         return result
     if result := calendar_handoff.turn(runtime.flight_bookings, payload, principal, chat):
+        return result
+    if result := offer_review.turn(runtime, payload, principal, chat):
         return result
     if result := hotel_rates.follow_up(runtime, payload, principal, chat):
         return result
@@ -293,6 +298,11 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
+    if choice := reply.get("offer_choice"):
+        return offer_review.review(
+            runtime, principal, chat, offer_review.OfferChoice.model_validate(choice),
+            language_for(payload.message, payload.language),
+        )
     if request := reply.get("hotel_rate_query"):
         return hotel_rates.present(runtime, principal, payload, request, chat=chat, key=key)
     if cached and "hotel_scope" in reply:
@@ -302,7 +312,9 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
                 runtime.hotel_checkouts.view(principal, chat.id, reply["hotel_id"])}
     if query := reply.get("shopify_query"):
         from .turn_activity import note_tool
-        result=shopify_catalogue.present(runtime,principal,chat,key,query,payload.language)
+        result = shopify_catalogue.present(
+            runtime, principal, chat, key, query, language_for(payload.message, payload.language)
+        )
         note_tool("public_shop_search","ok" if result["kind"]=="real_shop_catalog" else "unavailable")
         return result
     if cached and reply.get("kind")=="real_shop_catalog":
@@ -327,14 +339,10 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
         return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":row,"message":shopping.describe(row,lang)}
     if request := reply.get("market_flight_request"):
         try:
-            provider, agency = market_search.checkout_seller(
-                reply.get("itinerary_seller", payload.message),
-                None if "itinerary_seller" in reply else chat,
-                test_only=runtime.live_flight_checkouts.classroom,
-                enrolled=runtime.live_flight_checkouts.test_purchase_available,
-                live_provider=runtime.live_flight_checkouts.live_supplier,
+            request, provider, agency = market_search.prepare_search(
+                runtime.live_flight_checkouts, request, payload.message, chat,
+                itinerary_seller=reply.get("itinerary_seller"),
             )
-            request = market_search.accepted_airports(request, payload.message, chat)
         except DomainError as error:
             if error.code == "FLIGHT_CLASSROOM_TEST_ONLY":
                 return {"kind": "clarify", "saved": False, "message": (
@@ -473,6 +481,10 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
+    if name == "review_current_offer":
+        reference = offer_review.previous(chat)
+        return bool(scoped and principal and principal.get("kind") == "owner" and reference
+                    and reference[0] in {"hotel", "product", "flight"} and not chat.attachment_ids)
     if name == "live_flight_search":
         return scoped and bool(principal and principal.get("kind") == "owner")
     if name == "flight_purchase_review":
@@ -480,7 +492,7 @@ def tool_available(runtime, name, *, scoped, principal=None, chat=None):
     if name == "public_shop_search":
         return scoped and principal and principal.get("kind") == "owner"
     if name in {"sandbox_shop_quote", "sandbox_shop_search"}:
-        return scoped and runtime.shop_orders.enabled
+        return scoped and runtime.shop_orders.accepts_new_baskets
     if name == "sandbox_shop_revise":
         return scoped and cart_changes.has_basket(runtime.shop_orders, principal, chat)
     if name == "revisit_flight_shortlist":
@@ -503,10 +515,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
     if not runtime.letsfg_enabled:
         tools -= {"sandbox_flight_quote", "revisit_flight_shortlist"}
     public_market = shopify_catalogue.seller_intent(message)
-    test_shop = not public_market and (
+    test_shop = not public_market and not runtime.shop_orders.shopify_only and (
         runtime.shop_orders.classroom or shopify_catalogue.test_shop_requested(message)
     )
     continuing_test_shop = not public_market and shopify_catalogue.recent_test_shop(context.get("turns", ()))
+    if runtime.shop_orders.shopify_only:
+        tools -= {"sandbox_shop_quote", "sandbox_shop_search"}
     if public_market:
         tools -= {"sandbox_shop_quote","sandbox_shop_search","sandbox_shop_revise"}
     if not test_shop and not continuing_test_shop:
@@ -542,7 +556,7 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         nuitee = classroom or market_search.nuitee_test_requested(message, chat)
         sandbox = test_selection or (not classroom and market_search.explicit_test(message, chat) and not nuitee)
         # The owner can still work with legacy test bookings or a pinned test shortlist.
-        if sandbox or revisiting_shortlist(context):
+        if runtime.letsfg_enabled and (sandbox or revisiting_shortlist(context)):
             tools.discard("live_flight_search")
         else:
             tools.discard("sandbox_flight_quote")
@@ -555,6 +569,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if "review_current_offer" in tools and (reference := offer_review.previous(chat)):
+        instructions.append(
+            f"The last displayed list is a {reference[0]} list. Use review_current_offer to compare "
+            "it or inspect the owner's choice, including paraphrases of a displayed position. "
+            "Use a new search for changed requirements. Never assume a position or authorize payment."
+        )
     if "hotel_rate_search" in tools:
         instructions.append(
             "Use hotel_rate_search for ordinary hotel booking, price or availability requests. "
@@ -574,12 +594,21 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "This query supports one room and prices in HKD."
         )
     if "public_shop_search" in tools:
+        if runtime.shop_orders.shopify_only:
+            instructions.append(
+                "Shopify is the only store for new purchases. For a shopping rehearsal, search real "
+                "products using public_shop_search with test_checkout=true. Carry that flag across "
+                "clarifications. A separate Shopify development checkout tests only the selected "
+                "subtotal, never places an order with the seller. Use review_current_offer with "
+                "test_checkout to explain or resume this step for an already displayed item."
+            )
         instructions.append(
             "Use public_shop_search for ordinary shopping and product comparisons. It looks up actual "
             "Shopify sellers. Carry the current product details from prior messages when the owner adds "
             "a color, size, quantity or budget. Interpret natural wording and ask one short question "
             "if there is no product to search. Send product details, the delivery country and "
-            "currency, and an optional explicit per-item cap. Supply the requested quantity, color "
+            "currency, and any explicit budget in minor units. Use max_total_minor for the whole "
+            "basket and max_unit_minor for an explicit per-item cap. Supply the requested quantity, color "
             "and size as structured fields when known. Translate clothing options to the provider's "
             "English labels, such as White and XL. Never send contact details. "
             "Confirm the delivered total with the original merchant after the owner chooses a variant. "
@@ -592,11 +621,12 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         instructions.append("Use the owner's named public retailer or URL in the existing reviewed browser research. Keep its original source; the classroom test store cannot verify that seller.")
     if "live_flight_search" in tools:
         instructions.append(
-            "For a fresh real flight request call live_flight_search with HKD fares using the itinerary "
+            "For a new flight search (including test fares) call live_flight_search with HKD fares using the itinerary "
             "from this conversation in ONE Function call. For a multi-airport city use physical airport codes, "
             "ask once if a preference matters. If the owner accepts either airport (都行/都可以/either), use ALL "
             "physical IATA codes from the preceding question in the appropriate array. Carry forward the date, "
-            "passenger count, checked baggage and constraints. Resolve relative dates in the owner's time zone. "
+            "passenger count, checked baggage and constraints. Set environment to sandbox for rehearsals, "
+            "and keep it across replies about this trip. Resolve relative dates in the owner's time zone. "
             "Never turn airport flexibility into selection or payment. Ask only for a missing requirement. "
             "Never substitute fictional fares. The supplier and secure checkout verify total, baggage and consent."
         )
@@ -606,9 +636,10 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         instructions.append("The owner explicitly selected the Nuitée test environment. Use live_flight_search once to open that private sandbox review. Only the owner's in-chat test Visa confirmation can start payment.")
     if "flight_purchase_review" in tools:
         instructions.append(
-            "For a purchase of a previously shown real Kiwi fare use flight_purchase_review. "
+            "Use flight_purchase_review to reopen a previous flight request or switch its itinerary to test fares. "
+            "Use review_current_offer when available for a comparison or a specific displayed choice. "
             "Its original linked quote, checked baggage, dates and passenger count govern. "
-            "Never switch a real ticket to the fictional sandbox. Only the owner can purchase in the private checkout review."
+            "Only switch to test inventory when explicitly requested. Only the owner can purchase in the private checkout review."
         )
     if runtime.shop_orders.enabled and not public_market:
         if "sandbox_shop_search" in tools:

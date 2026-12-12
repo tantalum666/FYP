@@ -162,7 +162,8 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("retained", [False, True])
-def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained):
+@pytest.mark.parametrize("suggested", [None, "production"])
+def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained, suggested):
     client, runtime, model = start(tmp_path, monkeypatch)
     if retained:
         preferences(client).raise_for_status()
@@ -199,6 +200,7 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
         runtime.voice.conversations.entries.clear()
     model.next_calls = [("hotel_rate_search", {
         **QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "Four Seasons", "nationality": "CN",
+        "environment": suggested,
     })]
     result = message("广州四季酒店", "property-only", None if retained else first["conversation_id"])
     assert "Nuitée 沙盒酒店报价" in result["message"]
@@ -209,11 +211,13 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
     assert steps["openai_sessions"]["model"] == runtime.text_ai.config.model
     assert "local_hotel_request" not in steps
     assert steps["nuitee_hotel_rates"]["outcome"] == "ok"
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "sandbox"})]
     real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
     assert "生产密钥" in real["message"] and len(calls) == 2
 
 
-def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
+@pytest.mark.parametrize("request_test", ["那我们走一遍测试", "用测试卡", "use the sandbox"])
+def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch, request_test):
     client, runtime, model = start(tmp_path, monkeypatch)
     model.next_calls = [("hotel_rate_search", {**QUERY, "hotel_name": "Fixture Harbour"})]
     received = []
@@ -231,7 +235,7 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
     live = send(client, "香港的 Fixture Harbour 酒店，19号入住21号离店，1位成人，国籍代码HK", "hotel")
     assert "生产密钥" in live["message"] and not received
     model_requests = len(model.requests)
-    demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
+    demo = send(client, request_test, "same-stay-demo", live["conversation_id"])
     assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
     assert received == ["GET", "POST"] and len(model.requests) == model_requests
     assert [step["tool"] for step in demo["turn_work"]["steps"]] == [
@@ -245,6 +249,9 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
 
 @pytest.mark.parametrize("words, environment", [
     ("真要下单先等等。香港那家的订房流程，咱们用假资料练一次。", "sandbox"),
+    ("下个月16号住，18号退，后面的流程都演练，不要真实下单。", "sandbox"),
+    ("这次请用假资料走一次，不进行真实支付。", "sandbox"),
+    ("A practice run only, no real booking.", "sandbox"),
     ("报价呢，能在现在实际订得到的那种，我先看看。", "production"),
 ])
 def test_model_supplies_hotel_mode_from_natural_language(tmp_path, monkeypatch, words, environment):

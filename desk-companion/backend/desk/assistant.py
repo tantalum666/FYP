@@ -34,6 +34,7 @@ from .flight_booking.calendar_handoff import DRAFT_TOOL as BOOKED_FLIGHT_CALENDA
 from .flight_booking.provider import BookedFlightCalendarQuery, FlightQuery
 from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, MarketFlightRequest
 from .hotel_rates import TOOL as HOTEL_RATE_TOOL, HotelRateQuery
+from .offer_review import TOOL as OFFER_REVIEW_TOOL, OfferChoice
 from .commerce_review import ReviewRef
 from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
 from .shop_checkout.provider import ShopQuery
@@ -117,15 +118,16 @@ class ChangeProposal(StrictModel):
 TOOLS = [
     LIVE_FLIGHT_SEARCH_TOOL,
     HOTEL_RATE_TOOL,
+    OFFER_REVIEW_TOOL,
     FLIGHT_QUOTE_TOOL,
     FLIGHT_SHORTLIST_TOOL,
     BOOKED_FLIGHT_CALENDAR_TOOL,
     {
         "name": "flight_purchase_review",
         "description": (
-            "Reopen a real Kiwi or LetsFG flight review already shown in this conversation. "
-            "Use when the owner wants to buy the previously shown ticket. The desk reopens the trusted "
-            "itinerary; no model argument can supply a price, passenger, payment, approval or booking."
+            "Reopen the existing flight itinerary in this conversation. Use review_current_offer "
+            "for a specific displayed position. Only the desk can verify fare and baggage. "
+            "This tool cannot authorize payment or booking."
         ),
         "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
     },
@@ -654,6 +656,9 @@ class AssistantService:
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
             if name == "public_shop_search":
                 return {"shopify_query": CatalogQuery.model_validate(arguments).model_dump(exclude_none=True), "saved": False}
+            if name == "review_current_offer":
+                choice = OfferChoice.model_validate(arguments)
+                return {"offer_choice": choice.model_dump(exclude_none=True), "saved": False}
             if name == "sandbox_shop_search":
                 return self.runtime.shop_orders.prepare(ShopBrowse.model_validate(arguments))
             if name == "sandbox_shop_revise":

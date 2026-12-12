@@ -9,7 +9,7 @@ from datetime import date, timedelta
 import re
 import unicodedata
 
-from .market_search import MarketFlightRequest
+from .market_search import MarketFlightRequest, test_mode_continuation
 from .timetable import departure_day, known_airport
 
 
@@ -86,6 +86,29 @@ def _number(text):
     return digits[text]
 
 
+def stated_checked_weight(words):
+    """Recover only one explicit, affirmative checked-bag weight from a transcript."""
+    text = unicodedata.normalize("NFKC", words).casefold()
+    bags = list(_BAG.finditer(text))
+    if len(bags) != 1:
+        return None
+    bag = bags[0]
+    if bag.start(1) and text[bag.start(1) - 1] in ".0123456789":
+        return None
+    before = re.split(r"[,。!?！？]", text[:bag.start()])[-1]
+    after = re.split(r"[,。!?！？]", text[bag.end():])[0]
+    phrase = before + bag[0] + after
+    if (not re.search(r"托[运運]|\bchecked\b", phrase)
+            or re.search(r"不|没|沒|[别別]|[无無]|取消|手提|随身|隨身|登[机機]|"
+                         r"\b(no|not|without|remove|cancel|carry[- ]?on|hand luggage)\b", phrase)):
+        return None
+    try:
+        amount = _number(bag[1])
+    except (ValueError, KeyError):
+        return None
+    return amount if 1 <= amount <= 60 else None
+
+
 def _day(token, base):
     if token in ("今天", "today", "明天", "tomorrow", "后天", "後天"):
         return base + timedelta(days={"今天": 0, "today": 0, "明天": 1, "tomorrow": 1, "后天": 2, "後天": 2}[token])
@@ -140,7 +163,8 @@ def command_words(words):
 
 
 def test_card_switch(words):
-    return bool(_SWITCH.fullmatch(command_words(words)))
+    text = command_words(words)
+    return bool(_SWITCH.fullmatch(text)) or test_mode_continuation(text)
 
 
 def names_this_flight(words):

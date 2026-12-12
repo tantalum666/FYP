@@ -126,6 +126,13 @@ class ShopOrders(ChatReviews):
         self.classroom_provider = (self.provider if self.classroom else
                                    WooSandbox(new_store, classroom=True) if new_store else None)
         self.enabled = bool(config or new_store)
+        # The legacy merchant can still settle old receipts and enrolled flight
+        # payments. Never switch a Shopify purchase to it on an enrolment error.
+        self.shopify_only = bool(os.getenv("DESK_SHOPIFY_DEV_PROFILE"))
+
+    @property
+    def accepts_new_baskets(self):
+        return self.enabled and not self.shopify_only
 
     def _provider_for(self, row):
         if "merchant_enrolment" not in row:
@@ -149,7 +156,7 @@ class ShopOrders(ChatReviews):
             ).fetchone() is not None
 
     def prepare(self, query, *, original=None):
-        if not self.enabled:
+        if not self.enabled or (original is None and self.shopify_only):
             raise DomainError("SHOP_DISABLED", 403)
         with self.store.connection() as db:
             if self.store.settings(db)["hide_private"]:

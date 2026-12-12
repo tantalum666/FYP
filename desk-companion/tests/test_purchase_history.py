@@ -27,6 +27,52 @@ def completed_shop(shop_desk):
     return client, runtime, woo, model, chat, purchase
 
 
+def test_opt_in_transcript_reopens_the_basket_at_its_reply_without_an_old_payment_prompt(shop_desk):
+    from test_home_continuity import preferences
+
+    client = shop_desk[0]
+    client.headers["X-Desk-Request"] = "1"
+    preferences(client).raise_for_status()
+    _, runtime, woo, _, chat, row = completed_shop(shop_desk)
+    writes = list(woo.posts)
+    history = client.get("/api/assistant/continuity").json()["turns"]
+    assert len(history) == 4 and "确认后我才付款" not in json.dumps(history, ensure_ascii=False)
+    assert history[-2]["body"] == "确认支付 HK$33.00"
+    assert all(history[pos]["orderKey"] == "shop/" + row["id"] for pos in (1, 3))
+    assert all(history[pos]["commerceChat"] == chat for pos in (1, 3))
+    assert not runtime.home_history.provider_turns({"kind":"owner", "session": client.cookies[COOKIE]}, "text")
+    reviews = client.get("/api/assistant/commerce-reviews", params={"conversation_id":chat}).json()["rows"]
+    assert reviews[0]["state"] == "completed" and reviews[0]["receipt"]["charged_minor"] == 3300
+    other = TestClient(client.app)
+    other.cookies.set(COOKIE, runtime.store.create_owner_session())
+    saved = other.get("/api/assistant/continuity").json()["turns"]
+    assert not any("orderKey" in turn or "commerceChat" in turn for turn in saved)
+    assert woo.posts == writes
+
+
+def test_voice_order_marker_survives_late_captions_only_for_the_original_login(shop_desk):
+    from desk.home_history import SpokenHomeTurns
+    from test_home_continuity import preferences
+
+    client, runtime, woo, _, chat_id, order = completed_shop(shop_desk)
+    client.headers["X-Desk-Request"] = "1"
+    preferences(client, voice=True).raise_for_status()
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    chat = runtime.voice.conversations.entries[chat_id]
+    before = list(woo.posts)
+    history = SpokenHomeTurns(runtime.home_history, owner, chat, "voice-session", "zh")
+    history.delivered({"type": "transcript", "caption_group": 1, "role": "user", "text": "查一下这笔购物单"})
+    history.delivered({"type": "transcript", "caption_group": 1, "role": "assistant", "text": "已核对"})
+    history.delivered({"type": "turn_complete", "caption_group": 1})
+    history.delivered({"type": "shopping_checkout", "caption_group": 1, "shopping_order": order})
+    history.delivered({"type": "transcript", "caption_group": 1, "role": "assistant", "text": "测试购物。"})
+    history.delivered({"type": "turn_complete", "caption_group": 1})
+    visible = client.get("/api/assistant/continuity").json()["turns"]
+    assert len(visible) == 2 and visible[-1]["body"] == "已核对测试购物。"
+    assert visible[-1]["orderKey"] == "shop/" + order["id"] and visible[-1]["commerceChat"] == chat_id
+    assert woo.posts == before
+
+
 def test_new_tab_finds_original_receipt_and_other_login_cannot_read_it(shop_desk):
     client, runtime, woo, _, _, row = completed_shop(shop_desk)
     other_tab = TestClient(client.app)

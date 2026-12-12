@@ -1,6 +1,6 @@
 import words from "../../../backend/desk/data/purchase-history-language.json" with { type: "json" };
 
-const history = [words.all, words.flights, words.shop].map(
+const history = [words.all, words.flights, words.shop, words.hotels].map(
   (pattern) => new RegExp("^(?:" + pattern + ")$", "i"),
 );
 const normalize = (text: string) =>
