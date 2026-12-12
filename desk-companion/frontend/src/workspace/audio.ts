@@ -11,6 +11,8 @@ import {
   type TurnMeasurement,
 } from "./voice-timing.ts";
 
+const LIVE_UPLOAD_LIMIT = 64000;
+
 export interface VoiceEvent extends Partial<TurnMeasurement> {
   turn_work?: import("./TurnWork").TurnWork;
   history_ids?: [string,string];
@@ -91,6 +93,7 @@ export class VoiceAudio {
   private pendingCapture: Array<{ pcm: ArrayBuffer; endAt: number }> = [];
   private pendingCaptureBytes = 0;
   private pendingSpeech = false;
+  private startupUpload: { bytes: number; expires: number } | null = null;
   private readyWaiters: Array<{
     resolve: () => void;
     reject: (e: Error) => void;
@@ -292,7 +295,12 @@ export class VoiceAudio {
     if (this.stopped || !this.ready || socket?.readyState !== WebSocket.OPEN)
       return;
     const burst = this.wakeCue === "played" ? 480000 : 320000;
-    if (socket.bufferedAmount > (buffered ? burst : 64000)) {
+    const queued = socket.bufferedAmount;
+    if (this.startupUpload &&
+        (queued <= LIVE_UPLOAD_LIMIT || performance.now() >= this.startupUpload.expires))
+      this.startupUpload = null;
+    const limit = buffered ? burst : Math.min(burst, LIVE_UPLOAD_LIMIT + (this.startupUpload?.bytes ?? 0));
+    if (queued > limit) {
       this.fail("AUDIO_CONNECTION_SLOW");
       return;
     }
@@ -345,9 +353,17 @@ export class VoiceAudio {
       this.pendingCapture = [];
       this.pendingCaptureBytes = 0;
       this.pendingSpeech = false;
+      const before = this.socket?.bufferedAmount ?? 0;
       for (const frame of pending)
         this.sendCapture(frame.pcm, frame.endAt, true);
       if (this.stopped) return;
+      // A worklet callback can run before the socket drains the ready burst.
+      // Exempt only bytes just queued here, for at most one second. New audio
+      // still has its normal limit and the total cannot exceed the burst cap.
+      const added = (this.socket?.bufferedAmount ?? 0) - before;
+      this.startupUpload = added > LIVE_UPLOAD_LIMIT
+        ? { bytes: added, expires: performance.now() + 1000 }
+        : null;
       this.readyWaiters.splice(0).forEach((waiter) => waiter.resolve());
     }
     if (event.type === "interrupted") {
@@ -506,6 +522,7 @@ export class VoiceAudio {
   }
   private stopCapture() {
     this.wakeBoundary = null;
+    this.startupUpload = null;
     this.captureGeneration++;
     this.pendingCapture = [];
     this.pendingCaptureBytes = 0;

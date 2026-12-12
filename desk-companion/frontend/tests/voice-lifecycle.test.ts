@@ -562,6 +562,93 @@ test("a detected wake is explicit in the voice handshake and never inferred for 
   assert.equal(f.sources.length, 1);
 });
 
+async function queuedMicrophone(t: TestContext, wake: boolean, frames = 67) {
+  const f = setup(t);
+  await f.audio.start(async () => "ticket", "zh", "ws://fixture.invalid", { wakeTriggered: wake });
+  const socket = f.sockets[0];
+  socket.onopen?.();
+  if (wake) socket.emit({ type: "wake_cue", sample_rate: 24000, audio: "AAAAAA==" });
+  // WebSocket counts encoded bytes immediately, even before the network drains them.
+  const send = socket.send.bind(socket);
+  socket.send = (value) => {
+    send(value);
+    socket.bufferedAmount += Buffer.byteLength(value);
+  };
+  const capture = (sample = 2200) =>
+    f.captures[0].port.onmessage?.({ data: new Int16Array(640).fill(sample).buffer });
+  for (let i = 0; i < frames; i++) capture(2200 + i);
+  socket.emit({ type: "ready", continuous: true, mode: "voice" });
+  return { ...f, socket, capture };
+}
+
+test("the first live frames survive a wake prebuffer still queued at ready", async (t) => {
+  const f = await queuedMicrophone(t, true);
+  assert.ok(f.socket.bufferedAmount > 64000);
+  f.capture(2400);
+  f.capture(2401);
+  assert.equal(f.socket.readyState, 1);
+  const samples = f.socket.sent.filter(m => m.type === "audio")
+    .map(m => Buffer.from(m.audio!, "base64").readInt16LE());
+  assert.deepEqual(samples, [...Array.from({ length: 67 }, (_, i) => 2200 + i), 2400, 2401]);
+  f.socket.bufferedAmount = 0;
+  f.capture();
+  f.socket.bufferedAmount = 64001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+  assert.equal(f.calls.tracksStopped, 1);
+});
+
+test("a microphone prebuffer cannot hide another full queue of live frames", async (t) => {
+  const f = await queuedMicrophone(t, false);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  for (let i = 0; i < 40; i++) f.capture();
+  assert.equal(f.socket.readyState, 3);
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("an undrained wake prebuffer cannot mask a stalled socket after a pause", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const f = await queuedMicrophone(t, true);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  now = 2000;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("a small microphone prebuffer grants no extra upload capacity", async (t) => {
+  const f = await queuedMicrophone(t, false, 4);
+  f.socket.bufferedAmount = 64001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("a near-full wake prebuffer still respects the absolute burst limit", async (t) => {
+  const f = await queuedMicrophone(t, true, 248);
+  assert.ok(f.socket.bufferedAmount > 480000 - 64000);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  f.socket.bufferedAmount = 480001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("switching through text cannot carry an earlier prebuffer into a new capture", async (t) => {
+  const f = await queuedMicrophone(t, true);
+  const typing = f.audio.setMode("text");
+  await Promise.resolve();
+  f.socket.emit({ type: "ready", mode: "text" });
+  await typing;
+  const speaking = f.audio.setMode("voice");
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  f.socket.emit({ type: "ready", mode: "voice", continuous: true });
+  await speaking;
+  f.captures[1].port.onmessage?.({ data: new Int16Array(640).fill(2200).buffer });
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
 test("an unsolicited cue cannot play on an ordinary microphone session", async (t) => {
   const f = setup(t);
   await f.start();
