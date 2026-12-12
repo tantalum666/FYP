@@ -3,7 +3,7 @@ import { microphoneConstraints } from "../media/microphone.ts";
 
 import type { TakeWakeInput, WakeInput } from "../media/wakeInput.ts";
 type WakeEvent =
-  | { type: "ready" | "quiet" | "no_input" | "error" }
+  | { type: "starting" | "ready" | "quiet" | "no_input" | "error" }
   | { type: "wake"; takeInput: TakeWakeInput };
 /** Microphone PCM goes only to the connected desk's local keyword detector. */
 export class WakeAudio {
@@ -58,6 +58,27 @@ export class WakeAudio {
       // at the later keyword handover as usual, never from this buffer.
       const preroll: ArrayBuffer[] = [];
       let prerollBytes = 0;
+      let recovered = false;
+      let resumeAt: number | null = null;
+      const recover = () => {
+        if (this.stopped) return;
+        if (recovered || !this.ready || !stream.active) {
+          this.fail();
+          return;
+        }
+        // Keep this authorized microphone, but discard the old detector and
+        // all sound during the gap. A new keyword is required to start Live.
+        recovered = true;
+        this.releaseSocket();
+        this.signal = "starting";
+        this.timedCapture = false;
+        this.emit({ type: "starting" });
+        this.timer = setTimeout(() => {
+          if (this.stopped) return;
+          if (!stream.active) return this.fail();
+          void connect().catch(() => this.fail());
+        }, 750);
+      };
       const trimPreroll = (bytes: number) => {
         while (prerollBytes > bytes && preroll.length)
           prerollBytes -= preroll.shift()!.byteLength;
@@ -66,7 +87,7 @@ export class WakeAudio {
         const socket = this.socket;
         if (this.stopped || socket?.readyState !== WebSocket.OPEN) return;
         if (socket.bufferedAmount > 96000) {
-          this.fail();
+          recover();
           return;
         }
         socket.send(pcm);
@@ -84,12 +105,25 @@ export class WakeAudio {
         }
       };
       this.node.port.onmessage = (
-        event: MessageEvent<ArrayBuffer | { pcm: ArrayBuffer; end_context_time?: number }>,
+        event: MessageEvent<
+          ArrayBuffer | { pcm: ArrayBuffer; end_context_time?: number }
+        >,
       ) => {
         if (this.stopped) return;
-        const pcm = event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
+        const pcm =
+          event.data instanceof ArrayBuffer ? event.data : event.data.pcm;
         if (!pcm?.byteLength) return;
-        this.timedCapture = !(event.data instanceof ArrayBuffer) && Number.isFinite(event.data.end_context_time);
+        if (recovered && !this.ready) return;
+        if (resumeAt !== null) {
+          // A suspended tab may deliver old worklet messages after reconnect.
+          const end = event.data instanceof ArrayBuffer ? undefined : event.data.end_context_time;
+          if (end === undefined || !Number.isFinite(end)) return this.fail();
+          if (end - pcm.byteLength / 32000 < resumeAt) return;
+          resumeAt = null;
+        }
+        this.timedCapture =
+          !(event.data instanceof ArrayBuffer) &&
+          Number.isFinite(event.data.end_context_time);
         if (this.ready) forward(pcm);
         else {
           preroll.push(pcm);
@@ -97,48 +131,67 @@ export class WakeAudio {
           trimPreroll(64000);
         }
       };
-      const value = await ticket();
-      if (this.stopped) return;
-      const socket = new WebSocket(endpoint);
-      this.socket = socket;
-      this.timer = setTimeout(() => this.fail(), 15000);
-      socket.onopen = () => {
-        if (!this.stopped) socket.send(JSON.stringify({ ticket: value }));
-      };
-      socket.onmessage = (message) => {
+      const connect = async () => {
+        this.timer = setTimeout(() => this.fail(), 15000);
+        const value = await ticket();
         if (this.stopped) return;
-        try {
-          const event = JSON.parse(message.data);
-          if (event.type === "ready" && !this.ready) {
-            this.ready = true;
-            if (this.timer) clearTimeout(this.timer);
-            this.timer = null;
-            this.watchSignal();
-            const ms = Number.isFinite(event.preroll_ms) ? event.preroll_ms : 0;
-            trimPreroll(Math.min(2000, Math.max(0, ms)) * 32);
-            for (const pcm of preroll) forward(pcm);
-            preroll.length = 0;
-            prerollBytes = 0;
-          } else if (event.type === "wake" && this.ready) {
-            // The receiver can take this exact live graph synchronously. Everything
-            // else, including the local recognition socket, is released either way.
-            try {
-              this.emit({ type: "wake", takeInput: () => this.takeInput() });
-            } finally {
-              this.stop();
-            }
-          } else if (event.type === "error") this.fail();
-        } catch {
-          this.fail();
-        }
+        if (!stream.active) return this.fail();
+        this.listen(endpoint, value, recover, (ms) => {
+          if (recovered) resumeAt = context.currentTime;
+          trimPreroll(Math.min(2000, Math.max(0, ms)) * 32);
+          for (const pcm of preroll) forward(pcm);
+          preroll.length = 0;
+          prerollBytes = 0;
+        });
       };
-      socket.onerror = () => this.fail();
-      socket.onclose = () => {
-        if (!this.stopped) this.fail();
-      };
+      await connect();
     } catch {
       if (!this.stopped) this.fail();
     }
+  }
+  private listen(
+    endpoint: string,
+    value: string,
+    recover: () => void,
+    flush: (ms: number) => void,
+  ) {
+    const socket = new WebSocket(endpoint);
+    this.socket = socket;
+    socket.onopen = () => {
+      if (this.socket === socket)
+        socket.send(JSON.stringify({ ticket: value }));
+    };
+    socket.onmessage = (message) => {
+      if (this.socket !== socket) return;
+      try {
+        const event = JSON.parse(message.data);
+        if (event.type === "ready" && !this.ready) {
+          this.ready = true;
+          if (this.timer) clearTimeout(this.timer);
+          this.timer = null;
+          this.watchSignal();
+          const ms = Number.isFinite(event.preroll_ms) ? event.preroll_ms : 0;
+          flush(ms);
+        } else if (event.type === "wake" && this.ready) {
+          // The receiver can take this exact live graph synchronously. Everything
+          // else, including the local recognition socket, is released either way.
+          try {
+            this.emit({ type: "wake", takeInput: () => this.takeInput() });
+          } finally {
+            this.stop();
+          }
+        } else if (event.type === "error") this.fail();
+      } catch {
+        this.fail();
+      }
+    };
+    // The browser delivers the close code after the error event. A server
+    // refusal, normal close or failed handshake must never trigger a retry.
+    socket.onclose = (event) => {
+      if (this.socket !== socket) return;
+      if ([1006, 1011, 1012, 1013].includes(event?.code)) recover();
+      else this.fail();
+    };
   }
   private watchSignal() {
     this.lastSignal = this.lastFrame = performance.now();
@@ -191,14 +244,25 @@ export class WakeAudio {
     this.stop();
     this.emit({ type: "error" });
   }
-  stop() {
-    if (this.stopped) return;
-    this.stopped = true;
+  private releaseSocket() {
     this.ready = false;
     if (this.signalTimer) clearInterval(this.signalTimer);
     this.signalTimer = null;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.socket) {
+      this.socket.onopen = null;
+      this.socket.onmessage = null;
+      this.socket.onerror = null;
+      this.socket.onclose = null;
+      this.socket.close();
+      this.socket = null;
+    }
+  }
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    this.releaseSocket();
     this.capture.stop();
     this.input?.disconnect();
     this.mute?.disconnect();
@@ -207,18 +271,10 @@ export class WakeAudio {
       this.node.port.close();
       this.node.disconnect();
     }
-    if (this.socket) {
-      this.socket.onopen = null;
-      this.socket.onmessage = null;
-      this.socket.onerror = null;
-      this.socket.onclose = null;
-      this.socket.close();
-    }
     void this.context?.close().catch(() => {});
     this.input = null;
     this.mute = null;
     this.node = null;
-    this.socket = null;
     this.context = null;
   }
 }

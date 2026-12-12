@@ -13,6 +13,7 @@ function fixtures(pending?: Promise<MediaStream>) {
     closedContext = 0,
     tickets = 0;
   const stream = {
+    active: true,
     getTracks: () => [{ stop: () => stopped++ }],
   } as unknown as MediaStream;
   let worklet: any;
@@ -190,7 +191,7 @@ test("closing a pending wake permission request never obtains a ticket or reconn
     f.restore();
   }
 });
-test("unexpected local disconnect releases capture and reports an error without retry", async () => {
+test("a local disconnect before readiness releases capture without retry", async () => {
   const f = fixtures(),
     events: any[] = [];
   const wake = new WakeAudio((e) => events.push(e));
@@ -203,6 +204,138 @@ test("unexpected local disconnect releases capture and reports an error without 
   } finally {
     wake.stop();
     f.restore();
+  }
+});
+
+test("a dropped local listener recovers once on the same microphone with a fresh ticket", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixtures(), events: string[] = [];
+  const wake = new WakeAudio(e => events.push(e.type));
+  try {
+    const url = "ws://localhost/api/wake/ws";
+    await wake.start(async () => (await f.ticket()) + f.counts().tickets, url);
+    const first = f.sockets[0], worklet = f.worklet();
+    const ready = { data: '{"type":"ready","preroll_ms":2000}' };
+    const keyword = { data: '{"type":"wake"}' };
+    const sound = (end = 10.1) => worklet.port.onmessage({
+      data: { pcm: new Int16Array(640).map((_, i) => i % 2 ? 90 : -30).buffer, end_context_time: end },
+    });
+    const late = first.onmessage;
+    first.onopen();
+    first.onmessage(ready);
+    sound();
+    first.onerror?.();
+    first.onclose({ code: 1006 });
+    assert.deepEqual(events, ["ready", "starting"]);
+    sound();
+    t.mock.timers.tick(1000);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    const next = f.sockets[1];
+    assert.equal(next.url, url);
+    assert.equal(first.readyState, 3);
+    assert.equal(f.worklet(), worklet);
+    assert.deepEqual(f.counts(), { stopped: 0, closedContext: 0, tickets: 2 });
+    next.onopen();
+    assert.notEqual(next.sent[0], first.sent[0]);
+    next.onmessage(ready);
+    assert.equal(next.sent.length, 1); // Never replay audio from the interruption.
+    late(keyword);
+    sound(9.98); // Captured before reconnect but delivered late by the worklet.
+    sound(10.02); // This frame straddles the new detector boundary.
+    assert.equal(next.sent.length, 1);
+    sound();
+    assert.deepEqual(events, ["ready", "starting", "ready"]);
+    assert.equal(next.sent.length, 2);
+    next.onmessage(keyword);
+    assert.deepEqual(events, ["ready", "starting", "ready", "wake"]);
+    assert.equal(f.counts().stopped, 1);
+  } finally {
+    wake.stop();
+    f.restore();
+  }
+});
+
+test("a second interruption or a failed authorization ends wake recovery", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const code of [1000, 1008, 1012, 1013]) {
+    const f = fixtures(), events: string[] = [];
+    const wake = new WakeAudio(e => events.push(e.type));
+    try {
+      const ticket = async () => {
+        const value = await f.ticket();
+        if (code === 1013 && f.counts().tickets > 1) throw new Error("OWNER_REQUIRED");
+        return value;
+      };
+      await wake.start(ticket, "ws://localhost/api/wake/ws");
+      const ready = { data: '{"type":"ready"}' };
+      f.sockets[0].onmessage(ready);
+      f.sockets[0].onclose({ code });
+      t.mock.timers.tick(1000);
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      if (code === 1012) {
+        f.sockets[1].onmessage(ready);
+        f.sockets[1].onclose({ code });
+      }
+      t.mock.timers.tick(30000);
+      await Promise.resolve();
+      assert.equal(f.counts().tickets, code === 1000 || code === 1008 ? 1 : 2);
+      assert.equal(f.counts().stopped, 1);
+      assert.equal(events.at(-1), "error");
+      assert.ok(!events.includes("wake"));
+    } finally {
+      wake.stop();
+      f.restore();
+    }
+  }
+});
+
+test("turning listening off while a backed up local socket is restarting cancels recovery", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fixtures(), events: string[] = [];
+  const wake = new WakeAudio(e => events.push(e.type));
+  try {
+    await wake.start(f.ticket, "ws://localhost/api/wake/ws");
+    f.sockets[0].onmessage({ data: '{"type":"ready"}' });
+    f.sockets[0].bufferedAmount = 96001;
+    f.worklet().port.onmessage({ data: new Int16Array(640).buffer });
+    assert.deepEqual(events, ["starting"]);
+    wake.stop();
+    t.mock.timers.tick(30000);
+    await Promise.resolve();
+    assert.deepEqual(f.counts(), { stopped: 1, closedContext: 1, tickets: 1 });
+    assert.equal(f.sockets.length, 1);
+    assert.deepEqual(events, ["starting"]);
+  } finally {
+    wake.stop();
+    f.restore();
+  }
+});
+
+test("an ended microphone or a stale ticket cannot restart a cancelled local listener", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const abort of ["ended", "while_authorizing"]) {
+    const f = fixtures(), events: string[] = [];
+    const wake = new WakeAudio(e => events.push(e.type));
+    let resolve!: (value: string) => void;
+    const pending = new Promise<string>(done => { resolve = done; });
+    try {
+      let count = 0;
+      await wake.start(() => ++count === 1 ? f.ticket() : pending, "ws://localhost/api/wake/ws");
+      f.sockets[0].onmessage({ data: '{"type":"ready"}' });
+      f.sockets[0].onclose({ code: 1006 });
+      if (abort === "ended") Object.defineProperty(f.stream, "active", { value: false });
+      t.mock.timers.tick(1000);
+      assert.equal(count, abort === "ended" ? 1 : 2);
+      if (abort === "while_authorizing") wake.stop();
+      resolve("stale");
+      await Promise.resolve();
+      assert.equal(f.sockets.length, 1);
+      assert.equal(f.counts().stopped, 1);
+      assert.ok(!events.includes("wake"));
+    } finally {
+      wake.stop();
+      f.restore();
+    }
   }
 });
 

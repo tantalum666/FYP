@@ -85,6 +85,26 @@ test("idle returns to local wait and never reconnects a cloud call without anoth
   h.engines[1].emit({ type: "wake" });
   assert.equal(h.calls(), 1);
 });
+test("local recovery leaves the switch enabled and cannot wake a cancelled session", () => {
+  const h = harness();
+  h.render().enable();
+  h.render();
+  h.engines[0].emit({ type: "ready" });
+  assert.equal(h.render().state, "waiting");
+  h.engines[0].emit({ type: "starting" });
+  const waiting = h.render();
+  assert.equal(waiting.state, "starting");
+  assert.equal(waiting.enabled, true);
+  assert.equal(h.engines.length, 1);
+  waiting.disable();
+  h.render();
+  assert.ok(h.engines[0].stopped);
+  h.engines[0].emit({ type: "wake" });
+  assert.equal(h.calls(), 0);
+  assert.equal(h.render().state, "off");
+  h.hooks.close();
+});
+
 test("error disarms instead of paid retries; suspension releases local listening", () => {
   const h = harness();
   h.render().enable();

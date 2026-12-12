@@ -104,7 +104,8 @@ export function useAliceWake({
     let live = true;
     const engine = new WakeAudio((event) => {
       if (!live || current.current !== engine) return;
-      if (event.type === "ready") setState("waiting");
+      if (event.type === "starting") setState("starting");
+      else if (event.type === "ready") setState("waiting");
       else if (event.type === "no_input" || event.type === "quiet")
         setState(event.type);
       else if (event.type === "wake") {
