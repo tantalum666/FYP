@@ -38,7 +38,7 @@ class SessionAPI:
             transport=transport,
             trust_env=False,
             follow_redirects=False,
-            timeout=httpx.Timeout(8, connect=3),
+            timeout=httpx.Timeout(8, connect=5),
         )
 
     def request(self, method, path="", *, body=None, params=None, key=None, deadline=None):

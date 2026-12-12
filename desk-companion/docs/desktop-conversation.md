@@ -1,5 +1,15 @@
 # Group 2 · Desktop conversation and local media
 
+## 12 December · Product lists and speech
+
+A message appears above the composer when sent. The catalogue card shows three choices at a time. Previous and Next move through offers already received. Find more on Shopify asks for the next supplier batch. The number on an item stays attached to the same seller and variant. Selecting a different page closes the detail pane. A later search, a different login or a discarded session cannot reuse an expired price.
+
+The voice handshake can request a local acknowledgement on a wake event. The app continues to show connection progress until Live is ready. Follow-up speech stays in the existing audio graph. [Checks on desktop and at 390 pixels](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
+## 12 December · Reading and restoring quotes
+
+An owner who enables chat history can return to the questions and comparisons surrounding a quote. Only the current login can restore the private action. The newly retained shopping and flight dialogue is for display and excluded from saved model context. The latest review for each order occupies its own reply. A tall list opens at its heading. Reading earlier messages takes precedence over late fare updates. Sending a new question resumes following the latest reply. [Desktop and narrow-window checks](../../output/qa/2026-12-12-commerce-continuity/verification.md)
+
 ## 24 November · Captions and continuing a conversation
 
 The compact Home speaks in two displayed lines at a time. Streaming fragments update the current pair. A whole paragraph arriving in one packet still advances through the wrapped pairs at a readable pace. Font, zoom and viewport width determine the line breaks. Expanded Conversation retains the complete utterance.

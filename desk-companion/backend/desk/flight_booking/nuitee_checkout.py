@@ -19,6 +19,23 @@ CARD_STATES = {
 CONSENT_CHANGES = {RevisedSandboxFare.reason, CHANGED_CARD_AMOUNT}
 
 
+def hosted_test_authorized(row):
+    """Nuitée's hosted flight sandbox issues tickets without capturing the test intent."""
+    receipt = row.get("receipt") or {}
+    return (
+        row.get("provider") == NAME
+        and not row.get("settlement")
+        and row.get("state") == "ticketed_payment_pending"
+        and receipt.get("processor_status") == "requires_capture"
+        and not receipt.get("last_verified")
+        and bool(receipt.get("pnr") and receipt.get("ticket_numbers"))
+        and type(row.get("approved_minor")) is int
+        and row["approved_minor"] > 0
+        and receipt.get("held_minor") == row["approved_minor"]
+        and receipt.get("charged_minor") is None
+    )
+
+
 def _needs_new_decision(row):
     # Older pending receipts stored only the supplier's reason.
     return (
@@ -146,6 +163,13 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
                 return {"view": service._view(row)}
             if row["expires"] <= iso(service.store.clock()):
                 return {"view": _restart(service, principal, row, "review_expired")}
+            if agency:
+                card = service.agency_card
+                if card.enrolment() != row.get("merchant_enrolment"):
+                    service._write(principal, row, merchant_enrolment=card.enrolment(),
+                                   reason="test_merchant_changed")
+                    return {"view": service._view(row)}
+                merchant = card.check_enrolment(row["merchant_enrolment"])
             offer = service._refresh_offer(principal, row, row["selected"])
             if offer is None or row["version"] != version:
                 return {"view": service._view(row)}
@@ -173,12 +197,15 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
                 # No payment material has been issued to the browser and only a prebook was attempted.
                 return {"view": _restart(service, principal, row, exc.code)}
             if agency:
-                return {"view": agency_checkout.approve(service, principal, row, session, offer, defer=defer)}
+                return {"view": agency_checkout.approve(
+                    service, principal, row, session, offer, merchant=merchant, defer=defer,
+                )}
             service._write(
                 principal,
                 row,
                 state="card_pending",
                 approved_minor=amount,
+                purchase_at=iso(service.store.clock()),
                 card_session=provider.seal(session),
             )
         return {

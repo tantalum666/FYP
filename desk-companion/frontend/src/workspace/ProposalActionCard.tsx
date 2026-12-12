@@ -216,10 +216,10 @@ export function ProposalActionCard({
                         todo: t("To do", "待处理"),
                         in_progress: t("In progress", "进行中"),
                         waiting: t("Waiting", "等待中"),
-                      }[changedTask.status]
+                      }[changedTask.status ?? "todo"]
                     }
                   </p>
-                  {!!changedTask.steps.length && (
+                  {!!changedTask.steps?.length && (
                     <ul>
                       {changedTask.steps.map((step, i) => (
                         <li key={i}>
@@ -235,8 +235,8 @@ export function ProposalActionCard({
                         ? t("Next check-in: ", "下次检查：") +
                           changedTask.check_in_local.replace("T", " ")
                         : t(
-                            `Check in within ${changedTask.interval_minutes} minutes, or at an earlier upcoming deadline.`,
-                            `在${changedTask.interval_minutes}分钟后，或更早的截止时间检查。`,
+                            `Check in within ${changedTask.interval_minutes ?? 1440} minutes, or at an earlier upcoming deadline.`,
+                            `在${changedTask.interval_minutes ?? 1440}分钟后，或更早的截止时间检查。`,
                           )
                       : t("Follow-ups off", "跟进未开启")}
                   </p>

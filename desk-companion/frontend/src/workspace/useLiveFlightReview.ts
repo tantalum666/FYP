@@ -10,7 +10,7 @@ import {
   selectFlightSource,
   type LiveCheckout,
 } from "./LiveFlightCheckout";
-import type { ReplyAnchor } from "./conversationTranscript";
+import type { ConversationTurn, ReplyAnchor } from "./conversationTranscript";
 
 type Review = { chat: string; task?: string; view: LiveCheckout; anchor?: ReplyAnchor };
 const markerKey = "desk-owner-flight-review";
@@ -21,6 +21,7 @@ export function useLiveFlightReview(
   owner: boolean | undefined,
   visible: boolean,
   available: boolean,
+  saved?: ConversationTurn,
 ) {
   const [current, setCurrent] = useState<Review | null>(null);
   const epoch = useRef(0);
@@ -58,7 +59,10 @@ export function useLiveFlightReview(
       const generation = epoch.current;
       const alreadyReceived = received.current;
       try {
-        const marker = JSON.parse(sessionStorage.getItem(markerKey) ?? "null");
+        const marker = JSON.parse(sessionStorage.getItem(markerKey) ?? "null") ??
+          (!task && saved?.flightReview && saved.at && !alreadyReceived
+            ? { ...saved.flightReview, anchor: { id: saved.id, at: saved.at } }
+            : null);
         if (
           marker?.id &&
           marker?.chat &&
@@ -91,7 +95,7 @@ export function useLiveFlightReview(
       window.removeEventListener("desk:session", clear);
       window.removeEventListener("desk:auth-required", clear);
     };
-  }, [owner, visible, available, task, chat, receive, clear]);
+  }, [owner, visible, available, task, chat, receive, clear, saved]);
   const select = useCallback(
     async (source: { proposal_id?: string; job_id?: string }, anchor: ReplyAnchor) => {
       const generation = epoch.current;
@@ -110,7 +114,8 @@ export function useLiveFlightReview(
       setCurrent((prior) =>
         prior?.chat === original &&
         prior.task === task &&
-        prior.view.id === next.id
+        prior.view.id === next.id &&
+        (next.version ?? 0) >= (prior.view.version ?? 0)
           ? { ...prior, view: next }
           : prior,
       );

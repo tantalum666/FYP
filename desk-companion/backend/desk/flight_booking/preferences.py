@@ -236,6 +236,10 @@ def chat_turn(runtime, payload, principal, chat):
             r"(?:不要求|不限|不用|不必).{0,3}直[飞飛]|connections? (?:are |is )?fine", words, re.I
         ),
     )
+    return comparison_reply(view, chat, zh)
+
+
+def comparison_reply(view, chat, zh):
     comparison = view.get("fare_comparison") or {}
     if comparison.get("selected"):
         msg = (
@@ -256,6 +260,9 @@ def chat_turn(runtime, payload, principal, chat):
             label = f"第 {choice['number']} 项" if zh else f"option {choice['number']}"
             parts.append(f"{criterion} · {label} · {money} · {minutes // 60}h {minutes % 60}m")
         msg = "。".join(parts) if zh else ". ".join(parts)
+        if comparison.get("incomplete_routes"):
+            msg += ("。部分机场没有返回报价，以上只比较已核实的选项。" if zh else
+                    ". Some airports did not return fares. This comparison covers verified options only.")
     elif comparison.get("state") == "searching":
         msg = "还有机场正在返回报价。" if zh else "Additional airports are still returning quotes."
     else:

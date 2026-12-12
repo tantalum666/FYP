@@ -1,6 +1,6 @@
 """Bind the ordinary desk conversation to the owner's existing opt-in text history.
 
-Only prose is retained. Login-bound live chat IDs and action cards stay ephemeral.
+Store dialogue and opaque references. Only the original login can restore a private review.
 """
 
 import json
@@ -57,6 +57,19 @@ class HomeHistory:
     def record(self, stamp, principal, chat, key, payload, reply, *, turn_work=None):
         proposal = reply.get("proposal") or {}
         browser = proposal.get("kind") == "browser_research"
+        # Keep questions, preferences and comparisons in the opt-in transcript.
+        # Never retain the checkout body, seller URL, tokens or ticket receipt here.
+        flight = reply.get("live_flight_checkout") or {}
+        shop = reply.get("shopping_order") if reply.get("kind") == "shopping_order" else None
+        quote = (
+            reply.get("kind") == "real_shop_catalog"
+            or bool(shop and shop.get("id"))
+            or (reply.get("kind") == "live_flight_checkout" and not flight.get("receipt")
+                and flight.get("state") in {
+                    "no_source", "source", "searching", "offers", "market_empty",
+                    "review", "seller_only", "quote_verified",
+                })
+        )
         clarification = reply.get("kind") in {"clarify", "refused"} and not any(
             reply.get(field)
             for field in (
@@ -72,15 +85,31 @@ class HomeHistory:
             not stamp
             or not chat
             or (
-                reply.get("kind") not in {"reply", "public_page"} and not (browser or clarification)
+                reply.get("kind") not in {"reply", "public_page"} and not (browser or clarification or quote)
             )
-            or reply.get("saved")
+            or (reply.get("saved") and not shop)
             or (proposal and not browser)
         ):
             return None
         answer = reply.get("message")
         if not isinstance(answer, str) or not answer.strip():
             return None
+        if shop:
+            # A price (or pending receipt) is a historical event. Only the
+            # live order card may ask for a decision after a refresh.
+            from .commerce_review import language_for
+            zh = language_for(payload.message, payload.language) == "zh"
+            if shop["state"] in {"quoted", "reprice"} and type(shop.get("review_minor")) is int:
+                total = f"HK${shop['review_minor'] / 100:,.2f}"
+                answer = f"当时的测试购物报价为 {total}。" if zh else f"The test basket was quoted at {total}."
+            elif shop.get("receipt") or reply.get("saved"):
+                answer = ("测试购物记录已更新。可在购买记录里查看最新状态。" if zh else
+                          "The test basket was updated. Purchase history shows its latest status.")
+        elif flight.get("state") == "searching" and (market := flight.get("market")):
+            answer = " · ".join(filter(None, (
+                " / ".join(market["origin"]) + " → " + " / ".join(market["destination"]),
+                market.get("departure"), market.get("return_date"),
+            )))
         return self.write_pair(
             stamp,
             principal,
@@ -92,8 +121,10 @@ class HomeHistory:
             turn_work=turn_work,
             browser_proposal=proposal.get("id") if browser else None,
             hotel_review=(reply.get("hotel_checkout") or {}).get("id"),
+            flight_review=flight.get("id") if quote and flight.get("market") else None,
+            shop_review=shop.get("id") if shop else None,
             external_text=reply.get("kind") == "public_page",
-            display_only=clarification and bool(reply.get("error")),
+            display_only=quote or (clarification and bool(reply.get("error"))),
         )
 
     def write_pair(
@@ -110,6 +141,8 @@ class HomeHistory:
         turn_work=None,
         browser_proposal=None,
         hotel_review=None,
+        flight_review=None,
+        shop_review=None,
         external_text=False,
         display_only=False,
     ):
@@ -130,6 +163,9 @@ class HomeHistory:
                 or self.store.settings(db)["hide_private"]
             ):
                 return None
+            ref = browser_proposal or hotel_review or flight_review or shop_review
+            kind = ("browser_research" if browser_proposal else "hotel_checkout" if hotel_review
+                    else "live_flight_checkout" if flight_review else "shopping_order" if shop_review else None)
             thread = state["thread"]
             ids = [fingerprint(["home", key, role]) for role in ("user", "assistant")]
             if db.execute("SELECT 1 FROM conversation_messages WHERE id=?", (ids[0],)).fetchone():
@@ -140,11 +176,11 @@ class HomeHistory:
                             "UPDATE conversation_messages SET content=? WHERE id=? AND conversation_id=? AND context_allowed=1",
                             (content[:8000], ident, thread),
                         )
-                    if hotel_review:
+                    if ref:
                         db.execute(
-                            """UPDATE conversation_messages SET proposal_id=?,proposal_kind='hotel_checkout'
+                            """UPDATE conversation_messages SET proposal_id=?,proposal_kind=?
                                WHERE id=? AND conversation_id=? AND proposal_kind IS NULL""",
-                            (hotel_review, ids[1], thread),
+                            (ref, kind, ids[1], thread),
                         )
                 return ids
             now = iso(self.store.clock())
@@ -174,10 +210,8 @@ class HomeHistory:
                         if external_text
                         else "ordinary_text",
                         int(not (browser_proposal or external_text or display_only)),
-                        (browser_proposal or hotel_review) if role == "assistant" else None,
-                        (
-                            "browser_research" if browser_proposal else "hotel_checkout" if hotel_review else None
-                        ) if role == "assistant" else None,
+                        ref if role == "assistant" else None,
+                        kind if role == "assistant" else None,
                     ),
                 )
             if turn_work is not None:
@@ -217,9 +251,10 @@ class HomeHistory:
             self.runtime.personal_context.require_owner_transaction(db, principal)
             state = self._state(db)
             thread = state["thread"] if state["save_text_history"] else None
+            owner = sha256(principal["session"].encode()).hexdigest()
             rows = db.execute(
                 """SELECT m.id,m.role,m.content AS body,m.created_at AS at,m.proposal_id,m.proposal_kind,
-                          a.work,j.id AS job_id,h.chat AS hotel_chat
+                          a.work,j.id AS job_id,h.chat AS hotel_chat,f.chat AS flight_chat,s.chat AS shop_chat
                    FROM conversation_messages m LEFT JOIN home_turn_activity a ON a.message_id=m.id
                    LEFT JOIN operations op ON m.proposal_kind='browser_research'
                         AND op.id='browser-research/prepare/' || m.proposal_id
@@ -227,11 +262,16 @@ class HomeHistory:
                         AND json_extract(j.request,'$.session_hash')=?
                    LEFT JOIN sandbox_hotel_checkouts h ON m.proposal_kind='hotel_checkout'
                         AND h.id=m.proposal_id AND h.owner=? AND h.chat!=''
+                   LEFT JOIN live_flight_checkouts f ON m.proposal_kind='live_flight_checkout'
+                        AND f.id=m.proposal_id AND f.owner=? AND f.chat!=''
+                        AND json_extract(f.data,'$.active')=1 AND json_extract(f.data,'$.task_id') IS NULL
+                   LEFT JOIN sandbox_shop_orders s ON m.proposal_kind='shopping_order'
+                        AND s.id=m.proposal_id AND s.owner=? AND s.chat!=''
+                        AND json_extract(s.data,'$.task_id') IS NULL
                    WHERE m.conversation_id=? AND (? IS NULL OR m.rowid <
                      (SELECT rowid FROM conversation_messages WHERE conversation_id=? AND id=?))
                    ORDER BY m.rowid DESC LIMIT 41""",
-                (sha256(principal["session"].encode()).hexdigest(),
-                 sha256(principal["session"].encode()).hexdigest(), thread, before, thread, before),
+                (owner, owner, owner, owner, thread, before, thread, before),
             ).fetchall()
         turns = []
         for raw in reversed(rows[:40]):
@@ -241,10 +281,17 @@ class HomeHistory:
             ref = row.pop("proposal_id")
             kind = row.pop("proposal_kind")
             hotel_chat = row.pop("hotel_chat")
+            flight_chat = row.pop("flight_chat")
+            shop_chat = row.pop("shop_chat")
             if ref and kind == "browser_research":
                 row["browserProposal"] = ref
             elif ref and hotel_chat and kind == "hotel_checkout":
                 row["hotelReview"] = {"id": ref, "chat": hotel_chat}
+            elif ref and flight_chat and kind == "live_flight_checkout":
+                row["flightReview"] = {"id": ref, "chat": flight_chat}
+                row["kind"] = kind
+            elif ref and shop_chat and kind == "shopping_order":
+                row.update(orderKey="shop/" + ref, commerceChat=shop_chat, kind=kind)
             if job := row.pop("job_id"):
                 row["jobId"] = job
             turns.append(row)
@@ -413,11 +460,16 @@ class SpokenHomeTurns:
             for group in self.changed:
                 self.groups.pop(group, None)
             self.changed.clear()
-        elif event["type"] == "hotel_checkout":
+        elif event["type"] in {"hotel_checkout", "flight_checkout", "shopping_checkout"}:
             group = event.get("caption_group")
-            review = (event.get("hotel_checkout") or {}).get("id")
+            source, reference = {
+                "hotel_checkout": ("hotel_checkout", "hotel_review"),
+                "flight_checkout": ("live_flight_checkout", "flight_review"),
+                "shopping_checkout": ("shopping_order", "shop_review"),
+            }[event["type"]]
+            review = (event.get(source) or {}).get("id")
             if type(group) is int and group in self.groups and isinstance(review, str):
-                self.groups[group]["hotel_review"] = review
+                self.groups[group][reference] = review
                 self.changed.add(group)
         elif event["type"] == "transcript":
             group, role, text = event.get("caption_group"), event.get("role"), event.get("text")
@@ -452,6 +504,8 @@ class SpokenHomeTurns:
                         self.language,
                         spoken=True,
                         hotel_review=pair.get("hotel_review"),
+                        flight_review=pair.get("flight_review"),
+                        shop_review=pair.get("shop_review"),
                         turn_work=event.get("turn_work")
                         if group == event.get("caption_group")
                         else None,

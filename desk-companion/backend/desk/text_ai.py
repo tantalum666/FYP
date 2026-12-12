@@ -56,7 +56,7 @@ from .voice_credentials import openai_key
 from .workspace_data import is_quiet
 from .schemas import StrictModel
 from .store import DomainError, encode
-from . import approval_status, commerce_chat, google_refresh_chat, hkd, quiet_chat, routine_chat
+from . import approval_status, commerce_chat, google_refresh_chat, hkd, offer_review, quiet_chat, routine_chat
 from .commerce_review import language_for
 from .tool_policy import execute_tool, tool_visible
 from .flight_booking import live_chat
@@ -804,6 +804,7 @@ class TextAssistant:
                     str(reply.get("message") or ""),
                     conversation=conversation,
                 )
+                offer_review.remember(conversation, reply, operation=key)
         if cached is not None and history_stamp and not hidden:
             prior = self.runtime.home_history.previous_turn(principal, key, history_stamp)
             if prior:

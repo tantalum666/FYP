@@ -1,5 +1,24 @@
 # Group 2 Project Contract
 
+## 12 月 12 日晚 · 日常购物、旅行与语音
+
+- 新购物统一使用 Shopify。实货选项来自商家目录，显示本批匹配数和下一批入口。比较同币种、同规格、同数量的商品小计、评分和评论数，标明未核实的运费、税费及图案条件。换数量重新计算整单预算，后续页保留原序号。
+- 演练付款需要自有 Shopify 开发店和 Test payment gateway。买家核价后明确创建测试草稿，付款完成后从原店读回测试订单和交易。未接通时保留实货查询，说明无法演练，不能转往原卖家的真实付款或旧测试店。已有 WooCommerce 回执及机票代理测试结算保留各自的原始绑定。
+- 机票和酒店由 Nuitée Connect 查价、核价。普通表达由 Sol 和 Live 理解，明确序号或翻页可由现有服务直接执行。补充资料保持测试意图，否定真实购买不能切回生产模式。只有同一登录和报价的明确确认才能进入付款。资料提交、支付工具绑定、Hotels 和 Flights 授权逐项核实。
+- 日常 Mac 的本地叫名识别在开始监听前准备模型，重新接入时隔离每次音频。设备应声、云端就绪和真正的答复分别计时。模型费用按本人授权的月度范围计量，保留用量和待结算估算，手动测试沿用本人账户的计量方式。
+
+[当前范围、实测与待核验项](output/qa/2026-12-12-connect-shopify-live/verification.md)。
+
+## 12 月 12 日早期记录 · 购物与航旅连续操作
+
+日常 Alice 的文字、语音和点击共用同一份报价。用自然语言补资料时，保留当前商品的规格、数量或当前旅程的环境及条件。改换话题后，普通序号只应用于紧接着的报价。查询、比较、核价和付款各自有明确结果。确认付款始终对应当前登录的那一份最终报价。
+
+- 普通购物查 Shopify 实货。同币种比较商品小计、评价与样本数，配送和税费以结账资料为准。测试商店用独立库存和测试付款。没有来自商家或付款方的凭据时，不能说已购买。
+- 日常查票与酒店走 Nuitée。票价陆续显示，已显示的序号固定。房价失效可改选房型或保留酒店换日期。核价提供供应商返回的餐食、取消费用和时区。
+- 在购买记录区分测试购物、机票和酒店。重新核验只读取原凭证，预授权与扣款分别标明。开启历史时保留问答和比较。恢复卡片仍需原登录权限。查看旧消息时，迟到的结果不能把阅读位置移走。
+
+[日常对话验收](output/qa/2026-12-12-commerce-continuity/verification.md)。
+
 ## 12 月 7 日 · 日常对话的酒店沙盒付款
 
 在原 Alice 文字对话明确请求测试酒店，选择房价后查看预约核对的房型、总价与可取得的退改信息。由用户确认后，同一 Nuitée 测试预订使用 Stripe 测试 Visa，界面回读原确认码和付款状态。[日常入口验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
@@ -40,7 +59,7 @@
 
 用户指定日常 GPT-Live 对话可等一分钟。用户停顿、改口或补充之前半句话时，在原通话继续，从最近一次说完重新计时。答复准备好就播放，真正静默一分钟后回到本地唤醒。业务工具继续按自己的执行时间与批准规则工作。[验收](output/qa/2026-12-03-conversation-pauses/verification.md)
 
-日常 Mac 的购物和机票演示直接进入原有 Alice 对话。买家在输入框说「逛测试商店」或描述航班行程。查询后说「用测试卡」可沿用同一行程取得测试报价。真实票价请求沿用已连接的卖方，测试交易在报价中标明测试商户、测试旅客或测试卡，最后由用户确认。日常使用和教学共用 8831。[日常 Mac 验收](output/qa/2026-12-03-everyday-purchases/verification.md)
+12 月 3 日的购物和机票演示直接进入原有 Alice 对话。买家在输入框说「逛测试商店」或描述航班行程。查询后说「用测试卡」可沿用同一行程取得测试报价。真实票价请求沿用已连接的卖方，测试交易在报价中标明测试商户、测试旅客或测试卡，最后由用户确认。日常使用和教学共用 8831。[日常 Mac 验收](output/qa/2026-12-03-everyday-purchases/verification.md)
 
 ### 12 月 3 日 · 查价与买下后的去向
 
@@ -147,11 +166,11 @@ The separate Link Agent Wallet acceptance uses the official CLI and the owner-co
 
 The owner selected overseas sandboxes first. A marketplace acceptance needs an all-in quote, the owner's approval, a paid sandbox order, immediate buyer cancellation before dispatch, any required seller decision, and a completed full refund matching the same order and currency. Reconfirm changed checkout terms through the existing approval flow. A verified Amazon Pay test buyer completed a US$14.30 KitchenSmart demo order. On the separate FYP merchant, the same buyer paid US$1.00 for pocket tissues via Amazon Pay. The full refund reached `succeeded` and the hosted receipt showed US$0.00 net. The earlier standard Visa control refunded US$0.75. eBay rejected activation. The owner confirmed submission of the official registration review. [Current account status](output/qa/2026-11-21-shopping-next-step/verification.md). The buyer-side marketplace cancellation and the installed Alice WooCommerce shopping path have separate acceptance records. [Provider evidence](output/qa/2026-11-20-overseas-shopping-sandboxes/verification.md).
 
-## 2026-11-19 Shopping in ordinary Alice conversation
+## 2026-11-19 Shopping in ordinary Alice conversation (historical merchant)
 
 The owner can name one product and quantity in regular chat. WooCommerce quotes the product, selected Hong Kong delivery rate and HKD total. A changed checkout needs a new owner decision, including for a lower amount. The desk reopens the Woo order, Stripe PaymentIntent and captured test Charge. Native acceptance produced order #17 at HK$46 from an original HK$42 quote. [Product behavior](desk-companion/docs/conversation-shopping.md) · [acceptance](output/qa/2026-11-19-alice-shopping-conversation/verification.md).
 
-## 2026-11-19 Owner-approved flight booking in ordinary Alice chat
+## 2026-11-19 Owner-approved flight booking in ordinary Alice chat (historical provider)
 
 Use LetsFG for simulated bookings. The owner sees the exact flight and HKD total before booking and must separately approve a supplier increase. Alice checks the original provider record for a matching PNR and captured amount. The iPhone 17 Pro Simulator completed FR4315 at HK$36.25 after an initial HK$34 quote. [Product behavior](desk-companion/docs/conversation-flight-booking.md) · [device and provider evidence](output/qa/2026-11-19-alice-flight-conversation/verification.md).
 

@@ -56,6 +56,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.started_responses = set()
         self.last_output = None
         self.last_voiced_audio = None
+        self.has_silent_audio = False
+        self.drop_tail = False
+        self.silent_samples = 0
+        self.withheld_group = None
         self.last_input = None
         self.backend_finished_at = 0
         self.caption_group_open = False
@@ -70,6 +74,19 @@ class OpenAILiveProtocol(RealtimeProtocol):
         words = "我在。" if self.language == "zh" else "I'm here."
         return f"The user just called your name Alice. Say only '{words}' now, then listen."
 
+    def withhold_phrase(self):
+        """A tool receipt can arrive between two syllables of the same announcement."""
+        self.withheld_group = self.input_group
+        if self.has_silent_audio:
+            # Live audio has no reliable utterance-end marker. On continuous
+            # streams use an actual gap in PCM, independent of network stalls.
+            self.drop_tail = True
+            self.silent_samples = 0
+            self.caption_group_open = False
+            self.last_voiced_audio = None
+        # A later currency-normalized caption must not revive withheld text.
+        self.assistant_captions.pop(self.captions.groups[-1]["id"], None)
+
     def setup(self, config, instructions, *, allow_memory=True):
         self.requested_model = config.model
         self.requested_voice = selected_voice_payload(config.voice or "marin")
@@ -81,7 +98,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             "Do not end every answer with a generic follow-up question. "
             "Listen to corrections and natural interruptions. Delegate every calendar, task, "
             "saved-memory, email, application or factual lookup request to your backend. "
-            "For a request to choose a shown flight, buy a shown flight, or use a test card for the current trip, call flight_purchase_review before speaking. "
+            "For a request to reopen a flight or use a test card for the current flight, call flight_purchase_review before speaking. "
             "Use the returned next step. Keep the current seller unless the owner explicitly asks for a test, which uses separate test inventory. "
             "Only verified backend results establish actions. A proposed draft still needs "
             "the owner's approval; never say it is saved, sent, bought or booked without a receipt. "
@@ -91,8 +108,12 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
-            prompt += (" Delegate requested quotes to the available shopping or flight tool. Label test inventory "
-                       "and preserve requests for a real seller. For a complete itinerary, call the flight tool "
+            prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
+                       "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
+                       "and preserve requests for a real seller. A shopping search already includes comparison "
+                       "evidence. Use that result directly. If only the quantity changes, keep the same product "
+                       "and run one new search. Never ask for a screenshot of a list you just received. "
+                       "For a complete itinerary, call the flight tool "
                        "before speaking. After the lookup starts or returns results, speak one complete short "
                        "reply using the supplied spoken summary. Do not start a spoken preamble before the lookup. "
                        "Speak the verified result and show the review in "
@@ -186,7 +207,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def fare_instruction(self, review_sentence=None):
         instruction = self.fare_speech.start(review_sentence)
         if instruction and review_sentence:
-            instruction += " Read this locally prepared review: " + hkd.present_text(review_sentence, spoken=True)
+            instruction += (" Read only this short review once, without any preamble or extra sentences. "
+                            + hkd.present_text(review_sentence, spoken=True))
         return self.spoken_instruction(instruction) if instruction else None
 
     @staticmethod
@@ -199,6 +221,13 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def result(self, call, value):
         spoken = speech_result(value)
         price = None
+        review = None
+        if (call.get("name") == "review_current_offer" and value.get("state") == "review"
+                and value.get("review_ready") and value.get("verified_test_fare_minor")):
+            price = hkd.amount(value["verified_test_fare_minor"])
+            if price:
+                spoken["fare_amount"] = price
+                review = value.get("spoken_summary")
         if call.get("name") == "browser_research_status" and value.get("record_verified"):
             price = kiwi_hkd_price(value.get("quote"))
             if price:
@@ -215,9 +244,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
         ]
 
         if price:
-            self.fare_speech.remember(price, "Kiwi.com 报价为 ")
+            self.fare_speech.remember(price, "Nuitée 测试总价为 " if review else "Kiwi.com 报价为 ")
             if hkd.chinese(self.input_words) or (not self.input_words and self.language == "zh"):
-                responses.append(self.fare_instruction())
+                responses.append(self.fare_instruction(review))
         return responses
 
     def usage_snapshot(self):
@@ -233,18 +262,27 @@ class OpenAILiveProtocol(RealtimeProtocol):
 
     def poll(self):
         started = self.fare_speech.started
-        if started is not None and (
-            self.clock() - started >= 8
-            or (self.last_output is not None and self.last_output >= started
-                and self.response_idle.is_set() and self.clock() - self.last_output >= 1.2)
-        ):
+        now = self.clock()
+        quiet = not self.has_silent_audio or self.silent_samples >= 14400  # 600ms at 24kHz
+        if started is not None:
+            # A slow connection may still be delivering the end of a valid
+            # amount after eight seconds. Waiting for data is not silence.
+            complete = (self.last_output is not None and self.last_output >= started
+                        and self.response_idle.is_set() and quiet and now - self.last_output >= 1.2)
+            if not complete:
+                idle = now - max(started, self.last_output or 0)
+                if idle < 8 and now - started < 30:
+                    return None
+                # A hard stop must not release part of a sentence, even
+                # when an earlier part happened to include the right price.
+                self.fare_speech.audio.clear()
             self.caption_group_open = False
             return {"type": "turn_complete", "boundary": "local_caption_group"}
         activity = max(self.last_output or 0, self.last_input or 0)
         if (
             self.caption_group_open
             and self.response_idle.is_set()
-            and self.clock() - activity > 1.2
+            and now - activity > 1.2 and (quiet or now - activity >= 8)
             and (self.last_output or 0) > self.backend_finished_at
         ):
             self.caption_group_open = False
@@ -314,7 +352,15 @@ class OpenAILiveProtocol(RealtimeProtocol):
             # Preserve short in-speech pauses. Dropping every zero frame shrank
             # the PCM timeline and made ordinary word gaps sound like underruns.
             # Continuous idle silence must still never keep a session alive.
-            if not any(pcm):
+            quiet = not any(pcm)
+            self.silent_samples = min(24000, self.silent_samples + len(pcm)) if quiet else 0
+            if quiet:
+                self.has_silent_audio = True
+            if self.drop_tail:
+                if self.silent_samples >= 4800:  # 200 ms at 24 kHz
+                    self.drop_tail = False
+                return []
+            if quiet:
                 if (
                     self.last_voiced_audio is not None
                     and self.clock() - self.last_voiced_audio < 0.3
@@ -325,14 +371,23 @@ class OpenAILiveProtocol(RealtimeProtocol):
             self.last_output = self.clock()
             self.last_voiced_audio = self.last_output
             self.caption_group_open = True
+            self.withheld_group = None
             return [{"type": "audio", "audio": data["delta"], "sample_rate": 24000}]
         if kind in {"session.input_transcript.delta", "session.output_transcript.delta"}:
             text = data.get("delta")
             if not isinstance(text, str) or not text or len(text) > 8000:
                 return []
             role = "user" if kind == "session.input_transcript.delta" else "assistant"
+            if role == "assistant" and self.drop_tail:
+                return []
             interval = transcript_interval(data)
-            group = self.captions.observe(role, interval, self.clock())
+            group = self.captions.observe(
+                role, interval, self.clock(),
+                continues_clause=role == "user" and (
+                    text.lstrip().startswith((",", "，", "、"))
+                    or (self.withheld_group is not None and self.withheld_group == self.input_group)
+                ),
+            )
             if group is None:
                 return []
             self.caption_group_open = True
@@ -343,7 +398,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 ):
                     if self.input_group is not None:
                         self.fare_speech.new_input()
+                        self.drop_tail = False
                     self.input_group, self.input_words = group, ""
+                    self.withheld_group = None
                 self.input_words = (self.input_words + text)[-500:]
                 self.last_input = self.clock()
                 self.input_sequence += 1

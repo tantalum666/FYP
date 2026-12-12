@@ -5,11 +5,13 @@ import { formatCurrencyMinor, hkd } from "./commercePresentation";
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
-export type PurchaseFilter = "all" | "shop" | "flights";
-export type PurchaseFocus = {source:"shop"|"air"|"flight_sandbox"; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
+export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
+type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel";
+export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
 interface Purchase {
   id: string;
-  source: "shop" | "air" | "flight_sandbox";
+  source: PurchaseSource;
+  test_quantity?: number;
   provider: string;
   status: string;
   currency: string;
@@ -29,6 +31,9 @@ interface Purchase {
   return_date?: string;
   adults?: number;
   tickets?: number;
+  hotel_name?: string;
+  checkin?: string;
+  checkout?: string;
 }
 type Leg = {
   origin: string;
@@ -38,7 +43,9 @@ type Leg = {
   arrives: string;
 };
 interface Detail extends Purchase {
-  merchant_order?: number;
+  room?: string;
+  confirmation?: string;
+  merchant_order?: string | number;
   shipping_minor?: number;
   pending_refund_minor?: number;
   items?: { name: string; sku: string; quantity: number }[];
@@ -67,6 +74,11 @@ const statuses: Record<string, [string, string]> = {
   ticketed: ["Ticket issued and paid", "已出票并扣款"],
   booked: ["Booking confirmed", "预订已确认"],
   ticketed_held: ["Ticket issued · Card authorized", "已出票 · 卡款仍为预授权"],
+  ticketed_authorization_only: ["Test ticket issued · Authorization only", "测试票已出票 · 仅预授权"],
+  hotel_confirmed: ["Room confirmed · Checking payment", "已订房 · 付款待核实"],
+  hotel_paid: ["Room and test payment confirmed", "测试订房与付款已确认"],
+  shopify_test_paid: ["Test payment verified", "测试付款已核实"],
+  shopify_test_pending: ["Test payment not verified", "测试付款尚未核实"],
   held: ["Card authorized", "银行卡预授权"],
   paid_pending_ticket: ["Paid · Awaiting ticket", "已扣款 · 等待出票"],
   refunded: ["Refunded", "已全额退款"],
@@ -81,15 +93,19 @@ const statuses: Record<string, [string, string]> = {
 };
 const providers: Record<string, [string, string]> = {
   woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
+  shopify_dev: ["Shopify dev store", "Shopify 开发店"],
   nuitee_agency: [
     "Nuitée Air · FYP test merchant",
     "Nuitée Air · FYP 测试商户",
   ],
   nuitee_sandbox: ["Nuitée hosted sandbox", "Nuitée 托管沙盒"],
+  nuitee_hotel: ["Nuitée hotel sandbox", "Nuitée 酒店沙盒"],
   letsfg_test: ["LetsFG sandbox", "LetsFG 沙盒"],
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
+  if (p.source === "shopify") return t("Shopify test checkout", "Shopify 测试结账") + " × " + p.test_quantity;
+  if (p.source === "hotel") return p.hotel_name || t("Hotel booking", "酒店预订");
   if (p.source !== "shop")
     return p.origin && p.destination
       ? `${p.origin} → ${p.destination}`
@@ -110,6 +126,23 @@ function money(value: number | null | undefined, currency: string) {
 }
 function status(p: Purchase, t: Translate) {
   return t(...(statuses[p.status] ?? statuses.needs_attention));
+}
+
+function summary(p: Purchase, t: Translate) {
+  const label = status(p, t);
+  if (p.provider === "woo_test") return t("Test shop", "测试购物") + " · " + label;
+  if (["nuitee_agency", "nuitee_sandbox", "letsfg_test"].includes(p.provider)
+    && p.status !== "ticketed_authorization_only") {
+    return t("Test flight", "测试机票") + " · " + label;
+  }
+  return label;
+}
+
+function orderDate(p: Purchase) {
+  if (p.checkin || p.departure) return p.checkin ?? p.departure;
+  if (!p.at) return undefined;
+  const at = new Date(p.at);
+  return Number.isFinite(at.valueOf()) ? at.toLocaleDateString("sv-SE") : undefined;
 }
 function Receipt({
   purchase: p,
@@ -157,11 +190,17 @@ function Receipt({
     ],
     [
       t("Order number", "商家订单号"),
-      p.merchant_order ? "#" + p.merchant_order : undefined,
+      typeof p.merchant_order === "string" ? p.merchant_order
+        : p.merchant_order ? "#" + p.merchant_order : undefined,
     ],
-    [t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [p.source === "shopify" ? t("Test subtotal", "测试小计") : t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [t("Check-in", "入住"), p.checkin],
+    [t("Check-out", "退房"), p.checkout],
+    [t("Room", "房型"), p.room],
+    [t("Guests", "入住人数"), p.source === "hotel" && p.adults ? String(p.adults) : undefined],
+    [t("Hotel confirmation", "酒店确认码"), p.confirmation ?? undefined],
     [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
-    [t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
+    [p.source === "shopify" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
     [t("Delivery", "运费"), money(p.shipping_minor, p.currency)],
     [t("Settled refund", "已退金额"), money(p.refund_minor, p.currency)],
     [
@@ -441,6 +480,7 @@ export function PurchaseHistory({
                 ["all", "All", "全部"],
                 ["shop", "Shopping", "购物"],
                 ["flights", "Flights", "机票"],
+                ["hotels", "Hotels", "酒店"],
               ] as const
             ).map(([value, en, zh]) => (
               <button
@@ -455,6 +495,7 @@ export function PurchaseHistory({
           </div>
           <ul className="purchase-list">
             {page.purchases.map((item) => {
+              const date = orderDate(item);
               const paid =
                 item.net_minor ??
                 item.charged_minor ??
@@ -465,15 +506,8 @@ export function PurchaseHistory({
                   <button type="button" onClick={() => void open(item)}>
                     <strong>{title(item, t)}</strong>
                     <span>
-                      {status(item, t)}
-                      {item.departure
-                        ? " · " + item.departure
-                        : item.at
-                          ? " · " +
-                            new Date(item.at).toLocaleDateString(
-                              t("en-HK", "zh-HK"),
-                            )
-                          : ""}
+                      {summary(item, t)}
+                      {date && " · " + date}
                     </span>
                     <b>{money(paid, item.currency)}</b>
                   </button>

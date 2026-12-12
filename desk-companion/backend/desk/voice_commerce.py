@@ -1,17 +1,32 @@
 """Show spoken purchase requests in the same owner review used by typed chat."""
 
-from . import hkd, hotel_rates, shopify_catalogue
-from .flight_booking import live_chat, market_search
+from . import hkd, hotel_rates, offer_review, shopify_catalogue
+from .conversation import preceding_user
+from .flight_booking import itinerary_text, live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
+from .shopify_comparison import spoken_comparison
+
+
+QUOTE_RESULTS = {
+    "hotel_rate_query": "hotel_rate_search",
+    "shopify_query": "public_shop_search",
+    "offer_choice": "review_current_offer",
+    "shop_quote": "sandbox_shop_quote",
+    "shop_revision_request": "sandbox_shop_revise",
+    "market_flight_request": "live_flight_search",
+}
+
 
 def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search"}
-    if runtime.shop_orders.enabled:
+    names = {"hotel_rate_search", "review_current_offer"}
+    if not runtime.shop_orders.classroom:
+        names.add("public_shop_search")
+    if runtime.shop_orders.accepts_new_baskets:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
     if flights.test_purchase_available or (
@@ -27,7 +42,46 @@ def available(runtime, principal):
     return bool(quote_tools(runtime, principal))
 
 
-def flight_follow_up(runtime, principal, chat, key, words, lang):
+def expects_flight_read(chat, words, voice_turn):
+    """Hold a response from its first syllable if this utterance needs a fare check."""
+    from .flight_booking.preferences import asks_to_reprice
+    from .flight_booking.shortlist import plain_offer_selection
+
+    if itinerary_text.expects_fare_lookup(words) or (
+        itinerary_text.test_card_switch(words) and itinerary_text.names_this_flight(words)
+    ):
+        return True
+    prior = offer_review.previous(chat, voice_turn)
+    if not prior or prior[0] != "flight":
+        return False
+    # This is a playback guard only. It cannot choose a flight or approve a sale.
+    text = itinerary_text.command_words(words)
+    return plain_offer_selection(text) is not None or (
+        asks_to_reprice(text) and ("价" in text or "價" in text or "total" in text.lower())
+    )
+
+
+def pending_baggage(chat, words, voice_turn):
+    caller = preceding_user(chat)
+    if not caller.get("awaiting_bag_detail"):
+        return None
+    shown = offer_review.spoken_offer(chat, voice_turn)
+    if shown and shown[0] == "flight" and (weight := itinerary_text.stated_checked_weight(words)):
+        return shown[1], weight
+    return None
+
+
+def late_baggage(runtime, principal, chat, words, voice_turn):
+    """Use one current voice caption, never an arbitrary older card or supplier ID."""
+    details = pending_baggage(chat, words, voice_turn)
+    if (not details or chat.attachment_ids
+            or "live_flight_search" not in quote_tools(runtime, principal)):
+        return None
+    ident, weight = details
+    return runtime.live_flight_checkouts.add_missing_baggage(principal, chat, ident, weight)
+
+
+def flight_follow_up(runtime, principal, chat, key, words, lang, *, voice_turn=None):
     if (
         "live_flight_search" not in quote_tools(runtime, principal)
         or not chat
@@ -35,7 +89,11 @@ def flight_follow_up(runtime, principal, chat, key, words, lang):
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         return None
-    continuation = live_chat.market_follow_up(runtime, principal, chat, words, lang, allow_current=True)
+    previous = offer_review.previous(chat, voice_turn)
+    continuation = live_chat.market_follow_up(
+        runtime, principal, chat, words, lang, allow_current=bool(previous and previous[0] == "flight"),
+        current_id=previous[1] if previous and previous[0] == "flight" else None,
+    )
     if not continuation:
         return None
     if continuation.get("market_flight_request"):
@@ -43,30 +101,84 @@ def flight_follow_up(runtime, principal, chat, key, words, lang):
     return continuation["live_flight_checkout"], continuation["message"]
 
 
-def prepare(runtime, principal, chat, call_key, result, words, lang):
-    if "hotel_rate_query" in result:
-        tool = "hotel_rate_search"
-    else:
-        tool = ("sandbox_shop_quote" if "shop_quote" in result else
-                "sandbox_shop_revise" if "shop_revision_request" in result else "live_flight_search")
+def shopping_refusal(runtime, chat, tool, words):
+    if tool not in {"public_shop_search", "sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"}:
+        return None
+    named = shopify_catalogue.seller_intent(words)
+    if named == "named":
+        return {"error": "SHOP_DIFFERENT_SELLER", "saved": False,
+                "message": "The owner named another seller. Ask about that seller's website."}
+    test = not runtime.shop_orders.shopify_only and (
+        runtime.shop_orders.classroom or shopify_catalogue.test_shop_requested(words)
+    )
+    if tool == "public_shop_search":
+        if test:
+            return {"error": "SHOP_USE_TEST_STORE", "saved": False,
+                    "message": "Use the requested test shop for this basket."}
+        return None
+    recent = (turn for turn in reversed(getattr(chat, "items", ())) if not turn.get("tool_context"))
+    if named or not (test or shopify_catalogue.recent_test_shop(recent)):
+        return {"error": "SHOP_USE_CATALOGUE", "saved": False,
+                "message": "Use public_shop_search for ordinary shopping. A test of shopping is not a test store request."}
+    return None
+
+
+def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_turn=None):
+    fare = None
+    tool = next((name for field, name in QUOTE_RESULTS.items() if field in result), None)
     if (
         tool not in quote_tools(runtime, principal)
         or not chat
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "hotel_rate_search":
+    if tool in {"public_shop_search", "review_current_offer"}:
+        if tool == "public_shop_search":
+            reply = shopify_catalogue.present(runtime, principal, chat, call_key, result["shopify_query"], lang)
+        else:
+            choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
+            reply = offer_review.review(runtime, principal, chat, choice, lang, voice_turn=voice_turn)
+        sentence = spoken = reply["message"]
+        if handle := reply.get("catalog_handle"):
+            view = runtime.shop_catalogue.read(principal, chat, handle["token"])
+            compare = (result.get("offer_choice") or {}).get("action") == "compare"
+            if view and (compare or (tool == "public_shop_search" and not view["query"].get("test_checkout"))):
+                spoken = spoken_comparison(view, lang == "zh", sentence)
+        row = {"state": reply["kind"]}
+        if reply.get("live_flight_checkout"):
+            row = reply["live_flight_checkout"]
+            if (tool == "review_current_offer" and row.get("state") == "review" and row.get("provider") == "nuitee_sandbox"
+                    and not row.get("revised_terms") and row.get("reason") not in {"terms_changed", "review_expired"}
+                    and (number := row.get("selected")) and choice.action == "inspect"):
+                selected = next((o for o in row["choices"] if o["number"] == number), None)
+                if selected and selected.get("payable") and selected.get("currency") == "HKD":
+                    fare = hkd.amount(selected.get("total_minor"))
+                    if fare:
+                        sentence = (f"第 {number} 班的测试总价是 {fare['display']}，尚未付款。" if lang == "zh" else
+                                    f"The test total for flight {number} is {fare['display']}. No payment yet.")
+                        spoken = hkd.present_text(sentence, spoken=lang == "zh")
+            event = {"type": "flight_checkout", "live_flight_checkout": row}
+        elif reply.get("hotel_checkout"):
+            event = {"type": "hotel_checkout", "hotel_checkout": reply["hotel_checkout"]}
+        else:
+            event = {"type": "catalogue_review"}
+            if reply.get("catalog_handle"):
+                event["catalog_handle"] = reply["catalog_handle"]
+    elif tool == "hotel_rate_search":
         from .assistant import AssistantMessage
 
         payload = AssistantMessage(message=words.strip()[:3000] or "Hotel rates",
                                    language=lang, task_id=chat.task_id)
         hotel = hotel_rates.present(runtime, principal, payload, result["hotel_rate_query"],
-                                    chat=chat, key=call_key)
+                                    chat=chat, key=call_key, voice_turn=voice_turn)
         sentence = spoken = hotel["message"]
         row = {"state": hotel["kind"]}
         event = {"type": "hotel_checkout"}
         if hotel.get("hotel_checkout"):
             event["hotel_checkout"] = hotel["hotel_checkout"]
+            count = len(hotel["hotel_checkout"]["options"])
+            spoken = (f"查到 {count} 个测试选项，已按总价排序。告诉我选第几项，我就核价。" if lang == "zh" else
+                      f"I found {count} test hotel options, sorted by total. Which one should I check?")
     elif "shop_quote" in result or "shop_revision_request" in result:
         if shopify_catalogue.seller_intent(words) is not None:
             raise DomainError("SHOP_DIFFERENT_SELLER", 409)
@@ -91,11 +203,9 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
         event = {"type": "shopping_checkout", "shopping_order": row}
     else:
         flights = runtime.live_flight_checkouts
-        provider, agency = market_search.checkout_seller(
-            words, chat, test_only=flights.classroom, enrolled=flights.test_purchase_available,
-            live_provider=flights.live_supplier,
+        query, provider, agency = market_search.prepare_search(
+            flights, result["market_flight_request"], words, chat,
         )
-        query = market_search.accepted_airports(result["market_flight_request"], words, chat)
         row = runtime.live_flight_checkouts.start_market(
             principal, chat, query, call_key, provider=provider, agency=agency, start_only=True
         )
@@ -110,6 +220,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang):
     return {**event, "message": sentence, "conversation_id": chat.id}, {
         "review_ready": True,
         "spoken_summary": spoken,
+        **({"verified_test_fare_minor": fare["minor"]} if fare else {}),
         "state": row["state"],
         "saved": False,
     }

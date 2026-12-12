@@ -1,5 +1,11 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 12 December · Reachability and scope
+
+Before sending a new input, a lost session read or a transient gateway error can retry once with authority checked again. A POST can retry only when HTTPX reports that connection setup failed before any request bytes were written. A lost response still uses the same session marker or previous turn. Two failed connections return a specific unsent-message outcome. A read or write timeout with uncertain delivery keeps its existing recovery record.
+
+After a locally handled tool reply, the service can retire one temporary provider session off the response path. It retains the cleanup receipt until a separate read confirms absence. A second simultaneous close runs inline. Shutdown joins the closer, and ordinary housekeeping can recover a failed close. Usage without a complete provider receipt remains reserved. [Connection and retry tests](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
 ## 7 December · Travel cards and website lookup outcomes
 
 The typed and spoken hotel routes use the same Nuitée rates tool. A normal request and its stay details keep that source. A website lookup requires an explicit website request from the owner. The desktop reports the live or sandbox result from Nuitée and shows the sandbox hotel review in the originating reply. Flight cards use their originating reply or spoken caption group and keep their place when a supplier update arrives. A reopened justified review matches its saved reply or uses the recorded request time.

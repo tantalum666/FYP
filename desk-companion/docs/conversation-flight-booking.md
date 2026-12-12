@@ -1,4 +1,10 @@
-# LetsFG test bookings in Alice’s ordinary conversation
+# Flight booking in Alice’s ordinary conversation
+
+The everyday Mac uses [Nuitée Connect](live-flight-agent.md) for new flight searches and verification. Ask for test flights to try the simulated ticketing flow. The original test merchant, captured total and issued test ticket are individually verified in [the current acceptance record](../../output/qa/2026-12-12-commerce-continuity/verification.md).
+
+## Historical LetsFG test path
+
+The following older commands belong to installations with the previous supplier enabled.
 
 In the [classroom agency checkout](classroom-commerce.md), Nuitée Air supplies the test ticket and FYP collects the traveller’s exact fare on its separately enrolled Stripe test account. The normal live seller and older hosted test-card lane continue to use their existing original orders.
 

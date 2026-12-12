@@ -1,5 +1,19 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 12 December · Acknowledgement, input and spoken fares
+
+The first authorized listener loads both the keyword spotter and whole-word recognizer before reporting ready. Reopening the listener checks the file digests again and can reuse the two inference engines. Each connection starts with a fresh stream, noise estimate, input buffer and word history. A cancelled native operation must drain before a new stream uses the engines. Owner logout during setup or decoding suppresses the pending event.
+
+The everyday Mac uses the standard macOS process class for the local voice service. Measure the gap between a call and a response separately from connection setup, local audio delivery and a spoken answer from Live.
+
+For browser acceptance, verify actual visibility changes. Some test runners keep both tabs focused. A stream of all-zero frames also cannot prove that a spoken name reached the detector. In a disposable Chrome profile with native tab visibility, check non-silent samples, one local detection, one Live handoff, playback completion and the conversation after returning. Use synthetic input for network tests and keep the owner's original recording on the device.
+
+The local keyword path checks a complete greeting and name against the existing bilingual acoustic model. A clear longer word can veto one trailing keyword hit for 450 ms. After a match, the Web client keeps its authorized microphone. The server can send a short, preverified, fixed response in the selected voice. The lookup key includes the voice ID, settings version, language and Live model. The asset is a private mono 24 kHz PCM16 WAV between 0.2 and 2 seconds in the existing voice-samples directory. It contains a generated acknowledgement only. If it is missing or does not match, Live generates the greeting. The server never builds the asset from a caller or conversation.
+
+Local acknowledgement, Live readiness and actual response playback have distinct signals. Speech after the cue can wait through the existing ten-second connection window. A regular microphone start keeps its five-second buffer. A cue cannot approve an action or count as a model response. Web clients that have not negotiated it keep the existing greeting flow.
+
+A read can finish during the opening words of an announcement. On a continuous PCM stream Alice withholds the rest of that announcement through a 200 ms quiet boundary. A brief continuation after an unheard interjection stays with the caller’s first clause. A price readback checks the exact amount, waits for a real pause and falls back to the verified caption on a stalled stream. A transport delay alone cannot certify that a sentence ended. [Replay, real Live calls and browser evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
 ## 6 December · Audible first response during fare lookup
 
 Normal microphone write time belongs within the PCM frame interval. The paced Live sender re-anchors after a transport stall and keeps speech ordered. In a backlog it retains the beginning and end of sustained very quiet room noise. A complete spoken fare request keeps early voice fragments off the speaker until the verified lookup starts or returns results. The grounded reply is delivered as a complete utterance, with current options in the same conversation.

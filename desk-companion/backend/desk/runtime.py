@@ -202,7 +202,7 @@ class Runtime:
         result = {
             **({"classroom_commerce": True} if self.live_flight_checkouts.classroom else {}),
             **({"test_purchases": {
-                "shop": self.shop_orders.enabled,
+                "shop": self.shop_orders.accepts_new_baskets or self.shop_catalogue.dev_orders.enabled,
                 "flights": self.live_flight_checkouts.test_purchase_available,
             }} if private and principal.get("kind") == "owner" else {}),
             "personal_context_visible": private,

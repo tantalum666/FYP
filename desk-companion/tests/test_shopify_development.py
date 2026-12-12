@@ -1,0 +1,197 @@
+"""The original seller, a dev-store draft and a paid Shopify test transaction are distinct."""
+
+from copy import deepcopy
+import json
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+
+from desk.app import COOKIE
+from desk.shopify_development import DevStore
+from test_shopify_catalogue import catalog, original, send  # noqa: F401
+
+
+ACCOUNT = {"domain": "alice-unit.myshopify.com", "shop_id": "gid://shopify/Shop/408",
+           "gateway": "bogus", "client_id": "unit-only", "client_secret": "mock-credential"}
+HEADERS = {"X-Desk-Request": "1"}
+
+
+class Shopify:
+    def __init__(self):
+        self.development = True
+        self.scopes = "read_orders,write_draft_orders"
+        self.writes = []
+        self.lost = False
+        self.draft = None
+        self.before_read = None
+        self.before_create = None
+
+    def handle(self, request):
+        assert request.url.host == ACCOUNT["domain"]
+        assert request.method == "POST" and "cookie" not in request.headers
+        if request.url.path == "/admin/oauth/access_token":
+            assert parse_qs(request.content.decode())["grant_type"] == ["client_credentials"]
+            return httpx.Response(200, json={"access_token": "access-private",
+                                            "expires_in": 86400, "scope": self.scopes})
+        assert request.url.path == "/admin/api/2026-10/graphql.json"
+        assert request.headers["X-Shopify-Access-Token"] == "access-private"
+        body = json.loads(request.content)
+        query, v = body["query"], body["variables"]
+        if "query TestStore" in query:
+            if self.before_create:
+                self.before_create()
+            data = {"shop": {"id": ACCOUNT["shop_id"], "myshopifyDomain": ACCOUNT["domain"],
+                             "plan": {"partnerDevelopment": self.development}}}
+        elif "mutation StartTest" in query:
+            assert "draftOrderComplete" not in query
+            self.writes.append(v["input"])
+            line, = v["input"]["lineItems"]
+            assert line["requiresShipping"] is False and line["taxable"] is False
+            assert line["originalUnitPriceWithCurrency"] == {"currencyCode": "HKD", "amount": "24.99"}
+            assert line["quantity"] == 2
+            self.draft = {"id": "gid://shopify/DraftOrder/81", "status": "OPEN",
+                          "tags": [line["sku"]], "order": None,
+                          "lineItems": {"nodes": [{**line, "variant": None}]},
+                          "invoiceUrl": "https://alice-unit.myshopify.com/408/invoices/private",
+                          "totalPriceSet": {"presentmentMoney": {"amount": "49.98", "currencyCode": "HKD"}}}
+            if self.lost:
+                raise httpx.ReadTimeout("Lost after create", request=request)
+            data = {"draftOrderCreate": {"userErrors": [], "draftOrder": {"id": self.draft["id"]}}}
+        elif "query RecoverTestDraft" in query:
+            assert v == {"filter": "tag:" + self.draft["tags"][0]}
+            data = {"draftOrders": {"nodes": [self.draft]}}
+        else:
+            assert "query TestDraft" in query and v == {"id": self.draft["id"]}
+            if self.before_read:
+                self.before_read()
+            data = {"draftOrder": self.draft}
+        return httpx.Response(200, json={"data": data})
+
+    def pay(self):
+        tx = {"id": "gid://shopify/OrderTransaction/277", "status": "SUCCESS", "kind": "SALE",
+              "gateway": "bogus", "test": True, "amountSet": deepcopy(self.draft["totalPriceSet"])}
+        order = {"id": "gid://shopify/Order/72", "name": "#1034", "test": True, "cancelledAt": None,
+                 "displayFinancialStatus": "PAID", "currentTotalPriceSet": deepcopy(self.draft["totalPriceSet"]),
+                 "lineItems": deepcopy(self.draft["lineItems"]), "transactions": [tx]}
+        self.draft.update(status="COMPLETED", invoiceUrl=None, order=order)
+        return order, tx
+
+
+@pytest.fixture
+def dev(catalog):  # noqa: F811
+    client, rt, supplier, _ = catalog
+    channel = Shopify()
+    rt.shop_orders.shopify_only = True
+    rt.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(channel.handle))
+    _, root, params = original(client, {"query": "notebook", "test_checkout": True, "quantity": 2})
+    path = root + "/choices/1"
+    detail = client.get(path, params=params).json()
+    assert detail["test_checkout_available"] and not detail["guest_checkout_available"]
+    assert "checkout_url" not in detail and not channel.writes
+    body = {"unit_minor": 2499, "currency": "HKD", "quantity": 2,
+            "checked_at": detail["checked_at"], "confirm_test_draft": True}
+    assert client.post(path + "/checkout", json={k: body[k] for k in ("unit_minor", "currency", "quantity")},
+                       headers=HEADERS, params=params).status_code == 409
+    return client, rt, supplier, channel, path + "/test-checkout", params, body
+
+
+def test_shopify_test_invoice_is_not_an_order_and_refresh_checks_both_receipts(dev):
+    c, rt, _, shop, path, params, body = dev
+    response = send(c, "test-me", "那就模拟付款", **params).json()
+    assert response["catalog_handle"]["show_test"] and not shop.writes
+    pending = c.post(path, headers=HEADERS, params=params, json=body).json()
+    assert pending["state"] == "awaiting_test_payment" and pending["total_minor"] == 4998
+    assert "order" not in pending and pending["checkout_url"].endswith("/invoices/private")
+    assert c.post(path, headers=HEADERS, params=params, json=body).json() == pending
+    assert len(shop.writes) == 1
+    assert all(n not in str(shop.writes).lower() for n in ("email", "stationery", "notebook", "address"))
+    assert c.get("/api/assistant/purchases?kind=shop").json()["purchases"][0]["status"] == "shopify_test_pending"
+    shop.pay()
+    paid = c.get(path, params=params).json()
+    assert paid["state"] == "completed" and paid["order"] == "#1034" and "checkout_url" not in paid
+    receipt = "/api/assistant/purchases/shopify/" + paid["id"]
+    verified = c.get(receipt + "?verify=true").json()
+    assert verified["status"] == "shopify_test_paid" and verified["charged_minor"] == 4998
+    with rt.store.connection() as db:
+        saved = db.execute("SELECT data FROM shopify_test_checkouts").fetchone()[0]
+        assert "access-private" not in saved and "invoices" not in saved and "stationery" not in saved
+        assert db.execute("SELECT COUNT(*) FROM sandbox_shop_orders").fetchone()[0] == 0
+    shop.draft["order"]["transactions"][0]["test"] = False
+    assert c.get(receipt + "?verify=true").status_code != 200
+    c.cookies.set(COOKIE, rt.store.create_owner_session())
+    assert c.get(receipt).status_code == 404
+    assert c.get(path, params=params).status_code == 410
+    assert len(shop.writes) == 1
+
+
+@pytest.mark.parametrize("reason", ["live_shop", "changed_price", "quantity", "approval", "scope",
+                                    "stale", "source", "unauthorized", "overprivileged"])
+def test_checkout_refuses_unverified_changes_before_creating_a_draft(dev, reason):
+    c, rt, supplier, shop, path, params, body = dev
+    if reason == "live_shop":
+        shop.development = False
+    if reason == "changed_price":
+        supplier.amount = 3000
+    if reason == "quantity":
+        body["quantity"] = 4
+    if reason == "approval":
+        body["confirm_test_draft"] = False
+    if reason == "scope":
+        shop.scopes = "read_orders"
+    if reason == "overprivileged":
+        shop.scopes += ",write_orders"
+    if reason == "stale":
+        body["checked_at"] = "older-check"
+    if reason == "source":
+        supplier.seller = "gid://shopify/Shop/77"
+    if reason == "unauthorized":
+        shop.before_create = lambda: rt.store.logout(c.cookies.get(COOKIE))
+    assert c.post(path, headers=HEADERS, params=params, json=body).status_code >= 400
+    assert not shop.writes
+
+
+@pytest.mark.parametrize("reason", ["not_test", "auth", "real_gateway", "merchant", "substitution",
+                                    "tx_amount", "order_amount", "extra", "redirect", "cancelled"])
+def test_mismatched_transaction_or_insecure_handoff_never_passes(dev, reason):
+    c, _, _, shop, path, params, body = dev
+    c.post(path, headers=HEADERS, params=params, json=body).raise_for_status()
+    if reason == "redirect":
+        shop.draft["invoiceUrl"] = "https://alice-unit.myshopify.com@other.com/invoices/attack"
+    else:
+        order, tx = shop.pay()
+        if reason == "not_test":
+            order["test"] = False
+        if reason == "auth":
+            tx["kind"] = "AUTHORIZATION"
+        if reason == "real_gateway":
+            tx["gateway"] = "shopify_payments"
+        if reason == "merchant":
+            shop.development = False
+        if reason == "substitution":
+            order["lineItems"]["nodes"][0]["sku"] = "other"
+        if reason == "tx_amount":
+            tx["amountSet"]["presentmentMoney"]["amount"] = "49.99"
+        if reason == "order_amount":
+            order["currentTotalPriceSet"]["presentmentMoney"]["currencyCode"] = "USD"
+        if reason == "extra":
+            order["transactions"].append(tx)
+        if reason == "cancelled":
+            order["cancelledAt"] = "2026-12-12T10:00:00Z"
+    result = c.get(path, params=params)
+    assert result.status_code >= 400 and "checkout_url" not in result.text
+    assert len(shop.writes) == 1
+
+
+def test_timeout_finds_only_the_original_dev_draft_and_recovers_after_catalogue_expiry(dev):
+    c, rt, _, shop, path, params, body = dev
+    shop.lost = True
+    assert c.post(path, headers=HEADERS, params=params, json=body).status_code == 502
+    pending = c.post(path, headers=HEADERS, params=params, json=body).json()
+    assert pending["state"] == "awaiting_test_payment" and len(shop.writes) == 1
+    rt.shop_catalogue.close()
+    shop.pay()
+    receipt = "/api/assistant/purchases/shopify/" + pending["id"]
+    assert c.get(receipt + "?verify=true").json()["status"] == "shopify_test_paid"
+    assert c.get(receipt).json()["status"] == "shopify_test_paid"
+    assert len(shop.writes) == 1

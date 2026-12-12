@@ -2,6 +2,8 @@
 
 import time
 import socket
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from urllib.parse import urlsplit
 from dataclasses import dataclass
 
@@ -33,6 +35,32 @@ from .tool_policy import (
 SESSION_SPEND_LIMIT_CENTS = 25
 
 
+class InputNotSent(Exception):
+    """Neither connection got as far as sending the user input."""
+
+
+def _transient_read(error):
+    return isinstance(error, httpx.TransportError) or (
+        isinstance(error, httpx.HTTPStatusError) and error.request.method == "GET"
+        and error.response.status_code in {502, 503, 504}
+    )
+
+
+def _before_input(api, dispatch, revalidate, *, read_only=False):
+    # Preflight GETs are safe to repeat. For a POST only retry before HTTPX
+    # starts writing. Lost write acknowledgements require readback instead.
+    for attempt in range(2):
+        try:
+            return dispatch()
+        except httpx.HTTPError as error:
+            if not (isinstance(error, (httpx.ConnectTimeout, httpx.ConnectError))
+                    or (read_only and _transient_read(error))):
+                raise
+            if attempt or time.monotonic() + 5 >= api.deadline:
+                raise InputNotSent() from error
+        revalidate()
+
+
 def _configured_proxy_refused(config, error):
     if not isinstance(error, (httpx.ConnectError, httpx.ProxyError)) or not getattr(config, "proxy_url", None):
         return False
@@ -46,6 +74,14 @@ def _configured_proxy_refused(config, error):
         return True
     except OSError:
         return False
+
+
+def _proxy_offline(fallback, language):
+    return {**fallback, "error": "TEXT_PROXY_OFFLINE", "message": (
+        "这台桌面的模型代理没有运行。启动已配置的代理后，可以继续这段对话。"
+        if language == "zh" else
+        "The configured local model proxy is offline. Start it to continue this conversation."
+    )}
 
 
 def interrupted(language):
@@ -74,6 +110,9 @@ class TextSessions:
         self.store = assistant.store
         self.sessions = TextSessionStore(self.store)
         self.stopping = False
+        self.cleanup_pool = None
+        self.cleanup_lock = Lock()
+        self.pending_cleanup = None
 
     def creation_budget(self, usage_id):
         if self.runtime.openai_spend.path:
@@ -183,8 +222,49 @@ class TextSessions:
         finally:
             api.client.close()
 
+    def start_cleanup(self):
+        with self.cleanup_lock:
+            if not self.cleanup_pool and not self.stopping:
+                self.cleanup_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="session-close")
+
+    def _close_session(self, api, marker, sid, turn, usage_ids):
+        # Reuse the original, authenticated transport. Only identifiers are
+        # needed to cancel, settle usage and verify deletion after a tool reply.
+        api.deadline = time.monotonic() + 5
+        try:
+            def capture_cost():
+                if self.runtime.openai_spend.path and turn and usage_ids:
+                    usage = api.terminal_usage(sid, turn)
+                    if usage:
+                        self.record_usage(usage_ids[0], usage)
+                        self.runtime.openai_spend.usage(usage_ids, token_estimate(usage), final=True)
+            if api.close_remote(sid, before_delete=capture_cost):
+                self.sessions.forget(marker)
+        except (httpx.HTTPError, ValueError, KeyError, TimeoutError):
+            pass  # Leave the durable cleanup receipt for reap(), including after a restart.
+        finally:
+            api.client.close()
+
+    def _retire(self, api, marker, sid, turn, key, usage_ids, *, background):
+        # Never queue unbounded work. Reaping is delayed only for the one
+        # in-flight closer. Without an app lifespan, close synchronously.
+        with self.cleanup_lock:
+            defer = (background and self.cleanup_pool is not None
+                     and (self.pending_cleanup is None or self.pending_cleanup.done()))
+            self.sessions.finish(marker, turn, key, False, retiring=defer)
+            if defer:
+                self.pending_cleanup = self.cleanup_pool.submit(
+                    self._close_session, api, marker, sid, turn, usage_ids
+                )
+                return
+        self._close_session(api, marker, sid, turn, usage_ids)
+
     def shutdown(self):
         self.stopping = True
+        with self.cleanup_lock:
+            pool, self.cleanup_pool = self.cleanup_pool, None
+        if pool:
+            pool.shutdown(wait=True)
         self.sessions.retire_idle()
 
     def run(
@@ -239,7 +319,7 @@ class TextSessions:
             message = {"role": "user", "content": [{"type": "input_text", "text": encode(context)}]}
             check()
             if sid:
-                snapshot = api.snapshot(sid)
+                snapshot = _before_input(api, lambda: api.snapshot(sid), check, read_only=True)
                 if snapshot is None:
                     # No new input was sent and the previous resource is definitively gone.
                     record = self.sessions.replace_missing(record["marker"], key)
@@ -250,8 +330,19 @@ class TextSessions:
                 reservation=("session_input", TEXT_STAGE, 65),
                 scope=responder.budget_scope,
             )
+
+            def reconnect():
+                nonlocal creating
+                creating = False
+                check()
+                if self.runtime.permissions.snapshot()["version"] != permission_version:
+                    raise DomainError("PROVIDER_CONTEXT_CHANGED", 409)
+                if self.runtime.openai_spend.path:
+                    self.runtime.openai_spend.active(usage_id)
+                creating = not sid
+
             if sid:
-                last = api.latest_turn(sid)
+                last = _before_input(api, lambda: api.latest_turn(sid), reconnect, read_only=True)
                 if (
                     snapshot.get("id") != sid
                     or snapshot.get("status") != "idle"
@@ -281,10 +372,9 @@ class TextSessions:
                 check()
                 try:
                     request_started = time.monotonic()
-                    api.submit(
-                        sid,
-                        [{"type": "agent.session.input.message", "input": [message]}],
-                        digest(key + "/input"),
+                    events = [{"type": "agent.session.input.message", "input": [message]}]
+                    _before_input(
+                        api, lambda: api.submit(sid, events, digest(key + "/input")), reconnect
                     )
                 except httpx.TransportError:
                     # The provider may have accepted the input. Observe without replay.
@@ -294,25 +384,23 @@ class TextSessions:
                 try:
                     creating = True
                     request_started = time.monotonic()
-                    snapshot = api.request(
-                        "POST",
-                        body={
-                            "agent": {
-                                "model": config.model,
-                                "instructions": system,
-                                "text": alice_delivery.TEXT_FORMAT,
-                                "tools": specs,
-                                "reasoning": {"effort": "low"},
-                                "service_tier": "default",
-                                "multi_agent": {"enabled": False},
-                            },
-                            "environment": {"type": "none"},
-                            "input": [message],
-                            "review": "none",
-                            **controls,
-                            "metadata": {"fyp_request": record["marker"]},
+                    body = {
+                        "agent": {
+                            "model": config.model,
+                            "instructions": system,
+                            "text": alice_delivery.TEXT_FORMAT,
+                            "tools": specs,
+                            "reasoning": {"effort": "low"},
+                            "service_tier": "default",
+                            "multi_agent": {"enabled": False},
                         },
-                    )
+                        "environment": {"type": "none"},
+                        "input": [message],
+                        "review": "none",
+                        **controls,
+                        "metadata": {"fyp_request": record["marker"]},
+                    }
+                    snapshot = _before_input(api, lambda: api.request("POST", body=body), reconnect)
                 except httpx.TransportError:
                     snapshot = api.locate(record["marker"])
                     if snapshot is None:
@@ -363,6 +451,17 @@ class TextSessions:
                 chat and not authority[1] and responder.reusable and not responder.local_reply
             )
             return reply
+        except InputNotSent as error:
+            creating = False
+            if usage_id:
+                self.runtime.openai_spend.usage([usage_id], 0, final=True)
+            if self.assistant.transport is None and _configured_proxy_refused(config, error.__cause__):
+                return _proxy_offline(fallback, payload.language)
+            return {**fallback, "error": "TEXT_INPUT_NOT_SENT", "message": (
+                "暂时连不上模型，这句话没有发出去。网络恢复后可以重试。"
+                if payload.language == "zh" else
+                "I couldn't connect. This message wasn't sent. Try again when the connection is back."
+            )}
         except DomainError as error:
             if error.code.startswith("OPENAI_BUDGET_") or error.code in {
                 "OPENAI_DAILY_BUDGET_REACHED",
@@ -429,11 +528,7 @@ class TextSessions:
                 label = "本轮已查到的天气" if payload.language == "zh" else "Weather retrieved this turn"
                 return {**fallback, "message": f"{label}\n{responder.weather_result}"}
             if not sid and not responder.calls and self.assistant.transport is None and _configured_proxy_refused(config, error):
-                return {**fallback, "error": "TEXT_PROXY_OFFLINE", "message": (
-                    "这台桌面的模型代理没有运行。启动已配置的代理后，可以继续这段对话。"
-                    if payload.language == "zh" else
-                    "The configured local model proxy is offline. Start it to continue this conversation."
-                )}
+                return _proxy_offline(fallback, payload.language)
             return fallback
         finally:
             if request_started is not None:
@@ -442,31 +537,17 @@ class TextSessions:
                     model=config.model, duration_ms=round((time.monotonic() - request_started) * 1000),
                 )
             observer.close()
-            api.client.close()
-            if record:
-                if not sid and not creating:
-                    self.sessions.forget(record["marker"])
-                else:
-                    self.sessions.finish(record["marker"], turn_id, key, keep)
-                if not keep and sid and isinstance(sid, str) and SESSION_ID.fullmatch(sid):
-                    cleanup = SessionAPI(
-                        config, self.assistant.transport, deadline=time.monotonic() + 5
-                    )
-                    try:
-                        def capture_cost():
-                            if self.runtime.openai_spend.path and turn_id and usage_id and not responder.final_usage_received:
-                                usage = cleanup.terminal_usage(sid, turn_id)
-                                if usage:
-                                    self.record_usage(usage_id, usage)
-                                    self.runtime.openai_spend.usage(
-                                        [usage_id, *responder.budget_ids], token_estimate(usage), final=True
-                                    )
-                        if cleanup.close_remote(sid, before_delete=capture_cost):
-                            self.sessions.forget(record["marker"])
-                    except (httpx.HTTPError, ValueError, KeyError, TimeoutError):
-                        pass  # The durable receipt remains for the housekeeping worker.
-                    finally:
-                        cleanup.client.close()
+            if record and not keep and isinstance(sid, str) and SESSION_ID.fullmatch(sid):
+                usage_ids = [] if not usage_id or responder.final_usage_received else [usage_id, *responder.budget_ids]
+                self._retire(api, record["marker"], sid, turn_id, key, usage_ids,
+                             background=bool(observed_reply and responder.local_reply))
+            else:
+                api.client.close()
+                if record:
+                    if not sid and not creating:
+                        self.sessions.forget(record["marker"])
+                    else:
+                        self.sessions.finish(record["marker"], turn_id, key, keep)
 
     def observe(self, api, observer, sid, previous_turn, check, responder, on_event, usage_id):
         """Drive pending application calls and observe the outcome of one submitted input."""
@@ -537,8 +618,10 @@ class TextSessions:
                         partial = api.answer(sid, turn_id, complete=False)
                         if partial:
                             publish(partial)
-            except httpx.TransportError:
+            except (httpx.TransportError, httpx.HTTPStatusError) as error:
                 # Read back the same session. Never re-create it or replay the user's input here.
+                if not _transient_read(error):
+                    raise
                 observation_errors += 1
                 if observation_errors > 2:
                     raise

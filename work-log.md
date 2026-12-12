@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 6 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 12 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1578,3 +1578,17 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-07 · 日常对话酒店沙盒预订
 
 在原对话加入已核对房价的酒店卡、Stripe 测试批准和原订房读回。隔离 Chrome 使用实际 Nuitée 沙盒与 Stripe 测试 Visa 走通 Cordis Superior 的一次订房，获 HK$2,740.24 的付款与酒店确认码。后端 230 项、前端 450 项、构建、Ruff 和差异检查通过。日常 Mac 安装 `fb757910` 后读回版本和会话数据。[验收](output/qa/2026-12-07-alice-hotel-checkout/verification.md)。
+
+## 2026-12-12 · 日常 Alice 购物与航旅
+
+核对 Nuitée Connect、邮件及生产向导，确认目前仍处于沙盒。试用个人助理的购物、机票及酒店流程，恢复失效的独立 Stripe 测试商户。正式购物调用 Shopify，测试购物和航班代收走独立测试商户，酒店由 Nuitée 的测试支付流程核实。修复语音和文字的报价选择、房型和日期恢复、跨机场先后返回、比较与确认、回执恢复以及刷新后的阅读位置。
+
+以 `3ba2b72a` 为基础，在独立分支 `codex/alice-commerce-continuity-20261212` 完成并安装 `db7389b7`。分批后端 3,441 项通过，最终前端 456 项和 19 项界面检查通过。日常 Mac 读回 12 个入口资源，旧版和升级前快照保留。核对 43 条订单和查询记录未变。独立测试数据中，原服务可核实两件商品、双人往返机票和广州四季订房的测试回执。语言工具使用回放，未调用付费模型。正式航旅权限、自有 Shopify 测试店及原生设备仍待独立核验。[本轮验证与后续工作](output/qa/2026-12-12-commerce-continuity/verification.md)。
+
+## 2026-12-12 · 日常语音、购物与旅行的实际调用
+
+自审 #213 至 #216，按实际多轮对话修正旅程模式、行李补充、报价播报、断线恢复和跨页选购。新购物指向 Shopify。提交了 Nuitée 业务资料并配置只读 MCP。独立测试用 Chrome、真实模型和供应商沙盒完成一笔机票及一笔酒店付款，原订单、金额和测试状态分别匹配。真实目录一次查到 32 家商户的 34 个白色 XL 选项。开发店付款仍只有协议验证，未建立真实 Shopify 订单。未发生真实消费。
+
+日常 Mac 从 `db7389b7` 更新到 `13bbdc1a`，随后补上 `59535047` 的唤醒修正。首个版本 251 个后端测试文件共 3,507 项通过。唤醒补丁只涉及三个后端文件和两份测试，复用未受影响的结果。唤醒补丁通过 94 项。后台语音实测分别在 Chrome 149 和 158 完成口算与真实目录比价。随后修复图片加载及变体照片选择，发布 `f79e688f`。最终相关后端分别通过 257 和 353 项检查，前端 457 项和 Chrome 交互 19 项通过。端口 8831 的入口和 12 个资源与发布清单一致，43 条订单及搜索记录逐条不变。原有设备连接和会话保留。三轮本地录音均识别四声，未验证真实房间的拾音和外放。只更新日常 Mac，iPhone 和 Pi 版本未变。
+
+[验收证据](output/qa/2026-12-12-connect-shopify-live/verification.md) · [当前交接](handoff.md) · [PR #216](https://github.com/tantalum666/FYP/pull/216)。商户开通尚需本人处理绑定真实支付卡的步骤和供应商批准。用户要求暂停的 Shopify 登录按本机说明继续。
