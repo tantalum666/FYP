@@ -371,10 +371,13 @@ export function RealShopResults({
                     >
                       {offer.image && (
                         <img
+                          key={offer.image}
                           alt=""
-                          src={offer.image}
-                          loading="lazy"
+                          crossOrigin="anonymous"
                           referrerPolicy="no-referrer"
+                          decoding="async"
+                          loading="lazy"
+                          src={offer.image}
                           onError={(e) => {
                             e.currentTarget.hidden = true;
                           }}

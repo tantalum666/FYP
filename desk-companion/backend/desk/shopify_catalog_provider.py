@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from decimal import Decimal
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import ipaddress
 import re
 import time
@@ -17,6 +17,7 @@ from .store import DomainError
 
 
 ENDPOINT = "https://catalog.shopify.com/api/ucp/mcp"
+IMAGE_ROOT = "https://cdn.shopify.com/s/files/"
 PROFILE = "https://cdn.jsdelivr.net/gh/tantalum666/FYP@07ad3b77b73210cefd6db269b493ce7b2d1d4a1a/desk-companion/integrations/shopify/agent-profile.json"
 VERSION = "2026-08-25"
 PUBLIC_HOST = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", re.I)
@@ -264,6 +265,24 @@ def matches_options(raw, query, product=None):
     )
 
 
+def product_image(item):
+    media = item.get("media")
+    if not isinstance(media, list):
+        return None
+    for entry in media:
+        if not isinstance(entry, dict) or entry.get("type") != "image":
+            continue
+        url = public_link(entry.get("url"))
+        if not url or not url.startswith(IMAGE_ROOT):
+            continue
+        path = unquote(urlsplit(url).path)
+        if "\\" in path or any(part in {".", ".."} for part in path.split("/")):
+            continue
+        if path.lower().endswith((".jpeg", ".jpg", ".png", ".webp", ".avif", ".gif")):
+            return url
+    return None
+
+
 def merchant_variant(product, raw):
     if not isinstance(product, dict) or not isinstance(raw, dict):
         return None
@@ -317,18 +336,7 @@ def merchant_variant(product, raw):
         if (rating.get("scale_max") == 5 and type(value) in {int, float}
                 and 0 <= value <= 5 and type(count) is int and count > 0):
             candidate["rating"] = {"value": value, "count": count}
-    media = product.get("media") if isinstance(product.get("media"), list) else []
-    image = next(
-        (
-            public_link(m.get("url"))
-            for m in media
-            if isinstance(m, dict)
-            and m.get("type") == "image"
-            and public_link(m.get("url"))
-            and urlsplit(m["url"]).hostname == "cdn.shopify.com"
-        ),
-        None,
-    )
+    image = product_image(raw) or product_image(product)
     if image:
         candidate["image"] = image
     # The checkout URL is released to the buyer only following a current lookup of this exact seller and variant.

@@ -24,6 +24,8 @@ class Catalog:
         self.on_detail = None
         self.fail = False
         self.options = []
+        self.product_media = []
+        self.variant_media = []
         self.other_variant = None
 
     def handle(self, request):
@@ -54,11 +56,13 @@ class Catalog:
             "price": {"amount": self.amount, "currency": self.currency},
             "availability": {"available": self.stock},
             "options": self.options,
+            "media": self.variant_media,
             "rating": {"value": 4.7, "scale_min": 1, "scale_max": 5, "count": 91},
         }
         product = {
             "id": "gid://shopify/p/321",
             "title": "Current paper notebook",
+            "media": self.product_media,
             "variants": ([{**variant, **self.other_variant}] if self.other_variant else []) + [variant],
         }
         b = {"ucp": {"status": "success", "version": "2026-08-25"}}
@@ -151,6 +155,48 @@ def test_original_search_is_keyless_catalogue_only_and_seller_links_stay_intact(
         assert not db.execute("SELECT count(*) FROM sandbox_shop_orders").fetchone()[0]
     again = send(c, "shop-source", "查真实商品 A5 笔记本").json()
     assert again["conversation_id"] == j["conversation_id"] and len(provider.calls) == 2
+
+
+def test_only_shopify_product_pictures_are_admitted_by_the_app_document(tmp_path, monkeypatch):
+    import desk.app as module
+
+    web = tmp_path / "frontend" / "dist"
+    web.mkdir(parents=True)
+    for name in ("index.html", "card.html"):
+        (web / name).write_text("<!doctype html>")
+    monkeypatch.setattr(module, "__file__", str(tmp_path / "backend/desk/app.py"))
+    app = create_app(tmp_path / "private", scheduler=False, connector_configs=())
+    with TestClient(app) as browser:
+        for path in ("/", "/index.html", "/card.html"):
+            response = browser.get(path)
+            assert response.status_code == 200
+            rules = {k: values for k, *values in (
+                part.split() for part in response.headers["content-security-policy"].split(";")
+            )}
+            assert rules["script-src"] == ["'self'", "'wasm-unsafe-eval'"]
+            assert rules["connect-src"] == ["'self'"]
+            assert rules["frame-ancestors"] == ["'none'"]
+            allowed = ["'self'", "data:", "blob:"]
+            if path != "/card.html":
+                allowed.append("https://cdn.shopify.com/s/files/")
+            assert rules["img-src"] == allowed
+
+
+def test_prefer_exact_variant_photo_and_skip_untrusted_media(catalog):
+    client, _, source, _ = catalog
+    root = "https://cdn.shopify.com/s/files/1/2345/6789/files/"
+    source.product_media = [{"type": "image", "url": root + "overview.jpg"}]
+    source.variant_media = [{"type": "image", "url": url} for url in (
+        "https://cdn.shopify.com.other.com/s/files/foreign.png",
+        "https://cdn.shopify.com/apps/unrelated.png",
+        root + "%2e%2e/%2e%2e/other.png", root + "payload.svg", root + "navy.png?v=101",
+    )]
+    _, path, params = original(client)
+    assert client.get(path, params=params).json()["offers"][0]["image"] == root + "navy.png?v=101"
+    source.variant_media.pop()
+    assert client.get(path + "/choices/1", params=params).json()["image"] == root + "overview.jpg"
+    source.product_media = [{"type": "video", "url": root + "overview.jpg"}]
+    assert "image" not in client.get(path + "/choices/1", params=params).json()
 
 
 def test_changed_variant_budget_and_unavailable_stock_suppress_checkout(catalog):

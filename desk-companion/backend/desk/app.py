@@ -56,6 +56,7 @@ from .responsibilities import responsibility_routes
 from .work_capacity import work_capacity_routes
 from .public_captures import public_capture_routes
 from .shopping.routes import shopping_routes
+from .shopify_catalog_provider import IMAGE_ROOT as SHOPIFY_IMAGE_ROOT
 from .travel_quotes.routes import trip_routes
 from .connectors.contracts import load_connector_configs
 from .backups import CHECK_INTERVAL_SECONDS
@@ -649,10 +650,17 @@ def create_app(
             )
         payment_origin = card_frame.frame_origin(request) if services.live_flight_checkouts.nuitee.account()["connected"] else None
         frame_policy = f"; frame-src 'self' {payment_origin}" if payment_origin else ""
+        pictures = f" {SHOPIFY_IMAGE_ROOT}" if candidate == static_root / "index.html" else ""
         return FileResponse(
             candidate,
             headers={
-                "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'" + frame_policy
+                "Content-Security-Policy": (
+                    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                    "style-src 'self' 'unsafe-inline'; font-src 'self'; "
+                    f"img-src 'self' data: blob:{pictures}; connect-src 'self'; "
+                    "worker-src 'self'; media-src 'self' blob:; object-src 'none'; "
+                    "base-uri 'self'; frame-ancestors 'none'" + frame_policy
+                )
             },
         )
 
