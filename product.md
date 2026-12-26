@@ -1,5 +1,13 @@
 # Group 2 Project Contract
 
+## 12 月 26 日 · Alice 语音
+
+Mac 网页、原生 iPhone 客户端和 Pi 共用的语音服务统一请求 GPT-Live 1.2。文字和工具委派保留 GPT‑6.2 Sol，实际查价、选项核对与授权仍走原业务服务。切换版本不扩大工具权限。报价核对完毕不表示已经下单或付款。
+
+默认音色保留 A3 v9。用户可在「助理风格」试听后另选音色。在「日历与助理」选择「多等一下」「自然」或「尽快回答」，下一次语音对话使用该回复时机。叫名优先在本地识别。只可播放经核对、匹配此声音和语种的固定应声。试听、接通、真正的答复与播放完毕分别验证。
+
+[当前验收和设备范围](output/qa/2026-12-26-live12/verification.md)。
+
 ## 12 月 13 日 · Shopify 付款模式与原单核实
 
 日常 Mac 已接通 Shopify 官方开发店和测试网关。真实商品与测试订单保留独立身份。商品卡到期后，购买记录可以核验原测试草稿。只有匹配的未付草稿能重新打开专属付款页，已付款则显示原订单编号和测试金额。没有真实消费、真实商户订单或配送。
@@ -282,7 +290,7 @@ At rest, Alice’s upper arms hang near vertical and her elbows remain softly be
 
 Rotation along the arm belongs to the forearm. Gratitude and laughter keep the palm turned toward Alice, with the free arm clear of the working sleeve. Rehearse both sides and interruptions, including the full lift and return. Review the skinned hand, face, coat, sleeves and moving hair. The native before/after film and the per-gesture audit distinguish exposed fingers, skin naturally covered by the cuff, and textile contacts. [Acceptance](output/qa/2026-11-21-alice-hands-live11/verification.md).
 
-The daily voice connection uses GPT-Live-1.1 over the existing server WebSocket. A3 v9 and GPT-6.2 Sol delegation remain selected. The local wake path handles time between conversations. WebRTC standby fits short pauses within an already-open WebRTC call and keeps its microphone track active. [Official standby behavior](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions).
+On 21 November the daily service used GPT-Live-1.1 over the existing server WebSocket, with A3 v9 and GPT-6.2 Sol delegation. The [26 December update](output/qa/2026-12-26-live12/verification.md) supersedes that Live version. The local wake path handles time between conversations. WebRTC standby fits short pauses within an already-open WebRTC call and keeps its microphone track active. [Official standby behavior](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions).
 
 ## 2026-11-21 Expressive reactions in ordinary Alice conversation
 

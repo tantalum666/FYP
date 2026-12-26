@@ -1,6 +1,12 @@
 # OpenAI real-time voice evaluation · Group 2
 
-## Current 21 November 2026 follow-up
+## 26 December 2026 · Measuring GPT-Live 1.2
+
+Use the same brief and interrupted Mandarin prompts across low, medium and high eagerness. Measure from the last audio frame, flag speech during the internal pause and retain outliers. A local wake clip says the listener heard the name. Record provider readiness, post-tool playback and usage finalization separately. Cross-check the selected provider voice, timing and model with `session.started`.
+
+The iPhone check must run from the installed WebView. Native login can succeed while the WebSocket origin is denied. A signed-in read of the workspace alone misses this condition. Check both native socket paths, failed origin and ticket cases, preview playback and the signed-in account after relaunch. [Results and limitations](../../output/qa/2026-12-26-live12/verification.md)
+
+## Historical 21 November 2026 follow-up
 
 The existing FYP key completed one new GPT-Live-1.1 acceptance using the normal desk voice ticket and synthetic Mandarin audio. The provider acknowledged the custom A3 voice and returned five billable seconds at graceful close. The earlier evaluation budgets stayed closed. [Receipt and scope](../../output/qa/2026-11-21-alice-hands-live11/verification.md).
 

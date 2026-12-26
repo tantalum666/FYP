@@ -96,7 +96,17 @@ DESK_RUNTIME_DIR="$PWD/.runtime/demo" DESK_ALLOW_REPLAY=1 .venv/bin/python -m uv
 
 ## 5. 自然语音
 
-**2026-10-27 当前选择：**Qwen3.8 Omni 同时承接拥有者输入框与语音，使用同一上下文／记忆／工具。完整合成操作链和实际播放采样已有最终 QA (local historical material: `output/qa/2026-10-23-ai-acceptance/resumed/verification.md`; not included in this checkpoint)；真人声学与 Pi 尚未验收。早期 PR #15 不包含全部最新本地功能。所有已执行预算均关闭；普通示例不自动读取私有 Key。
+新版的 `DESK_VOICE_PROVIDER=openai_live` 使用 `DESK_VOICE_MODEL=gpt-live-1.2`。文字与工具委派保留 `gpt-6.2-sol`。从 [service.env.example](../config/service.env.example) 核对配置。旧的 1 和 1.1 在服务初始化时转到 1.2。回退要还原上一个程序和它的环境文件。保留资料库和账本，启动后核实服务端回执。普通 Live 每轮等待上限为 60 秒。
+
+「助理风格」里可切换试听，按「保存声音」后下一次通话生效。「设置 → 日历与助理 → 语音回复时机」可选「多等一下」「自然」「尽快回答」。默认「自然」。选择「尽快回答」可能使 Alice 在长停顿时先开口。试听只读本机已有片段，不触发新的模型生成。未安装片段的设备仍可选择内置音色。
+
+核对机票价格时检查行李、总价和未付款状态。若模型说出的港币金额无法核实，卡片仍显示已确认的价格，对话会标明「金额未播报」。有匹配音频的日常设备会提示「请看卡片上的金额」。提示音不含价格，不能作为付款或数字播报成功的证据。
+
+[本地叫名与会话约定](openai-alice-wake.md) · [Mac 与模拟器实际检查](../../output/qa/2026-12-26-live12/verification.md)。
+
+### 2026 年 10 月的其他语音适配器与旧等待策略
+
+当时选择的 Qwen3.8 Omni 同时承接拥有者输入框与语音，使用同一上下文／记忆／工具。完整合成操作链和实际播放采样已有最终 QA (local historical material: `output/qa/2026-10-23-ai-acceptance/resumed/verification.md`; not included in this checkpoint)；真人声学与 Pi 尚未验收。早期 PR #15 不包含全部最新本地功能。所有已执行预算均关闭；普通示例不自动读取私有 Key。
 
 后端从环境读取配置。复制[service.env.example](../config/service.env.example)到`.runtime/service.env`并设权限0600；systemd会读取该文件。手动启动时由本机安全加载环境后再启动服务，不把密钥粘贴到前端或Git。
 
@@ -157,6 +167,10 @@ PYTHONPATH=backend .venv/bin/python -m desk.agents.outputs --driver pca9685 --co
 - 业务备份包含事件、例外、设置快照、事务及每件最近20条进展、未删除的拥有者事实和更正记录、已保存的人格，以及电脑作业记录和已指定文件夹。不含登录、配对、云令牌、作业运行令牌、原始媒体或vault密钥。恢复只合并缺少的事项、事实、人格和作业，保留现有事项、事务、事实、人格和当前设置；恢复的新增事务默认暂停跟进，仍在运行的作业恢复为待审阅。JSON校验值用于发现损坏，不是加密或真实性证明。
 
 ## 8. iPhone与系统功能
+
+部署原生 iPhone 客户端时，使用 [示例](../config/service.env.example) 中的 `DESK_NATIVE_CLIENTS=1` 并重启服务。保留现有监听地址和登录范围。纯网页部署可以关闭。原生桥负责登录、获取票据与读取试听，网页视图从 `capacitor://localhost` 分别连接 `/api/wake/ws` 和 `/api/voice/ws`。票据有效期和单次消费规则保持不变。
+
+验收时先从目标客户端发起连接，检查本地叫名的 ready 和 wake、语音的本地应声、上游就绪与关闭回执。若 HTTP 成功但 WebSocket 返回 1006，检查实际请求来源、原生开关和服务端拒绝记录。不要放宽跨域配置或信任空来源。
 
 ```sh
 cd frontend

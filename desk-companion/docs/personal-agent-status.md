@@ -1,5 +1,9 @@
 # Group 2 · Personal agent delivery status
 
+## 26 December · Same voice route across clients
+
+The everyday Mac and original iPhone 17 Pro simulator use GPT-Live 1.2, with GPT-6.2 Sol for text and delegated tools. Chrome completed a three-turn Shopify comparison ending at test review. Two separate Nuitée sandbox calls reached a checked hotel and flight total. No purchase or reservation was made during this upgrade. The device package has passed local assembly checks. The physical Pi requires a separate installation and live readback. [Voice and deployment checks](../../output/qa/2026-12-26-live12/verification.md)
+
 ## 13 December · Shopify development store
 
 The everyday Mac has two [verified development-store purchases](../../output/qa/2026-12-13-shopify-development-store/verification.md). Both matched the original paid Shopify test transactions. Production use with external merchants remains outside this test.

@@ -1,5 +1,11 @@
 # Group 2 · Desktop conversation and local media
 
+## 26 December · Voice replies and selection
+
+In Assistant style, select an available preview before saving. Changing the selection stops the previous clip. Only Save voice updates the next call. The calendar and assistant preferences set reply timing. Users who pause between a date, destination or quantity can choose the setting that waits longer.
+
+Voice and text keep the same checkout controls. A checked test item can display the test review and wait for the owner. The agent cannot submit a purchase by speaking. A list, a conflict or an expired option still needs a response. [Interaction verification](../../output/qa/2026-12-26-live12/verification.md)
+
 ## 13 December · Test checkout recovery
 
 In Purchase history, select an outstanding Shopify test checkout and verify the original. The same user may resume the unpaid draft after the item cards expire. Opening an existing receipt does not create a draft. [Real checkout evidence](../../output/qa/2026-12-13-shopify-development-store/verification.md)

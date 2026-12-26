@@ -1,5 +1,21 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 26 December 2026 · GPT-Live 1.2
+
+Every OpenAI Live session requests `gpt-live-1.2`. The service reader migrates old explicit `gpt-live-1` and `gpt-live-1.1` values on startup. An unexpected model, output voice, PCM format or reply timing in the server receipt stops the call. Absent fields stay unconfirmed. Use the previous software and its saved profile together for rollback. Legacy pins alone no longer select the previous model.
+
+Use the existing Voice settings for a built-in or registered voice. Preview playback uses the authenticated fetch path, including the native iPhone session, and releases the audio on a change. A device can supply its own private WAV previews. Saving a choice takes effect on the next call. Calendar and assistant preferences carry `speech_eagerness`. Low waits for more of a phrase, medium is the default and high can begin during a pause. Older clients can save other preferences without replacing the saved timing.
+
+On a local wake the existing version-specific clip takes precedence. If missing, an explicitly provisioned fixed greeting may match the exact voice, description, delivery instructions, language and model. A returned setting can therefore reuse that clip. A preview can never be a greeting. Without a matching clip, request a single greeting using the official startup developer message. The provider does not guarantee speech on silence. Check local playback, upstream readiness and the actual answer separately.
+
+Use the provider's acknowledgement delay and one silent thinking update per confirmed Responses delegation. Keep sending microphone audio while waiting for a withheld announcement to end. Deliver the tool receipt promptly, recheck the active turn and cancellation before resuming speech. A verified checkout review may be waiting on the owner even without another spoken response. A quote list does not qualify. A proposal still requires separate review and authorization.
+
+When a spoken checked-bag requirement arrives while the initial search is running, re-read the same utterance before presenting the first result. Only an active, unselected search in the same login, conversation and supplier account can be refined. A negative, carry-on reference or different caption group cannot add a fee.
+
+For a verified HKD flight review, hold the candidate PCM until the spoken amount passes the existing decimal-unit check. Keep the twelve-second audio buffer. An overlong response can request the same single correction as a wrong amount. The eight-second stall check applies once content has started. The existing thirty-second maximum per attempt remains. If the readback fails, discard the rejected PCM and label the displayed total as unspoken. Only an active owner review with a matching private clip can play the short direction to the card. The counters `unspoken_reviews` and `review_notices` distinguish the withheld price and the notice from a successful price readback. Playback itself still requires a separate client event.
+
+[Provider instructions for predictable greetings](https://developers.openai.com/api/docs/guides/live-conversations#greet-before-the-caller-speaks) · [Timing, voices and field verification](../../output/qa/2026-12-26-live12/verification.md)
+
 ## 13 December · First words during connection
 
 When Live becomes ready, the Web client sends the audio already captured after detection. The next microphone frame can arrive while those bytes are still in the browser's send queue. For at most one second, the client counts the measured startup upload separately from the 64,000-byte limit on live traffic. The existing total burst limit still applies. Normal checks resume as soon as the queue drains below the live limit, the allowance expires or capture stops. A genuinely slow connection now reports an audio delay in the conversation.
@@ -56,9 +72,9 @@ The local keyword spotter preserves soft speech onset after a long quiet interva
 
 The existing GPT-Live 1.1 WebSocket returned a Mandarin answer using the registered A3 v9 voice. The normal browser played 1.50 seconds of returned audio. [Ordinary microphone and output evidence](../../output/qa/2026-12-01-a3-live-web/verification.md).
 
-## Current daily voice · 21 November 2026
+## Historical daily voice · 21 November 2026
 
-The configured Live model goes into the actual `session.start` payload. The daily Mac uses `gpt-live-1.1`, A3 v9 and `gpt-6.2-sol` delegation. An explicit `gpt-live-1` pin remains available for rollback. A returned model mismatch stops the session. Final billed duration comes from `session.closed.usage.seconds`. The adapter also preserves a valid active/paused split when the provider supplies it.
+The configured Live model goes into the actual `session.start` payload. On 21 November the daily Mac used `gpt-live-1.1`, A3 v9 and `gpt-6.2-sol` delegation. That build accepted an explicit `gpt-live-1` pin. A returned model mismatch stops the session. Final billed duration comes from `session.closed.usage.seconds`. The adapter also preserves a valid active/paused split when the provider supplies it.
 
 Keep the local wake detector for normal standby, and use the existing primary WebSocket during an active conversation. OpenAI’s cloud standby is for WebRTC, keeps the microphone track active and bills paused time. Speech starts inference. A 5–60 second transcript inactivity timeout can return the call to standby. Reconsider this feature for a future WebRTC call flow where retaining one connection through short pauses matters. [Model](https://developers.openai.com/api/docs/models/gpt-live-1.1) · [WebRTC standby](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions) · [Actual A3 voice readback](../../output/qa/2026-11-21-alice-hands-live11/verification.md).
 
@@ -104,7 +120,7 @@ That trial exposed silent warmup filling the old five-second pre-ready speech bu
 
 Historical baseline: 2 November 2026, Asia/Hong_Kong. Owner requested OpenAI integration and selected calling Alice to wake. This replaces the earlier Qwen-only manual-preview choice for the current software session; Qwen, Gemini and other candidates remain available for comparison.
 
-## Current interaction · updated 7 November
+## Historical interaction · 7 November
 
 The primary Web chat retains Alice, shared tasks, memories, permissions and action cards. Enable **Say Alice to wake** once and allow the microphone. While waiting, PCM goes only to the connected desk's local keyword detector. On this Mac preview both browser and detector are on the same machine. Calling Alice or its Mandarin pronunciation wakes the normal voice client; only then does it request an OpenAI session.
 
