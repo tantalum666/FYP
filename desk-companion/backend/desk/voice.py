@@ -1631,6 +1631,12 @@ class VoiceService:
                 "phase": "active" if ready.is_set() else "startup",
                 "exception": type(error).__name__,
             }
+            if (
+                rtc
+                and isinstance(error, websockets.ConnectionClosed)
+                and getattr(error.sent, "reason", None) == "keepalive ping timeout"
+            ):
+                failure["heartbeat_timeout"] = True
             if getattr(protocol, "failure", None):
                 failure["provider"] = protocol.failure
             with contextlib.suppress(Exception):

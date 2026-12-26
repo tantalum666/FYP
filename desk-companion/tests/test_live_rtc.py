@@ -323,6 +323,11 @@ def test_preconnected_attachment_waits_for_a_valid_segment(desk, monkeypatch, id
 
     class Connect:
         def __init__(self, url, **options):
+            # Queued media can delay an otherwise valid Pong by 25 seconds.
+            # A lost connection must still fail inside the turn budget.
+            assert options["ping_timeout"] > 25
+            assert 0 < options["ping_interval"] <= 20
+            assert options["ping_interval"] + options["ping_timeout"] <= 60
             self.conn = object.__new__(options["create_connection"])
             self.conn.protocol = SimpleNamespace(uri=parse_uri(url))
 
