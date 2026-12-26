@@ -101,6 +101,11 @@ def turn(runtime, payload, principal, chat, *, key=None):
             return {"kind":"clarify","mode":"local","saved":False,"message":(
                 "刚核对的条件已变化或超过目标价，请查看价格提醒。" if payload.language=="zh" else
                 "The original terms changed or the new total exceeds your target. Check Price alerts.")}
+        if kind == "catalog":
+            return shopify_catalogue.catalogue_reply(result, (
+                "按原条件重新查到了商品。这里是商品小计，运费和税费需另查。" if payload.language == "zh"
+                else "Here are fresh matches. Prices exclude delivery and tax."
+            ))
         if kind=="shop":
             return {"kind":"shopping_order","mode":"local","saved":False,"shopping_order":result,
                     "message":shopping.describe(result,language_for(payload.message,payload.language))}
@@ -109,10 +114,11 @@ def turn(runtime, payload, principal, chat, *, key=None):
         and not payload.selected_commerce_card and not payload.shopping_review and not payload.flight_review
         and (price_watches.wants_panel(payload.message) or price_watches.requested_target(payload.message))):
         runtime.personal_context.require_visible(principal)
-        target=price_watches.requested_target(payload.message)
-        return {"kind":"price_watches","mode":"local","saved":False,
-                **({"watch_draft":target} if target else {}),
-                "message":"已打开价格提醒。" if payload.language=="zh" else "Your price alerts are open."}
+        if price_watches.asks_status(payload.message):
+            return runtime.price_watches.status(principal, chat.task_id, payload.language == "zh")
+        return price_watches.contextual_draft(
+            runtime, principal, chat, offer_review.previous(chat), payload.message, payload.language == "zh"
+        )
     edit_target = getattr(payload, "basket_edit_target", None)
     classroom_query = getattr(payload, "classroom_query", None)
     public_query = getattr(payload, "public_shop_query", None)
@@ -298,10 +304,15 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False):
+    if reply.get("watch_status_request") is True:
+        if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
+            raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+        return runtime.price_watches.status(principal, chat.task_id,
+                                            language_for(payload.message, payload.language) == "zh")
     if choice := reply.get("offer_choice"):
         return offer_review.review(
             runtime, principal, chat, offer_review.OfferChoice.model_validate(choice),
-            language_for(payload.message, payload.language),
+            language_for(payload.message, payload.language), words=payload.message,
         )
     if request := reply.get("hotel_rate_query"):
         return hotel_rates.present(runtime, principal, payload, request, chat=chat, key=key)
@@ -481,6 +492,9 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
+    if name == "price_alert_status":
+        return bool(scoped and principal and principal.get("kind") == "owner" and chat
+                    and runtime.personal_context.visible(principal))
     if name == "review_current_offer":
         reference = offer_review.previous(chat)
         return bool(scoped and principal and principal.get("kind") == "owner" and reference
@@ -569,10 +583,18 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if "price_alert_status" in tools:
+        instructions.append(
+            "Use price_alert_status for the owner's existing price alerts, including after a "
+            "topic change, not a new search. Do not infer monitoring from a draft or a prior chat."
+        )
     if "review_current_offer" in tools and (reference := offer_review.previous(chat)):
         instructions.append(
             f"The last displayed list is a {reference[0]} list. Use review_current_offer to compare "
             "it or inspect the owner's choice, including paraphrases of a displayed position. "
+            "For a price alert on a product search, flight or selected room use review_current_offer with action "
+            "price_alert. Not buying now is compatible with watching prices. Starting the alert "
+            "requires confirmation on screen. Do not search again just to open the alert review. "
             "Use a new search for changed requirements. Never assume a position or authorize payment."
         )
     if "hotel_rate_search" in tools:

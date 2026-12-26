@@ -221,6 +221,25 @@ def test_live_backend_completion_never_claims_speech_completion_and_dedupes():
     assert output[0]["type"] == "response.item.create"
 
 
+def test_late_input_fragments_after_standby_cannot_recomplete_the_previous_answer():
+    now = [2.0]
+    model = OpenAILiveProtocol(clock=lambda: now[0])
+    model.events({"type": "session.output_transcript.delta", "delta": "Five."})
+    now[0] = 4
+    assert model.poll()["type"] == "turn_complete"
+    model.events({"type": "session.paused"})
+    now[0] = 95
+    model.events({"type": "session.resumed"})
+    for fragment in ["Now add", " six."]:
+        model.events({"type": "session.input_transcript.delta", "delta": fragment})
+        now[0] += 3
+        assert model.poll() is None
+    model.events({"type": "session.output_transcript.delta", "delta": "Eleven."})
+    now[0] += 2
+    assert model.poll()["type"] == "turn_complete"
+    assert model.poll() is None
+
+
 def test_live_duration_snapshots_replace_and_finalization_is_explicit():
     protocol = OpenAILiveProtocol()
     for seconds in [12, 15, 12]:

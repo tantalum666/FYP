@@ -15,6 +15,22 @@ from .schemas import StrictModel
 from .shopify_catalog_provider import MAX_OFFERS
 
 
+class AlertStatus(StrictModel):
+    """The desktop derives the account and task. Never accept an alert ID."""
+
+
+STATUS_TOOL = {
+    "name": "price_alert_status",
+    "description": (
+        "Read progress on existing price watches for this task or conversation workspace, "
+        "including after a topic change. Use when asked what is being watched, whether "
+        "anything reached the target, or why a price reminder has not arrived. "
+        "This opens the owner's list. It never creates a new alert, polls a supplier or pays."
+    ),
+    "parameters": AlertStatus.model_json_schema(),
+}
+
+
 class OfferChoice(StrictModel):
     category: Literal["hotel", "product", "flight"]
     action: Literal[
@@ -28,12 +44,15 @@ class OfferChoice(StrictModel):
         "fastest",
         "reopen",
         "lowest_refundable",
+        "price_alert",
     ]
     number: int | None = Field(default=None, ge=1, le=MAX_OFFERS, strict=True)
     nonstop_only: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def valid_choice(self):
+        if self.action == "price_alert" and self.nonstop_only:
+            raise ValueError("Price alerts cover the whole flight search.")
         if self.action == "inspect" and self.number is None:
             raise ValueError("Supply the displayed position to inspect.")
         if self.number is not None and self.action not in {"inspect", "test_checkout"}:
@@ -58,6 +77,9 @@ TOOL = {
         "For a specific option use inspect with its displayed one-based number. "
         "For questions about value or the differences between options use compare. "
         "Use more to continue the same Shopify search with the same filters and fetch more products. "
+        "For requests to watch prices, notify on a price drop or check again in the background, "
+        "use price_alert on a product or flight list or a selected hotel room. It opens a review only. "
+        "A product alert covers matching results across shops, excluding delivery and taxes. "
         "Use test_checkout for a Shopify test payment on the current list. "
         "Omit number or repeat the checked position. It never selects another item. "
         "Use lowest_price, fastest, highest_rating or most_reviewed only for an explicit preference. "
@@ -133,7 +155,12 @@ def quantity_change(runtime, principal, chat, words, voice_turn=None):
 
 def direct_choice(chat, words, voice_turn=None):
     """Handle plain selectors locally. Leave qualified requests to the existing model."""
+    from .price_watches import requested_target
     reference = previous(chat, voice_turn)
+    watch_kind = {"product": "shop", "flight": "air", "hotel": "hotel"}
+    if reference and reference[0] in watch_kind and (target := requested_target(words)):
+        if not target.get("kind") or target["kind"] == watch_kind[reference[0]]:
+            return OfferChoice(category=reference[0], action="price_alert")
     if not reference or reference[0] not in {"hotel", "product"}:
         return None
     category = reference[0]
@@ -194,7 +221,7 @@ def direct_choice(chat, words, voice_turn=None):
     return None
 
 
-def review(runtime, principal, chat, choice, language, *, voice_turn=None):
+def review(runtime, principal, chat, choice, language, *, voice_turn=None, words=""):
     from . import hotel_rates, shopify_catalogue
 
     reference = spoken_offer(chat, voice_turn) or previous(chat, voice_turn)
@@ -205,6 +232,9 @@ def review(runtime, principal, chat, choice, language, *, voice_turn=None):
             clarify=True,
         )
     runtime.personal_context.require_visible(principal)
+    if choice.action == "price_alert":
+        from .price_watches import contextual_draft
+        return contextual_draft(runtime, principal, chat, reference, words, zh)
     if choice.category == "flight":
         from .flight_booking import live_chat, preferences
 
@@ -250,7 +280,8 @@ def turn(runtime, payload, principal, chat):
         return None
     if choice := direct_choice(chat, payload.message):
         return review(
-            runtime, principal, chat, choice, language_for(payload.message, payload.language)
+            runtime, principal, chat, choice, language_for(payload.message, payload.language),
+            words=payload.message,
         )
     if query := quantity_change(runtime, principal, chat, payload.message):
         return {"shopify_query": query, "saved": False}

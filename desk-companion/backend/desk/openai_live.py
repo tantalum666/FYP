@@ -124,7 +124,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         if self.classroom_quotes:
             prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
                        "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
-                       "and preserve requests for a real seller. A shopping search already includes comparison "
+                       "accurately. To monitor the current product, airfare or chosen hotel rate, delegate "
+                       "review_current_offer with action price_alert. It only prepares a review, never arms an alert. "
+                       "For progress on existing alerts, delegate price_alert_status, even after changing topics. "
+                       "Preserve requests for a real seller. A shopping search already includes comparison "
                        "evidence. Use that result directly. If only the quantity changes, keep the same product "
                        "and run one new search. Never ask for a screenshot of a list you just received. "
                        "For quotes, selections and checkout reviews, delegate before speaking. "
@@ -190,7 +193,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         return {
             "type": "session.update",
             "event_id": uuid4().hex,
-            "session": {"delegation": {"responses": {"instructions": instructions}}},
+            "session": {"delegation": {"type": "responses", "responses": {"instructions": instructions}}},
         }
 
     def audio(self, value):
@@ -354,6 +357,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 self.duration_breakdown = {}
                 if all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in (active, paused)) and math.isclose(active+paused, seconds):
                     self.duration_breakdown = {"voice_active_seconds":active,"voice_paused_seconds":paused}
+                video = usage.get("video_seconds")
+                if type(video) in (float, int) and 0 <= video <= seconds:
+                    self.duration_breakdown["voice_video_seconds"] = video
                 if kind == "session.closed":
                     self.final_usage_confirmed = True
             if kind == "session.closed":
@@ -361,6 +367,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
             return [{"type": "usage", "usage": self.usage_snapshot()}]
         if self.closing and kind != "response.event":
             return []
+        if kind in {"session.paused", "session.resumed"}:
+            return [{"type": "rtc_standby", "active": kind == "session.paused"}]
         if kind == "session.output_audio.delta":
             raw = base64.b64decode(data.get("delta", ""), validate=True)
             if len(raw) > 1000000 or len(raw) % 2:
@@ -407,7 +415,6 @@ class OpenAILiveProtocol(RealtimeProtocol):
             )
             if group is None:
                 return []
-            self.caption_group_open = True
             if role == "user":
                 if group != self.input_group or (
                     self.fare_speech.suppress_tail and self.last_input is not None
@@ -422,6 +429,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 self.last_input = self.clock()
                 self.input_sequence += 1
             else:
+                # A new piece of input after standby is not another ending
+                # for the previous answer. Only real output opens a group.
+                self.caption_group_open = True
                 self.last_output = self.clock()
             event = {
                 "type": "transcript",

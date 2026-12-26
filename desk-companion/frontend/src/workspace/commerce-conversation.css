@@ -220,8 +220,42 @@
 .shop-guest-checkout dd { margin: 0; font-variant-numeric: tabular-nums; }
 .shop-guest-message { overflow-wrap: anywhere; white-space: pre-line; }
 .shop-guest-links a { min-height: 2rem; font-size: .88em; }
-.price-watches { display: grid; gap: .85rem; color: inherit; }
+.assistant-chat.alert-view > .assistant-conversation { display: none; }
+.assistant-chat.alert-view {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.price-watches {
+  display: grid;
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: .85rem;
+  color: inherit;
+  scroll-padding: 1rem;
+  padding: .5rem .25rem 1rem;
+}
+.price-watches .commerce-draft-form {
+  max-height: none;
+  overflow: visible;
+  min-width: 0;
+}
+.price-watches .alert-source { overflow-wrap: anywhere; font-weight: 600; }
+.price-watches small { font-size: 13px; line-height: 1.6; }
+.price-watches .commerce-draft-form button { min-height: 44px; }
+.price-watches .commerce-draft-form select { min-height: 40px; }
+@media (max-width: 600px) {
+  .price-watches .commerce-draft-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .price-watches .alert-amount { grid-column: 1 / -1; }
+}
 .price-watches h3, .price-watches p { margin: 0; }
 .price-watch-row { display: grid; gap: .4rem; border-bottom: 1px solid var(--device-line,#90a5ac55); padding-bottom: .85rem; overflow-wrap: anywhere; }
 .price-watches fieldset { display: grid; gap: .65rem; min-width: 0; }
 .price-watches label, .price-watches select { min-width: 0; max-width: 100%; }
+.price-watches .price-source-picker { display: grid; gap: .5rem; }
+.price-source-picker select { width: 100%; min-height: 44px; }

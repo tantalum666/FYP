@@ -55,7 +55,11 @@ def voice_estimate(usage, elapsed, live=True):
             or 0
         )
         seconds = max(elapsed, usage.get("voice_seconds", 0))
-        return backend + math.ceil(seconds * 55_000 / 60)
+        # Paused time is a subset of duration. Video is a simultaneous premium.
+        # Without a valid split retain the conservative active rate.
+        paused = min(seconds, max(0, usage.get("voice_paused_seconds", 0)))
+        video = max(0, usage.get("voice_video_seconds", 0))
+        return backend + math.ceil(((seconds - paused) * 55_000 + (paused + video) * 22_000) / 60)
     inp = usage.get("input_tokens", 0)
     out = usage.get("output_tokens", 0)
     return math.ceil((32 * inp + 64 * out) * 1.1)

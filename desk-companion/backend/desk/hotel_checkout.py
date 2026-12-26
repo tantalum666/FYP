@@ -132,12 +132,14 @@ class HotelCheckouts(ChatReviews):
         ).fetchall()
         return records[:limit], len(records) > limit
 
-    def _write(self, principal, row, **changes):
+    def _write(self, principal, row, *, guard=None, **changes):
         with self.store.connection(write=True) as db:
             if principal is not None:
                 self.runtime.personal_context.require_owner_transaction(db, principal)
             elif "_follow" not in row:
                 raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
+            if guard:
+                guard(db)
             if changes.get("state") == "card_pending":
                 changes["recovery_epoch"] = db.execute(
                     "SELECT epoch FROM personal_settings WHERE id=1"
@@ -204,20 +206,28 @@ class HotelCheckouts(ChatReviews):
                 raise
             return fresh, self._prebook(row, fresh)
 
-    def select(self, principal, chat, ident, version, number, nationality=None):
+    def select(self, principal, chat, ident, version, number, nationality=None, *,
+               watched_rate=None, ceiling=None, guard=None):
         with self.lock:
             row = self._editable(principal, chat, ident, version, number)
             known_nationality = row.get("nationality")
             if nationality and known_nationality and nationality != known_nationality:
                 raise DomainError("HOTEL_REVIEW_CHANGED", 409)
-            if not nationality and row.get("selected") == number and row.get("expires", "") > iso(self.store.clock()):
+            if watched_rate is None and not nationality and row.get("selected") == number and row.get("expires", "") > iso(self.store.clock()):
                 return self._view(row)
             nationality = known_nationality or nationality
             option = row["options"][number - 1]
             try:
-                option, response = self._prebook_current(row, option, nationality)
+                if watched_rate is not None:
+                    if (not guard or type(ceiling) is not int or row["selected"] != number or
+                            any(watched_rate.get(k) != option.get(k) for k in ("hotel", "room", "board", "refundable_tag"))):
+                        raise DomainError("HOTEL_REVIEW_CHANGED", 409)
+                    guard()
+                    option, response = watched_rate, self._prebook(row, watched_rate)
+                else:
+                    option, response = self._prebook_current(row, option, nationality)
             except DomainError as error:
-                if error.code != "HOTEL_RATE_UNAVAILABLE":
+                if watched_rate is not None or error.code != "HOTEL_RATE_UNAVAILABLE":
                     raise
                 self._write(principal, row, state="offers", unavailable_option=number,
                             withdrawn=sorted(set(row.get("withdrawn", ())) | {number}), reason=None,
@@ -236,6 +246,8 @@ class HotelCheckouts(ChatReviews):
                 or not amount
             ):
                 raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
+            if ceiling is not None and amount > ceiling:
+                raise DomainError("PRICE_WATCH_ABOVE_TARGET", 409)
             secret = prebook.get("secretKey")
             if not isinstance(secret, str) or not re.fullmatch(r"pi_[A-Za-z0-9]+_secret_[A-Za-z0-9]+", secret):
                 raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
@@ -268,7 +280,7 @@ class HotelCheckouts(ChatReviews):
                 raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
             options = list(row["options"])
             options[number - 1] = option
-            self._write(principal, row, selected=number, quote=review, state="review", unavailable_option=None,
+            self._write(principal, row, guard=guard, selected=number, quote=review, state="review", unavailable_option=None,
                         withdrawn=[n for n in row.get("withdrawn", ()) if n != number], reason=None,
                         options=options, nationality=nationality,
                         expires=iso(self.store.clock() + REVIEW_LIFETIME), payment_session=self.card.seal(session))

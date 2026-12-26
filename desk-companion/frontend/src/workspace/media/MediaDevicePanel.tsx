@@ -38,6 +38,8 @@ export function MediaDevicePanel({
   onClose,
   voiceActive,
   canShare,
+  onShareLive,
+  onStandby,
   onShare,
   onDeskVision,
 }: {
@@ -45,6 +47,8 @@ export function MediaDevicePanel({
   onClose: () => void;
   voiceActive: boolean;
   canShare: boolean;
+  onShareLive?: (stream: MediaStream) => void;
+  onStandby?: () => void;
   onShare: (video: HTMLVideoElement) => void;
   onDeskVision: () => void;
 }) {
@@ -176,7 +180,7 @@ export function MediaDevicePanel({
     try {
       const stream = await cameraCapture.current.start({
         video: {
-          facingMode: "user",
+          facingMode: onShareLive ? "environment" : "user",
           width: { ideal: 1280 },
           height: { ideal: 720 },
         },
@@ -223,8 +227,23 @@ export function MediaDevicePanel({
       onClose={onClose}
       className="media-device-dialog"
     >
+      {onStandby && (
+        <section className="media-cloud-standby">
+          <button type="button" className="secondary" disabled={cameraPending || micPending}
+            onClick={() => { stopMic(); onStandby(); }}>
+            {t("Start cloud standby · 10 min", "开启本次云端待机 · 10 分钟")}
+          </button>
+          <p>{t(
+            "OpenAI receives microphone audio even in the background. Any voice can wake Alice. Standby is billed. Turn off the mic to end early. No automatic renewal.",
+            "开麦后声音会传给 OpenAI，切到后台仍会传音。任何人说话都可能唤起 Alice。待机会计费，关麦即可结束，到时不续开。"
+          )}</p>
+        </section>
+      )}
       <p className="media-preview-note">
-        {t(
+        {onShareLive ? t(
+          "Preview is local. Sharing sends video to OpenAI and makes changes require confirmation for the rest of this call. Leaving the page stops video.",
+          "预览只在本机。分享后 OpenAI 会接收实时画面，切到后台会停止分享。本次通话接下来的更改都需要你确认。",
+        ) : t(
           "Preview stays on this device until you choose to share a frame.",
           "预览留在本机，选择分享后才发送画面。",
         )}
@@ -256,7 +275,16 @@ export function MediaDevicePanel({
             {t("Open camera", "打开摄像头")}
           </button>
         )}
-        <button
+        {onShareLive ? (
+          <button type="button" className="primary" disabled={!cameraReady || !camera}
+            onClick={() => {
+              if (!camera || document.hidden || !cameraCapture.current.owns(camera)) return;
+              const stream = cameraCapture.current.takeStream();
+              if (stream) onShareLive(stream);
+            }}>
+            {t("Share live video", "分享实时画面")}
+          </button>
+        ) : <button
           className="primary"
           disabled={!cameraReady || !canShare}
           onClick={() => {
@@ -282,7 +310,7 @@ export function MediaDevicePanel({
           }}
         >
           {t("Share this frame", "分享当前画面")}
-        </button>
+        </button>}
       </div>
       <p className="media-device-status" role="status">
         {cameraPending
@@ -290,12 +318,17 @@ export function MediaDevicePanel({
           : sent
             ? t("Frame shared with Alice", "画面已分享给 Alice")
             : camera
-              ? camera.getVideoTracks()[0]?.label
+              ? onShareLive
+                ? t("Local preview only", "仅本机预览，尚未分享")
+                : camera.getVideoTracks()[0]?.label
               : t("Camera off", "摄像头已关闭")}
       </p>
-      {!canShare && (
+      {!canShare && !onShareLive && (
         <p className="media-device-status">
-          {t(
+          {voiceActive ? t(
+            "Video is unavailable on this audio connection. Check Fast start in Settings before your next call.",
+            "本次使用普通语音，无法分享实时画面。下次通话前可检查设置里的「快速接话」。"
+          ) : t(
             "Start voice to share a frame with Alice.",
             "开始语音对话后可向 Alice 分享画面。",
           )}

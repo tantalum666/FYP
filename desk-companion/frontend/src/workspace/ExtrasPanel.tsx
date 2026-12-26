@@ -256,6 +256,20 @@ export function ExtrasPanel({ t }: { t: Translate }) {
               </small>
             </label>
           )}
+        {data?.voice.supports_webrtc && data.principal.kind === "owner" && (
+          <label className="field">
+            <span>{t("Voice connection", "语音连接")}</span>
+            <select value={form.voice_webrtc ? "fast" : "standard"}
+              disabled={busy} onChange={e => change("voice_webrtc", e.target.value === "fast")}>
+              <option value="fast">{t("Fast start and video", "快速接话和实时画面")}</option>
+              <option value="standard">{t("Standard audio", "普通语音")}</option>
+            </select>
+            <small className="workspace-hint">
+              {t("Preparation uses no microphone. In a call, standby still sends audio and is billed. End the call to stop.",
+                "准备连接时不开麦。通话中待机会继续传音并计费，结束通话即可停止。")}
+            </small>
+          </label>
+        )}
         <label className="field">
           {t("Proactivity", "主动程度")}
           <select

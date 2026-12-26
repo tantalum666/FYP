@@ -143,6 +143,7 @@ export interface WorkspaceSnapshot {
     model: string;
     active: boolean;
     supports_images?: boolean;
+    supports_webrtc?: boolean;
     supports_text?: boolean;
     wake_word?: { available: boolean; word?: string; active?: boolean };
     config_revision?: string;
@@ -185,5 +186,6 @@ export interface WorkspacePreferences {
   tone: "plain" | "warm";
   verbosity: "brief" | "normal";
   speech_eagerness?: "low" | "medium" | "high";
+  voice_webrtc?: boolean;
   proactivity: "off" | "low" | "normal";
 }

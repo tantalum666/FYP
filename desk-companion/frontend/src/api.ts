@@ -11,6 +11,7 @@ export class ApiError extends Error {
 
 /** Long reads stay on the routes that wait for a provider. Everything else stays short. */
 export function requestDeadline(path: string) {
+  if (/^\/assistant\/price-watches\/[^/]+\/hotel-review$/.test(path)) return 75000;
   if (/^\/computer\/jobs\/[^/]+\/(page|return|takeover)$/.test(path)) return 30000;
   if (path.startsWith("/assistant/shopify-catalog/") && (path.includes("/choices/") || path.includes("/more?"))) {
     return path.includes("/checkout?") ? 50000 : 30000;
@@ -422,6 +423,9 @@ export function errorText(
     VOICE_CONFIGURATION_REJECTED: ["The provider rejected the voice settings.", "语音服务未接受当前配置。"],
     VOICE_CONNECT_TIMEOUT: ["Voice connection timed out. You can retry or type here.", "连接语音服务超时，可重试或继续输入。"],
     VOICE_CONNECTION_FAILED: ["The voice connection was interrupted. You can continue typing here.", "语音连接中断，可以继续在这里输入。"],
+    VOICE_RTC_FAILED: ["The live media connection failed. Retry or use standard audio in Settings.", "实时连接失败，可以重试，或在设置里切换到普通语音。"],
+    VOICE_RTC_UNVERIFIED: ["Alice could not verify this call. Please reconnect.", "无法核实这次通话，请重新连接。"],
+    VOICE_STANDBY_UNAVAILABLE: ["Standby is unavailable. Wait for fast start or use the microphone.", "云端待机暂不可用。等快速连接准备好后重试，或直接点麦克风。"],
     VOICE_PROVIDER_ERROR: ["The voice service could not complete this request.", "语音服务未能完成本次请求。"],
     OPENAI_BUDGET_PERIOD_CLOSED: ["This desk’s OpenAI spending authorisation has ended.", "这台桌面的 OpenAI 费用授权期已结束。"],
     OPENAI_BUDGET_DAY_END: ["The current spending day is ending. Try again after midnight Hong Kong time.", "今日预算周期即将结束，可于香港时间零点后再试。"],

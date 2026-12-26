@@ -85,10 +85,19 @@ def spoken_comparison(view, zh, fallback):
     summary = view["comparison"]
     if pick := summary.get("value_pick"):
         total = pick["subtotal_minor"] * money_unit(pick["currency"])
+        lowest = summary.get("lowest_price", [])
+        cheapest = next((row for row in view["offers"] if row["number"] in lowest), None)
+        count = summary["priced"]
+        first = (f"这批有 {count} 款同币种报价。" if zh else
+                 f"This batch has {count} prices in {pick['currency']}. ")
+        if cheapest and pick["number"] not in lowest:
+            low = cheapest["amount_minor"] * pick["quantity"] * money_unit(pick["currency"])
+            first += (f"第 {cheapest['number']} 款小计最低，{pick['currency']} {low}。综合评价，" if zh else
+                      f"Option {cheapest['number']} has the lowest subtotal at {pick['currency']} {low}. ")
         return (
-            f"可以先看第 {pick['number']} 款，{pick['quantity']} 件小计 {pick['currency']} {total}，"
+            first + f"可以先看第 {pick['number']} 款，{pick['quantity']} 件小计 {pick['currency']} {total}，"
             f"{pick['count']} 条评价，平均 {pick['value']:g} 分。运费和税费另计。" if zh else
-            f"Try option {pick['number']}. For {pick['quantity']} the subtotal is {pick['currency']} {total}, "
+            first + f"Try option {pick['number']}. For {pick['quantity']} the subtotal is {pick['currency']} {total}, "
             f"rated {pick['value']:g} from {pick['count']} reviews. Delivery and tax are extra."
         )
     if summary["priced"] > 1:

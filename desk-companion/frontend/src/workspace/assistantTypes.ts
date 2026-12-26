@@ -116,7 +116,7 @@ export interface ProposalDecisionReply {
 export interface Reply {
   catalog_handle?: import("./RealShopResults").CatalogHandle;
   purchase_filter?: import("./PurchaseHistory").PurchaseFilter;
-  watch_draft?: {ceiling_minor?:number;kind?:"shop"|"air"};
+  watch_draft?: import("./PriceWatches").PriceAlertDraft;
   turn_work?: import("./TurnWork").TurnWork;
   desk_vision?: "choose_source";
   history_ids?: [string, string];

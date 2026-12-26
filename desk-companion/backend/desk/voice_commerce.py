@@ -10,6 +10,7 @@ from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
+    "watch_status_request": "price_alert_status",
     "hotel_rate_query": "hotel_rate_search",
     "shopify_query": "public_shop_search",
     "offer_choice": "review_current_offer",
@@ -23,7 +24,7 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search", "review_current_offer"}
+    names = {"hotel_rate_search", "review_current_offer", "price_alert_status"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
     if runtime.shop_orders.accepts_new_baskets:
@@ -132,7 +133,12 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool in {"public_shop_search", "review_current_offer"}:
+    if tool == "price_alert_status":
+        reply = runtime.price_watches.status(principal, chat.task_id, lang == "zh")
+        sentence = spoken = reply["message"]
+        row = {"state": "price_watches"}
+        event = {"type": "price_alert_status"}
+    elif tool in {"public_shop_search", "review_current_offer"}:
         if tool == "public_shop_search":
             reply = shopify_catalogue.present(
                 runtime, principal, chat, call_key, result["shopify_query"], lang,
@@ -140,7 +146,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
             )
         else:
             choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
-            reply = offer_review.review(runtime, principal, chat, choice, lang, voice_turn=voice_turn)
+            reply = offer_review.review(runtime, principal, chat, choice, lang, voice_turn=voice_turn, words=words)
         sentence = spoken = reply["message"]
         if handle := reply.get("catalog_handle"):
             view = runtime.shop_catalogue.read(principal, chat, handle["token"])
@@ -148,7 +154,10 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
             if view and (compare or (tool == "public_shop_search" and not view["query"].get("test_checkout"))):
                 spoken = spoken_comparison(view, lang == "zh", sentence)
         row = {"state": reply["kind"]}
-        if reply.get("live_flight_checkout"):
+        if reply.get("watch_draft"):
+            event = {"type": "price_alert_review", "watch_draft": reply["watch_draft"]}
+            row = {"state": "review"}
+        elif reply.get("live_flight_checkout"):
             row = reply["live_flight_checkout"]
             if (tool == "review_current_offer" and row.get("state") == "review" and row.get("provider") == "nuitee_sandbox"
                     and not row.get("revised_terms") and row.get("reason") not in {"terms_changed", "review_expired"}

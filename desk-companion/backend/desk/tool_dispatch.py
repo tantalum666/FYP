@@ -39,6 +39,7 @@ class ToolDispatcher:
         self.slots = asyncio.Semaphore(2)
         self.closed = False
         self.generation = 0
+        self.review_only = False
 
     def _enqueue(self, event, result):
         try:
@@ -129,7 +130,8 @@ class ToolDispatcher:
             self._audit_reject(event, "TOOLS_BUSY")
             self._enqueue(event, {"error": "TOOLS_BUSY", "saved": False})
             return
-        grant = self.runtime.permissions.capture(self.principal, self.task_id) if self.principal else None
+        grant = (self.runtime.permissions.capture(self.principal, self.task_id)
+                 if self.principal and not self.review_only else None)
         call = Invocation(event, signature, grant=grant)
         self.calls[call_id] = call
         if refusal is not None:
@@ -171,7 +173,8 @@ class ToolDispatcher:
         with call.lock:
             from .capabilities import CAPABILITIES
             capability = CAPABILITIES.get(call.event["name"])
-            if not call.cancelled.is_set() and call.grant is not None and capability and capability.risk == "draft":
+            if (not self.review_only and not call.cancelled.is_set() and call.grant is not None
+                    and capability and capability.risk == "draft"):
                 result = self.runtime.permissions.apply_reply(
                     result, call.grant, language=self.language, cancelled=call.cancelled.is_set,
                 )

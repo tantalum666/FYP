@@ -105,11 +105,13 @@ export function RealShopResults({
   chat,
   t,
   onSearch,
+  onAlert,
 }: {
   handle: CatalogHandle;
   chat: string;
   t: Translate;
   onSearch: (query: RealShopQuery) => void;
+  onAlert?: () => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [detail, setDetail] = useState<CheckedOffer | null>(null);
@@ -333,6 +335,11 @@ export function RealShopResults({
           Shopify · {handle.query.country} · {handle.query.currency}
           {testOnly && t(" · Test checkout only", " · 仅测试付款")}
         </span>
+        {onAlert && catalog && !expired && !error && handle.query.currency === "HKD" && (
+          <button type="button" className="text-button" onClick={onAlert}>
+            {t("Watch this search", "按条件盯价")}
+          </button>
+        )}
       </header>
       <p>
         {handle.query.query}

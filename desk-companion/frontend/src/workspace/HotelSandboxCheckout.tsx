@@ -41,9 +41,11 @@ type CheckoutIssue = { code: string; action: "load" | ReviewAction; number?: num
 export function HotelSandboxCheckout({
   review,
   t,
+  onAlert,
 }: {
   review: { id: string; chat: string };
   t: Translate;
+  onAlert?: (version: number) => void;
 }) {
   const { id, chat } = review;
   const path = "/assistant/hotel-checkouts/" + id;
@@ -210,6 +212,11 @@ export function HotelSandboxCheckout({
             {t("Cancellation fee from", "取消费生效时间")} {fee.at.replace("T", " ")} {fee.timezone} · {amount(fee.amount_minor)}
           </p>)}
           <p>{t("Fictional traveller · Stripe test Visa", "虚构旅客 · Stripe 测试 Visa")}</p>
+          {view.state === "review" && view.selected && view.quote.room && onAlert && (
+            <button type="button" className="text-button" disabled={busy} onClick={() => onAlert(view.version)}>
+              {t("Watch this room rate", "关注这个房型的价格")}
+            </button>
+          )}
           {selectable && options.length > 1 && <details>
             <summary>{t("Other options", "查看其他选项")}</summary>
             {chooseHotel}

@@ -15,7 +15,7 @@ import { HomeCaption } from "./HomeCaption";
 import { HotelSandboxCheckout } from "./HotelSandboxCheckout";
 import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
 import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
-import { PriceWatches } from "./PriceWatches";
+import { PriceWatches, type PriceAlertDraft } from "./PriceWatches";
 import { InitiativeMessage, type InitiativeFinding } from "./InitiativeMessages";
 import { InitiativeHistory } from "./InitiativeHistory";
 import { MailReplyReminders } from "./MailReplyReminder";
@@ -71,6 +71,7 @@ import { useWorkspace } from "./WorkspaceContext";
 import { ResponseFence } from "./personal/responseFence";
 import type { GoogleStatus } from "./GoogleImportReview";
 import { VoiceAudio } from "./audio";
+import { usePreparedVoice } from "./media/usePreparedVoice";
 import { handoverTicket } from "./voice-ticket";
 import { TurnWorkDetails, type TurnWork } from "./TurnWork";
 import { useDraftGuard } from "../components/DraftGuard";
@@ -209,7 +210,7 @@ export function AssistantPanel({
       window.removeEventListener("desk:session",session);};
   },[ownerView,data?.personal_context_visible,!!data]);
   const [watchSource,setWatchSource]=useState<string>();
-  const [watchDraft,setWatchDraft]=useState<{ceiling_minor?:number;kind?:"shop"|"air"}>();
+  const [watchDraft,setWatchDraft]=useState<PriceAlertDraft>();
   function openPriceWatches(id?:string,draft?:typeof watchDraft){
     setWatchDraft(draft);
     setWatchSource(id);setMenu(false);setView("price-watches");onExpandedChange?.(true);
@@ -545,6 +546,18 @@ export function AssistantPanel({
     ) : null;
   const language = t("en", "zh");
   const voiceActive = microphone;
+  const [liveCamera, setLiveCamera] = useState(false);
+  const [rtcStandby, setRtcStandby] = useState(false);
+  const [extendedCall, setExtendedCall] = useState(false);
+  const [rtcMedia, setRtcMedia] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const cameraPreview = useRef<MediaStream | null>(null);
+  const { takePreparedVoice, prepared } = usePreparedVoice(
+    !!(ownerView && !suspended && !offline && !reconnecting && !voiceActive && !data?.voice.active &&
+      data?.voice.supports_webrtc && data.calendar_extras?.preferences?.voice_webrtc),
+    language,
+    `${data?.voice.config_revision}-${data?.calendar_extras?.preferences?.speech_eagerness}`,
+  );
   const omni =
     !!data?.voice.configured &&
     (data.voice.supports_text ?? data.voice.provider === "qwen_omni") &&
@@ -555,7 +568,7 @@ export function AssistantPanel({
       owner.current &&
       !!data?.voice.configured &&
       !!data.voice.wake_word?.available,
-    paused: suspended || reconnecting || mediaOpen !== null,
+    paused: suspended || reconnecting || mediaOpen !== null || view !== "chat",
     engaged: voiceState !== "idle" || busy || microphone,
     onWake: (input) => startVoice(true, input),
     ownerKey: owner.current ? data?.principal.id : undefined,
@@ -586,6 +599,12 @@ export function AssistantPanel({
     voiceRevision.current = revision;
   }, [data?.voice.config_revision, wake.disable, t]);
   function endVoice() {
+    setCapturing(false);
+    setExtendedCall(false);
+    cameraPreview.current = null;
+    setLiveCamera(false);
+    setRtcMedia(false);
+    setRtcStandby(false);
     const engine = audio.current;
     audio.current = null;
     engine?.close();
@@ -601,6 +620,10 @@ export function AssistantPanel({
   useEffect(() => {
     if (reconnecting) endVoice();
   }, [reconnecting]);
+  useEffect(() => {
+    // Never leave a live microphone or shared camera behind a management panel.
+    if (view !== "chat" && view !== "price-watches" && audio.current) endVoice();
+  }, [view, voiceActive]);
   useEffect(() => {
     const renewed = (event: Event) => {
       submissionGeneration.current += 1;
@@ -1279,7 +1302,7 @@ export function AssistantPanel({
     }
     requestAnimationFrame(() => composer.current?.focus());
   }
-  async function startVoice(wakeTriggered = false, takeWakeInput?: TakeWakeInput) {
+  async function startVoice(wakeTriggered = false, takeWakeInput?: TakeWakeInput, cloudStandby = false) {
     if (reconnecting || busy || !data?.voice.configured) {
       if (wakeTriggered) wake.rearm();
       return;
@@ -1292,7 +1315,7 @@ export function AssistantPanel({
     setVoiceState("connecting");
     try {
       if (audio.current) await audio.current.setMode("voice");
-      else await connectConversation("voice", wakeTriggered, takeWakeInput);
+      else await connectConversation("voice", wakeTriggered, takeWakeInput, cloudStandby);
     } catch (e) {
       modeSwitching.current = false;
       setBusy(false);
@@ -1304,6 +1327,7 @@ export function AssistantPanel({
     mode: "text" | "voice",
     wakeTriggered = false,
     takeWakeInput?: TakeWakeInput,
+    cloudStandby = false,
   ) {
     if (audio.current) return audio.current;
     if (reconnecting || !data?.voice.configured) return null;
@@ -1314,6 +1338,11 @@ export function AssistantPanel({
     setError(null);
     setVoiceState("connecting");
     setTranscript("");
+    setLiveCamera(false);
+    setRtcMedia(false);
+    setRtcStandby(false);
+    setExtendedCall(false);
+    setCapturing(false);
     setImageCount(0);
     setSharing(false);
     setVisionBusy(false);
@@ -1324,9 +1353,18 @@ export function AssistantPanel({
     try {
       const engine = new VoiceAudio((event) => {
         if (!alive.current || audio.current !== engine) return;
+        if (event.type === "capture_ready") setCapturing(true);
+        if (event.type === "rtc_media") setRtcMedia(true);
+        if (event.type === "rtc_standby") {
+          setRtcStandby(!!event.active);
+          if (event.active) engine.stopVision();
+        }
         if (["ready", "turn_complete", "transcript"].includes(event.type))
           contextTouched.current = Date.now();
         if (event.type === "ready") {
+          setExtendedCall(!!event.cloud_standby);
+          setLiveCamera(event.transport === "webrtc" && !!event.video);
+          setRtcMedia(event.transport === "webrtc");
           if (modeSwitching.current) {
             modeSwitching.current = false;
             setBusy(false);
@@ -1343,7 +1381,10 @@ export function AssistantPanel({
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
           if (event.response_started) setVoiceSlow(false);
         }
-        if (event.type === "vision") setSharing(!!event.active);
+        if (event.type === "vision") {
+          if (!event.active) cameraPreview.current = null;
+          setSharing(!!event.active);
+        }
         if (event.type === "image_sent" && event.count)
           setImageCount(event.count);
         if (event.type === "vision_error")
@@ -1413,6 +1454,10 @@ export function AssistantPanel({
             spokenReplyAnchor(transcriptSession, event.caption_group));
           if(immersive && !suspended) onExpandedChange?.(true);
         }
+        if ((event.type === "price_alert_status" || (event.type === "price_alert_review" && event.watch_draft)) && owner.current &&
+            event.conversation_id && event.conversation_id === conversationId.current) {
+          openPriceWatches(undefined, event.watch_draft);
+        }
         if (event.type === "catalogue_review" && event.conversation_id && event.conversation_id === conversationId.current) {
           const { conversation_id: chat, catalog_handle: handle, message } = event;
           const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
@@ -1450,7 +1495,7 @@ export function AssistantPanel({
         if (event.type === "error") {
           if (["VOICE_TURN_TIMEOUT", "VOICE_PLAYBACK_UNCONFIRMED", "VOICE_CONNECT_TIMEOUT", "VOICE_CONNECTION_FAILED",
             "AUDIO_CONNECTION_SLOW", "VOICE_INPUT_RATE_LIMITED", "VOICE_INPUT_BACKLOG",
-            "VOICE_EMPTY_RESPONSE"].includes(event.code ?? "")) {
+            "VOICE_EMPTY_RESPONSE", "VOICE_RTC_FAILED", "VOICE_STANDBY_UNAVAILABLE"].includes(event.code ?? "")) {
             wake.rearm();
           } else wake.failed();
           modeSwitching.current = false;
@@ -1554,6 +1599,8 @@ export function AssistantPanel({
         {
           mode,
           wakeTriggered,
+          cloudStandby,
+          rtc: mode === "voice" ? takePreparedVoice() : undefined,
           takeWakeInput,
           conversationId: conversationId.current,
           taskId,
@@ -1685,7 +1732,8 @@ export function AssistantPanel({
       const notice = turn.hotelQuote || turn.body;
       return <>
         {notice && !notice.includes("\n\n") && <p>{notice}</p>}
-        <HotelSandboxCheckout key={id} review={turn.hotelReview} t={t} />
+        <HotelSandboxCheckout key={id} review={turn.hotelReview} t={t}
+          onAlert={version => openPriceWatches(id, {kind:"hotel", source_version:version})} />
       </>;
     }
     if (turn.hotelQuote && privateOrdersVisible && !suspended)
@@ -1698,6 +1746,7 @@ export function AssistantPanel({
       return <>
         {(turn.offerNotice || turn.body) && <p>{turn.offerNotice || turn.body}</p>}
         <RealShopResults key={token} handle={turn.catalogHandle} chat={turn.commerceChat} t={t}
+          onAlert={() => openPriceWatches(token, {kind: "catalog"})}
           onSearch={query=>void send(null,{message:t(`Search Shopify for ${query.query}`, `查真实商品 ${query.query}`),realShopQuery:query})} />
       </>;
     }
@@ -1806,6 +1855,25 @@ export function AssistantPanel({
           onDeskVision={() => setMediaOpen("vision")}
           onClose={() => setMediaOpen(null)}
           voiceActive={voiceActive}
+          onStandby={prepared && !voiceActive && !audio.current && !busy && !unavailable && !voiceElsewhere
+            ? () => { setMediaOpen(null); void startVoice(false, undefined, true); }
+            : undefined}
+          onShareLive={voiceActive && liveCamera && ownerView && !sharing && !unavailable
+            ? (stream) => {
+                const engine = audio.current;
+                if (!engine) {
+                  stream.getTracks().forEach(track => track.stop());
+                  return;
+                }
+                cameraPreview.current = stream;
+                setMediaOpen(null);
+                void engine.shareLiveVideo(stream).catch(() => {
+                  stream.getTracks().forEach(track => track.stop());
+                  if (cameraPreview.current === stream) cameraPreview.current = null;
+                  if (engine === audio.current)
+                    setNotice(t("Sharing failed. The camera is off.", "共享未成功，摄像头已关闭。"));
+                });
+              } : undefined}
           canShare={
             voiceActive &&
             !!data?.voice.supports_images &&
@@ -1932,18 +2000,25 @@ export function AssistantPanel({
       {view === "purchases" && privateOrdersVisible && !suspended &&
         <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} focus={purchaseFocus}
           onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
-      {view==="price-watches"&&privateOrdersVisible&&!suspended&&<PriceWatches key={JSON.stringify([data?.principal.id,taskId,watchSource,watchDraft])} t={t} task={taskId}
-        preferred={watchSource} draft={watchDraft} onReview={id=>{setView("chat");void send(null,{message:t("Recheck my price alert","按价格提醒重新核价"),watchReview:id});}}/>}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
           scope={JSON.stringify([data.principal.id, data.home_history?.generation,
             data.initiative?.revision, data.initiative?.last_checked_at, data.initiative?.mail_check?.at])} />
       )}
       <section
-        className="assistant-chat"
-        hidden={view !== "chat"}
+        className={view === "price-watches" ? "assistant-chat alert-view" : "assistant-chat"}
+        hidden={view !== "chat" && view !== "price-watches"}
         aria-label={t("Conversation", "对话")}
       >
+        {view === "price-watches" && privateOrdersVisible && !suspended && (
+          <PriceWatches key={JSON.stringify([data?.principal.id, taskId, watchSource, watchDraft])}
+            t={t} task={taskId} preferred={watchSource} draft={watchDraft}
+            onReview={id => {
+              if (voiceActive) endVoice();
+              setView("chat");
+              void send(null, { message: t("Recheck my price alert", "按价格提醒重新核价"), watchReview: id });
+            }} />
+        )}
         <ConversationScroll followLatest={followLatest}>
           {(!immersive || expanded) && <OtherOrders rows={otherOrders} {...orderActions} current={!!focusedOrder}/>}
           {(!immersive || expanded) && home.older && !taskId &&
@@ -2115,6 +2190,7 @@ export function AssistantPanel({
         </ConversationScroll>
         <div
           className="assistant-input-area"
+          hidden={view === "price-watches" && !voiceActive}
           id={workspace ? "desktop-chat-composer" : undefined}
         >
           {pendingMessage && !busy && (
@@ -2158,14 +2234,18 @@ export function AssistantPanel({
                   <span />
                 </span>
                 <span>
-                  {voiceSlow
+                  {rtcStandby
+                    ? t("Cloud standby · Mic on", "云端待机 · 麦克风开")
+                    : voiceSlow
                     ? t("Waiting for a reply…", "正在等候回复…")
                     : voiceState === "connecting"
-                      ? t("Connecting…", "正在连接…")
+                      ? rtcMedia ? t("Listening…", "正在聆听…")
+                        : capturing ? t("Mic on · Speak now", "已开麦，可以说话") : t("Connecting…", "正在连接…")
                       : voiceState === "speaking"
                         ? t("Speaking…", "正在说话…")
                         : voiceState === "thinking"
                           ? t("Thinking…", "正在思考…")
+                          : extendedCall ? t("Cloud mic · Up to 10 min", "云端收音 · 最长 10 分钟")
                           : t("Listening…", "正在聆听…")}
                 </span>
               </div>
@@ -2173,6 +2253,7 @@ export function AssistantPanel({
                 <button
                   className="icon-button"
                   aria-label={t("Camera & microphone", "摄像头与麦克风")}
+                  disabled={sharing && liveCamera}
                   title={t("Camera & microphone", "摄像头与麦克风")}
                   onClick={() => setMediaOpen("devices")}
                 >
@@ -2460,7 +2541,12 @@ export function AssistantPanel({
           />
           {sharing && (
             <div className="assistant-sharing" role="status">
-              <span>{t("Screen sharing on", "正在分享屏幕")}</span>
+              {liveCamera && <video autoPlay playsInline muted aria-label={t("Shared camera view", "正在分享的画面")}
+                ref={element => {
+                  if (element && element.srcObject !== cameraPreview.current) element.srcObject = cameraPreview.current;
+                }} />}
+              <span>{liveCamera ? t("Sharing live camera with Alice", "正在向 Alice 分享实时画面")
+                : t("Screen sharing on", "正在分享屏幕")}</span>
               <button
                 className="text-button"
                 onClick={() => audio.current?.stopVision()}

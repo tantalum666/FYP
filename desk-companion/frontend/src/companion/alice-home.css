@@ -464,6 +464,29 @@
 .alice-home .assistant-call-actions .icon-button {
   color: #d0dce3;
 }
+.alice-home .assistant-sharing {
+  background: #244136;
+  color: #ddefe6;
+  margin: 6px 0;
+  padding: 6px 10px;
+  border-radius: 12px;
+  gap: 10px;
+  line-height: 1.4;
+}
+.alice-home .assistant-sharing span {
+  flex: 1;
+}
+.alice-home .assistant-sharing .text-button {
+  color: #fff;
+  min-height: 44px;
+}
+.assistant-sharing video {
+  width: clamp(68px, 19vw, 106px);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  border-radius: 7px;
+  background: #0e1a22;
+}
 .alice-home .permission-popover {
   width: min(360px, calc(100vw - 92px));
 }
