@@ -106,6 +106,38 @@ def test_existing_watch_status_follows_the_login_without_polling_or_repeating_a_
     assert tuple(provider.calls) == original
 
 
+@pytest.mark.parametrize("words", [
+    "刚才托你留意价格的那几件东西，后来有合适的了吗？",
+    "有進展嗎，之前幫我盯的價格？",
+    "我那个到价提醒有结果了没",
+    "Any updates on my price alerts?",
+    "Have any of my price watches matched?",
+])
+def test_clear_status_after_reopening_needs_no_model_or_seller(catalog, words):  # noqa: F811
+    client, runtime, provider, model = catalog
+    token, _ = search(client)
+    watch = setup_watch(client, "catalog", token, 5500)
+    with runtime.store.connection(write=True) as db:
+        db.execute("UPDATE commerce_price_watches SET state='matched' WHERE id=?", (watch["id"],))
+    runtime.shop_catalogue.close()
+    result = send(client, "reopen-watch", words).json()
+    assert result["kind"] == "price_watches" and "曾达到" in result["message"], result
+    assert "watch_draft" not in result and not model.requests
+    assert len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "帮我留意价格，低于一百港币就通知我",
+    "我那个到价提醒现在可以帮我取消吗",
+    "昨天买的那件东西，现在发货了吗？",
+    "Can you change my price alerts?",
+    "What's the price of a new charger?",
+])
+def test_progress_read_does_not_consume_new_conditions_or_another_topic(text):
+    from desk.price_watches import asks_status
+    assert not asks_status(text)
+
+
 def test_voice_price_review_and_later_status_are_distinct(catalog):  # noqa: F811
     import asyncio
     from test_voice_offer_continuity import spoken

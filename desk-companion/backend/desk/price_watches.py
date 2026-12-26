@@ -681,10 +681,31 @@ class PriceWatches:
 
 
 def asks_status(text):
-    return bool(re.fullmatch(
+    """An explicit progress question reads the existing ledger even when Sol is offline."""
+    words = text.strip().rstrip("。！？!?.").strip()
+    if re.fullmatch(
         r"(?:查看|打开|打開|看看|看一下)?(?:我的)?(?:价格|價格|到价|到價)提醒(?:进度|進度|怎么样了|怎麼樣了|有结果了吗|有結果了嗎)?"
         r"|(?:show |open |check )?(?:my )?price (?:watches|alerts)(?: status)?",
-        text.strip().rstrip("。！？!?.").strip(), re.I,
+        words, re.I,
+    ):
+        return True
+    # Only a read. A new limit, a revision, cancellation, or mixed request
+    # still goes through normal intent handling and the original approval flow.
+    if len(words) > 160 or re.search(
+        r"取消|停止|[关關]掉|不用|[别別]|不要|修改|改成|重[设設]|新建|[设設]置|[删刪]除|再[查找]|"
+        r"低[于於过過]|降[到至]|跌[穿到至]|以下|[港美]元|港[币幣]|\$|"
+        r"\b(?:change|set|create|add|remove|delete|cancel|stop|disable|below|under|buy|book|pay)\b",
+        words, re.I,
+    ):
+        return False
+    following = re.search(
+        r"(?:到[价價]|降[价價]|[价價]格)提醒|(?:盯|留意|跟[进進]|追[踪蹤]|留心|关注|關注).{0,18}[价價]|"
+        r"[价價]格.{0,12}(?:盯|留意|跟[进進])|\bprice (?:watch(?:es)?|alerts?|trackers?)\b",
+        words, re.I,
+    )
+    return bool(following and re.search(
+        r"[进進]展|[进進]度|[结結]果|合[适適]的|后[来來]|後來|怎[么麼][样樣]|消息|[达達][标標]|"
+        r"\b(?:updates?|status|progress|matched|matches|any news|reached)\b", words, re.I,
     ))
 
 
