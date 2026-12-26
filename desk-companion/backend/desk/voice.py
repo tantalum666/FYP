@@ -618,6 +618,7 @@ class VoiceService:
                     # a prior provider send is blocked. Check at each send boundary
                     # and never restart a cancelled realtime response.
                     if isinstance(protocol, RealtimeProtocol):
+                        pending_readback = None
                         # Waiting does not hold the send lock: audio, interrupt and
                         # provider response.done must remain able to make progress.
                         end = time.monotonic() + 5
@@ -639,6 +640,13 @@ class VoiceService:
                                     protocol.delivered_group(event, current)
                                     return False
                                 for response in protocol.result(event, current):
+                                    if (isinstance(protocol, OpenAILiveProtocol) and protocol.drop_tail
+                                            and response["type"] == "session.instructions.append"
+                                            and protocol.fare_speech.expected):
+                                        # An instruction prompts Live to speak immediately. Hold
+                                        # only the reading request until the old phrase has ended.
+                                        pending_readback = (protocol.fare_speech.started, response)
+                                        continue
                                     await asyncio.wait_for(
                                         provider.send(json.dumps(response, ensure_ascii=False)),
                                         timeout=3,
@@ -646,7 +654,7 @@ class VoiceService:
                                 turns.delivered(event.get("_turn_id"), event["id"], current)
                                 group = protocol.delivered_group(event, current)
                                 break
-                        if not group:
+                        if not group and not pending_readback:
                             return True
                         # Live can join a result to the end of a withheld acknowledgement.
                         # Return the tool output promptly, but allow that phrase to drain
@@ -664,6 +672,13 @@ class VoiceService:
                                 turns.current is None or turns.current.id != event.get("_turn_id")
                             ):
                                 return False
+                            if pending_readback:
+                                started, request = pending_readback
+                                if (not protocol.cancel_requested and not protocol.drop_tail
+                                        and protocol.fare_speech.started == started
+                                        and turns.current and turns.current.id == event.get("_turn_id")
+                                        and not dispatcher.current_result(event, result).get("error")):
+                                    await asyncio.wait_for(provider.send(json.dumps(request)), timeout=3)
                             eligible = any(
                                 dispatcher.current_result(call, value).get("error") != "TOOL_CANCELLED"
                                 for call, value in group

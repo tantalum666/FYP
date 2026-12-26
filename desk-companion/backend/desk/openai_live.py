@@ -63,6 +63,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.withheld_group = None
         self.last_input = None
         self.backend_finished_at = 0
+        self.provider_paused = False
         self.caption_group_open = False
         self.input_sequence = 0
         self.captions = LiveCaptionGroups()
@@ -279,7 +280,11 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 # stalled utterance. Keep the existing total and mid-speech bounds.
                 waiting = (self.fare_speech.review_sentence and not self.fare_speech.size
                            and not self.fare_speech.caption)
-                if (waiting or idle < 8) and now - started < 30:
+                # A verified review can be left silent when Live returns to
+                # standby. It cannot speak again until the next input. Finish
+                # with the reviewed card and neutral notice, never partial PCM.
+                silent_standby = waiting and self.provider_paused and self.response_idle.is_set()
+                if not silent_standby and (waiting or idle < 8) and now - started < 30:
                     return None
                 # A hard stop must not release part of a sentence, even
                 # when an earlier part happened to include the right price.
@@ -368,7 +373,10 @@ class OpenAILiveProtocol(RealtimeProtocol):
         if self.closing and kind != "response.event":
             return []
         if kind in {"session.paused", "session.resumed"}:
-            return [{"type": "rtc_standby", "active": kind == "session.paused"}]
+            self.provider_paused = kind == "session.paused"
+            if self.provider_paused and self.fare_speech.started is not None:
+                self.fare_speech.retried = True  # Cannot wake inference to correct a bad reading.
+            return [{"type": "rtc_standby", "active": self.provider_paused}]
         if kind == "session.output_audio.delta":
             raw = base64.b64decode(data.get("delta", ""), validate=True)
             if len(raw) > 1000000 or len(raw) % 2:

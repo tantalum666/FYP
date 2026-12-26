@@ -199,6 +199,25 @@ def test_slow_start_before_first_amount_packet_does_not_discard_later_verified_a
     assert protocol.poll()["type"] == "turn_complete"
 
 
+def test_provider_standby_ends_silent_review_without_repeating_or_inventing_a_fare():
+    now = [1.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.response_idle.set()
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] += 16
+    assert protocol.poll() is None
+    protocol.events({"type": "session.paused"})
+    completed = protocol.poll()
+    assert completed and completed["type"] == "turn_complete"
+    completed["turn_id"] = 5
+    result = protocol.fare_speech.outgoing(completed, review_notice=lambda _: b"neutral")
+    assert [x["type"] for x in result] == ["transcript", "audio", "turn_complete"]
+    assert "金额未播报" in result[0]["text"]
+    assert base64.b64decode(result[1]["audio"]) == b"neutral"
+    protocol.events({"type": "session.resumed"})
+    assert protocol.poll() is None
+
+
 def test_rejected_review_announces_only_the_local_card_notice_and_records_the_difference():
     protocol = OpenAILiveProtocol()
     protocol.fare_readback(338959, review_sentence="测试总价为" + SPOKEN)
