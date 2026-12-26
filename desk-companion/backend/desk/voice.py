@@ -56,6 +56,7 @@ from .voice_work import VoiceWorkLedger, VoiceDraftFreeze
 from .provider_policy import (
     DEFAULT_OPENAI_LIVE_MODEL,
     OPENAI_LIVE_MODELS,
+    PREVIOUS_OPENAI_LIVE_MODELS,
     DEFAULT_OPENAI_REASONING_MODEL,
     ProviderWebSocketConnect,
     valid_api_key,
@@ -127,6 +128,8 @@ class VoiceConfig:
             config.model = config.model or (
                 DEFAULT_OPENAI_LIVE_MODEL if config.provider == "openai_live" else "gpt-realtime-2.1"
             )
+            if config.provider == "openai_live" and config.model in PREVIOUS_OPENAI_LIVE_MODELS:
+                config.model = DEFAULT_OPENAI_LIVE_MODEL
             config.backend_model = os.environ.get("DESK_LIVE_BACKEND_MODEL", DEFAULT_OPENAI_REASONING_MODEL)
             config.endpoint = config.endpoint or (
                 OPENAI_LIVE_ENDPOINT
@@ -314,9 +317,12 @@ class VoiceService:
             zone = self.store.settings(conn)["timezone"]
         from .style import render_prompt
 
+        preferences = self.runtime.data.preferences()
+        if isinstance(protocol, OpenAILiveProtocol):
+            protocol.speech_eagerness = preferences["speech_eagerness"]
         instructions = render_prompt(
             self.runtime.persona.current()["body"],
-            self.runtime.data.preferences(),
+            preferences,
             language,
             channel="voice",
             now_iso=self.store.clock().astimezone(ZoneInfo(zone)).isoformat(),
@@ -949,11 +955,7 @@ class VoiceService:
                                     and not isinstance(protocol, OpenAILiveProtocol)
                                 ):
                                     greeted = True
-                                    for greeting in (
-                                        protocol.greeting_events()
-                                        if isinstance(protocol, OpenAILiveProtocol)
-                                        else protocol.text("Alice")
-                                    ):
+                                    for greeting in protocol.text("Alice"):
                                         await send_provider(greeting)
                                 ready.set()
                                 self.state = "listening"
@@ -1240,17 +1242,7 @@ class VoiceService:
                                     failure["provider"] = protocol.failure
                                 await deliver_provider(event)
                                 return
-                            delivered = await deliver_provider(event)
-                            if (
-                                kind == "ready"
-                                and delivered
-                                and wake_triggered
-                                and not greeted
-                                and isinstance(protocol, OpenAILiveProtocol)
-                            ):
-                                greeted = True
-                                for greeting in protocol.greeting_events():
-                                    await send_provider(greeting)
+                            await deliver_provider(event)
 
                 async def receive_tools():
                     nonlocal last_activity
@@ -1564,6 +1556,10 @@ class VoiceService:
                                                    and greeted and not protocol.wake_triggered),
                             "image_frames": image_count,
                             "usage": safe_usage,
+                            **({"live_session": {
+                                "model": protocol.confirmed_model,
+                                "speech_eagerness": protocol.confirmed_eagerness,
+                            }} if isinstance(protocol, OpenAILiveProtocol) else {}),
                             "failure": failure,
                             "turns": turns.history,
                             "playback": playback_report,

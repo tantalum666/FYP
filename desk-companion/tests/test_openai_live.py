@@ -13,7 +13,7 @@ from desk.voice_settings import VoiceRegistration, VoiceSelection
 
 
 def config():
-    return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fictional-key", "marin")
+    return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fictional-key", "marin")
 
 
 def test_matching_wake_cue_is_immediate_but_cannot_finish_live_turn_or_trigger_second_greeting(tmp_path):
@@ -69,7 +69,8 @@ def test_matching_wake_cue_is_immediate_but_cannot_finish_live_turn_or_trigger_s
                 assert "just called your name" not in json.dumps(provider.sent)
                 assert not any(m["type"] == "turn_complete" for m in client.messages)
             if triggered and not expected:
-                assert "just called your name" in json.dumps(provider.sent)
+                assert json.dumps(provider.sent).count("just called your name") == 1
+                assert not any(item["type"] == "session.commentary.append" for item in provider.sent)
         path.chmod(0o644)
         assert service.settings.wake_audio(selected, "zh", service.config.model) is None
         path.chmod(0o600)
@@ -535,12 +536,13 @@ def test_closed_without_final_duration_or_backend_usage_stays_unreconciled():
 
 def test_live_requested_model_and_optional_duration_receipt(monkeypatch):
     from dataclasses import replace
-    from desk.provider_policy import DEFAULT_OPENAI_LIVE_MODEL
+    from desk.provider_policy import DEFAULT_OPENAI_LIVE_MODEL, OPENAI_LIVE_MODELS
 
     monkeypatch.delenv("DESK_VOICE_MODEL", raising=False)
     monkeypatch.setenv("DESK_VOICE_PROVIDER", "openai_live")
-    assert VoiceConfig.environment().model == DEFAULT_OPENAI_LIVE_MODEL == "gpt-live-1.1"
-    for version in (DEFAULT_OPENAI_LIVE_MODEL, "gpt-live-1"):
+    assert VoiceConfig.environment().model == DEFAULT_OPENAI_LIVE_MODEL == "gpt-live-1.2"
+    assert OPENAI_LIVE_MODELS == ("gpt-live-1.2",)
+    for version in OPENAI_LIVE_MODELS:
         cfg = replace(config(), model=version)
         assert cfg.valid()
         protocol = OpenAILiveProtocol()

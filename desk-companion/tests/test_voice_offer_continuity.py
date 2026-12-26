@@ -41,7 +41,7 @@ def test_voice_search_and_comparison_in_the_same_caption_share_one_list(catalog)
 async def spoken(runtime, owner, chat, words, calls):
     service = runtime.voice
     service.config = VoiceConfig(
-        "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin"
+        "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin"
     )
 
     class Live(Provider):

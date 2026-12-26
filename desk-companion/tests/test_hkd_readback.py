@@ -271,7 +271,7 @@ class FareProvider:
                 {
                     "type": "session.started",
                     "session": {
-                        "model": "gpt-live-1.1",
+                        "model": "gpt-live-1.2",
                         "audio": {"output": {"voice": {"id": self.voice}}},
                     },
                 }
@@ -295,7 +295,7 @@ class FareProvider:
 
 def voice_roundtrip(runtime, client, audio, caption, voice="voice_fixture_alice"):
     service = runtime.voice
-    service.config = replace(config(), model="gpt-live-1.1")
+    service.config = replace(config(), model="gpt-live-1.2")
     service.settings.register(
         VoiceRegistration(
             expected_version=1, id=voice, name="Alice test", description="An original adult voice."

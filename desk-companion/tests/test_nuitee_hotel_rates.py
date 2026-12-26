@@ -343,7 +343,7 @@ def test_voice_hotel_uses_the_same_connector_instead_of_opening_a_browser(tmp_pa
     runtime.hotel_rates.transport = httpx.MockTransport(supplier)
     runtime.jobs.computer_use.enabled = True
     service = runtime.voice
-    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin")
+    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin")
 
     async def play_turn():
         class Live(Provider):

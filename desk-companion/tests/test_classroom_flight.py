@@ -245,7 +245,7 @@ def test_spoken_first_choice_can_continue_into_the_separate_test_checkout(agency
     live_card = first["live_flight_checkout"]
     assert live_card["provider"] == "letsfg" and live_card["state"] == "offers"
     service = runtime.voice
-    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin")
+    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin")
 
     async def spoken(words, tool, arguments=None):
         class Live(Provider):

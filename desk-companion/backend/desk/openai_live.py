@@ -68,11 +68,18 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.failure = None
         self.requested_voice = None
         self.requested_model = None
+        self.speech_eagerness = "medium"
+        self.confirmed_model = None
+        self.confirmed_eagerness = None
         self.voice_confirmed = None
 
     def greeting(self):
         words = "我在。" if self.language == "zh" else "I'm here."
-        return f"The user just called your name Alice. Say only '{words}' now, then listen."
+        language = "Mandarin Chinese" if self.language == "zh" else "English"
+        return (
+            f"The user just called your name Alice. Greet them immediately in {language}. "
+            f"Say exactly \"{words}\" once, then pause and listen."
+        )
 
     def withhold_phrase(self):
         """A tool receipt can arrive between two syllables of the same announcement."""
@@ -106,7 +113,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             + SPEECH_GUIDANCE
             + self.voice_style
         )
-        prompt += " Allow pauses, fillers and restarts. Ask one short clarification at a time, using details already given."
+        prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
             prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
                        "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
@@ -132,6 +139,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             "event_id": uuid4().hex,
             "session": {
                 "model": config.model,
+                "speech_eagerness": self.speech_eagerness,
                 "store": False,
                 "instructions": prompt,
                 "input": initial,
@@ -163,16 +171,6 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 },
             },
         }
-
-    def greeting_events(self):
-        return [
-            {
-                "type": "session.commentary.append",
-                "event_id": uuid4().hex,
-                "delegation_id": None,
-                "content": self.greeting(),
-            }
-        ]
 
     def pause_cue(self):
         return self.spoken_instruction(
@@ -311,13 +309,17 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 code = "VOICE_INPUT_RATE_LIMITED"
             return [{"type": "error", "code": code}]
         if kind == "session.started":
-            model = data.get("session", {}).get("model")
+            session = data.get("session", {})
+            model = session.get("model")
             if model and self.requested_model and model != self.requested_model:
                 return [{"type": "error", "code": "VOICE_MODEL_MISMATCH"}]
-            fmt = data.get("session", {}).get("audio", {}).get("format", {})
+            timing = session.get("speech_eagerness")
+            if timing is not None and timing != self.speech_eagerness:
+                return [{"type": "error", "code": "VOICE_CONFIGURATION_REJECTED"}]
+            fmt = session.get("audio", {}).get("format", {})
             if fmt and (fmt.get("type") != "audio/pcm" or fmt.get("rate") != 24000):
                 return [{"type": "error", "code": "VOICE_AUDIO_FORMAT_UNSUPPORTED"}]
-            effective = data.get("session", {}).get("audio", {}).get("output", {}).get("voice")
+            effective = session.get("audio", {}).get("output", {}).get("voice")
             if effective is not None:
                 expected = self.requested_voice
                 self.voice_confirmed = (
@@ -327,6 +329,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 )
                 if not self.voice_confirmed:
                     return [{"type": "error", "code": "VOICE_SELECTION_MISMATCH"}]
+            self.confirmed_model = model if model == self.requested_model else None
+            self.confirmed_eagerness = timing
             return [{"type": "ready", "continuous": True, **({"model": model} if model else {})}]
         if kind in {"session.usage.updated", "session.closed"}:
             usage = data.get("usage") or {}

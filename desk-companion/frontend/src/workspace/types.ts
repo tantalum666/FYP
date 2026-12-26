@@ -184,5 +184,6 @@ export interface WorkspacePreferences {
   voice_enabled: boolean;
   tone: "plain" | "warm";
   verbosity: "brief" | "normal";
+  speech_eagerness?: "low" | "medium" | "high";
   proactivity: "off" | "low" | "normal";
 }

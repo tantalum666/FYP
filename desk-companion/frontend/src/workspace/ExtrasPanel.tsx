@@ -231,6 +231,31 @@ export function ExtrasPanel({ t }: { t: Translate }) {
             <option value="normal">{t("Normal", "平常")}</option>
           </select>
         </label>
+        {data?.voice.provider === "openai_live" && data.principal.kind === "owner" &&
+          form.speech_eagerness !== undefined && (
+            <label className="field">
+              <span id="voice-reply-timing-label">{t("Voice reply timing", "语音回复时机")}</span>
+              <select
+                value={form.speech_eagerness}
+                disabled={busy}
+                onChange={(e) =>
+                  change("speech_eagerness", e.target.value as WorkspacePreferences["speech_eagerness"])
+                }
+                aria-labelledby="voice-reply-timing-label"
+                aria-describedby="voice-reply-timing-hint"
+              >
+                <option value="low">{t("Give me more time", "多等一下")}</option>
+                <option value="medium">{t("Balanced", "自然")}</option>
+                <option value="high">{t("Reply sooner", "尽快回答")}</option>
+              </select>
+              <small id="voice-reply-timing-hint" className="workspace-hint">
+                {t(
+                  "Applies next call. Choose more time for pauses. Faster replies may interrupt you.",
+                  "下次通话生效。说话常停顿可选「多等一下」。「尽快回答」有时会打断你。",
+                )}
+              </small>
+            </label>
+          )}
         <label className="field">
           {t("Proactivity", "主动程度")}
           <select
