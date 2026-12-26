@@ -77,3 +77,50 @@ def test_voice_preferences_require_owner_and_reject_mid_call_change(tmp_path):
     assert client.get("/api/voice/settings/sample/unknown").status_code == 404
     with app.state.store.connection() as db:
         assert not db.execute("SELECT details FROM records WHERE action='voice_session'").fetchall()
+
+
+def test_live_12_builtin_voices_can_be_selected_without_registering_a_custom_voice(tmp_path):
+    runtime = create_app(tmp_path, password="fixture", scheduler=False).state.runtime
+    settings = runtime.voice.settings
+    options = {item["id"]: item for item in settings.current()["choices"]}
+    new = ("bailin", "tanyang", "senda", "lino", "yaz", "orkun", "sandeul", "aabha", "yomna", "nader")
+    for version, name in enumerate(new, start=1):
+        assert not options[name]["custom"]
+        assert options[name]["locale"] and options[name]["presentation"] in {"feminine", "masculine"}
+        settings.select(VoiceSelection(expected_version=version, voice=name), f"choose-{name}")
+        assert selected_voice_payload(settings.current()["voice"]) == name
+    assert [options[v]["locale"] for v in ("bailin", "tanyang")] == ["zh", "zh"]
+    with runtime.store.connection() as db:
+        assert db.execute("select count(*) from assistant_custom_voices").fetchone()[0] == 0
+        assert db.execute("select count(*) from records where action='voice_session'").fetchone()[0] == 0
+
+
+def test_operator_greeting_survives_reselection_only_for_the_identical_voice_profile(tmp_path):
+    import wave
+
+    settings = create_app(tmp_path, password="fixture", scheduler=False).state.runtime.voice.settings
+    settings.select(VoiceSelection(expected_version=1, voice="bailin", delivery="Soft"), "first")
+    selected = settings.current()
+    model = "gpt-live-1.2"
+    path = settings.profile_wake_path(selected, "zh", model)
+    path.parent.mkdir(exist_ok=True)
+    pcm = b"\x00\x12" * 9000
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 24000, 0, "NONE", "NONE"))
+        out.writeframes(pcm)
+    path.chmod(0o600)
+    settings.select(VoiceSelection(expected_version=2, voice="tanyang", delivery="Soft"), "other")
+    assert settings.wake_audio(settings.current(), "zh", model) is None
+    settings.select(VoiceSelection(expected_version=3, voice="bailin", delivery="Soft"), "back")
+    again = settings.current()
+    assert again["version"] != selected["version"]
+    assert settings.wake_audio(again, "zh", model) == pcm
+    assert settings.wake_audio(again, "en", model) is None
+    assert settings.wake_audio(again, "zh", "gpt-live-1.1") is None
+    for field in ("description", "delivery"):
+        assert settings.wake_audio({**again, field: "Changed"}, "zh", model) is None
+    path.chmod(0o644)
+    assert settings.wake_audio(again, "zh", model) is None
+    path.rename(settings.sample_path("bailin"))
+    settings.sample_path("bailin").chmod(0o600)
+    assert settings.wake_audio(again, "zh", model) is None

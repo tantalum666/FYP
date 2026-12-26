@@ -1,6 +1,7 @@
 """Owner-selected Live voice; no credentials or business authority are changed."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import wave
@@ -8,8 +9,21 @@ from pydantic import Field
 from .schemas import StrictModel
 from .store import DomainError
 
-# Official Live options checked 8 November 2026; names do not imply language quality.
-BUILTIN_VOICES = ("marin", "gleam", "willow", "quartz", "harema", "juni")
+# Voice options announced 18 Dec 2026. Locale describes the sound, not the
+# language Alice must use. Keep all existing IDs and saved custom profiles.
+LIVE_12_VOICES = {
+    "bailin": ("zh", "feminine"),
+    "tanyang": ("zh", "masculine"),
+    "senda": ("es-ES", "feminine"),
+    "lino": ("es-ES", "masculine"),
+    "yaz": ("tr", "feminine"),
+    "orkun": ("tr", "masculine"),
+    "sandeul": ("ko", "masculine"),
+    "aabha": ("en-IN", "feminine"),
+    "yomna": ("ar-EG", "feminine"),
+    "nader": ("ar-EG", "masculine"),
+}
+BUILTIN_VOICES = ("marin", "gleam", "willow", "quartz", "harema", "juni", *LIVE_12_VOICES)
 
 
 class VoiceSelection(StrictModel):
@@ -61,6 +75,9 @@ class VoiceSettings:
             }
             for name in BUILTIN_VOICES
         ]
+        for choice in state["choices"]:
+            if choice["id"] in LIVE_12_VOICES:
+                choice["locale"], choice["presentation"] = LIVE_12_VOICES[choice["id"]]
         state["choices"] += [
             {
                 **profile,
@@ -141,9 +158,21 @@ class VoiceSettings:
         return (Path(self.store.directory) / "voice-samples"
                 / ("wake-" + hashlib.sha256(key.encode()).hexdigest() + ".wav"))
 
+    def profile_wake_path(self, selected, language, model):
+        # A separately provisioned cue can survive switching away and back.
+        # Never derive a cue from ordinary previews or replay another style.
+        key = json.dumps([
+            selected["voice"], selected["description"], selected["delivery"], language, model,
+        ])
+        return self.sample_path(selected["voice"]).with_name(
+            "wake-profile-" + hashlib.sha256(key.encode()).hexdigest() + ".wav"
+        )
+
     def wake_audio(self, selected, language, model):
         path = self.wake_path(selected, language, model)
         try:
+            if not path.exists() and not path.is_symlink():
+                path = self.profile_wake_path(selected, language, model)
             if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
                 return None
             info = path.stat()
