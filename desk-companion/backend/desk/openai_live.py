@@ -123,6 +123,13 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
+            prompt += (" If someone wants to go on a trip, even just '我想去东京玩', delegate plan_trip "
+                       "immediately with just the city and stated facts. Do not ask for dates first. "
+                       "Use it also to adjust or select a combined trip. Once the result arrives, "
+                       "say its single short summary, then listen. Keep the sandbox label. "
+                       "Each new comparison replaces earlier numbers. First always means first on the "
+                       "latest card. When selected is true, acknowledge it once without asking which one. "
+                       "Never describe an estimate as a booking.")
             prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
                        "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
                        "accurately. To monitor the current product, airfare or chosen hotel rate, delegate "
@@ -248,6 +255,21 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
+        if call.get("name")=="plan_trip" and (trip:=value.get("current_trip")) and self.confirmed_model:
+            # A follow-up can reorder the list. Tell Live the current ranking
+            # immediately, before the delegation's next response can arrive.
+            # Only desk-generated scalars are needed. Exclude dates of busy
+            # days, free-form hotel descriptions and supplier identifiers.
+            number,stops=trip["number"],trip["stops"]
+            amount=hkd.amount(trip["price_minor"])
+            if amount and type(number) is int and type(stops) is int:
+                state="Already selected" if trip["selected"] else "Recommended"
+                source="Sandbox estimate" if trip["sandbox"] else "Estimate"
+                responses.append({
+                    "type":"session.thinking.append", "event_id":uuid4().hex,"delegation_id":None,
+                    "content":(f"New comparison supersedes every previous option number. {state} option "
+                               f"{number}, {stops} connections. {source} {amount['display']}. Nothing booked."),
+                })
         if price:
             self.fare_speech.remember(price, "Nuitée 测试总价为 " if review else "Kiwi.com 报价为 ")
             if hkd.chinese(self.input_words) or (not self.input_words and self.language == "zh"):

@@ -173,6 +173,8 @@ class Runtime:
         from .hotel_rates import HotelRates
         self.hotel_checkouts = HotelCheckouts(self)
         self.hotel_rates = HotelRates()
+        from .trip_planning.service import TripPlans
+        self.trip_plans = TripPlans(self)
         from .price_watches import PriceWatches
         self.price_watches=PriceWatches(self)
         self.posture.on_prompt = self.on_posture_prompt

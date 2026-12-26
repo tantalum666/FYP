@@ -2,6 +2,8 @@
 
 from . import commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
+from .trip_planning.brief import TripRequest
+from .trip_planning.service import previous_id
 from .commerce_review import language_for
 from .flight_booking import calendar_handoff, issued_calendar, preferences
 from .flight_booking import conversation as flights
@@ -61,6 +63,7 @@ def can_resume(runtime, principal, payload):
 
 def form_input(payload):
     return any(getattr(payload, field, None) is not None for field in (
+        "trip_control",
         "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query", "price_watch_review"
     ))
 
@@ -69,7 +72,7 @@ def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review)
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review, payload.trip_control)
     if (sum(value is not None for value in selections) != 1
         or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
@@ -89,6 +92,24 @@ def validate_form(runtime, payload, principal):
 
 
 def turn(runtime, payload, principal, chat, *, key=None):
+    control = getattr(payload, "trip_control", None)
+    if control and (not chat or chat.id != payload.conversation_id or chat.attachment_ids):
+        raise DomainError("CONVERSATION_SCOPE_CHANGED",409)
+    if (
+        chat and principal and principal.get("kind") == "owner"
+        and (control or not form_input(payload)) and not payload.attachment_ids
+        and not chat.attachment_ids and not payload.selected_commerce_card
+        and not payload.flight_calendar_requested and not payload.calendar_flight_choice
+    ):
+        plan = control.request() if control else runtime.trip_plans.intent(payload.message, chat)
+        # The composer may still carry a pending commerce reference when the
+        # owner starts a different trip. A bare choice must remain unambiguous.
+        if plan and (plan.action == "plan" or not (payload.shopping_review or payload.flight_review)):
+            runtime.personal_context.require_visible(principal)
+            return {
+                "kind": "trip_request", "mode": "local", "saved": False,
+                "trip_request": plan.model_dump(mode="json", exclude_none=True),
+            }
     if watch:=getattr(payload,"price_watch_review",None):
         try:
             kind,result=runtime.price_watches.review(principal,chat,watch,key)
@@ -251,6 +272,9 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
+    if chat and (trip := reply.get("trip_plan")):
+        return {"kind":"trip_plan","mode":"local","saved":False,"trip_id":trip["id"],
+                "trip_scope":{"login":chat.owner,"chat":chat.id,"task":chat.task_id}}
     if chat and (hotel := reply.get("hotel_checkout")):
         return {
             "kind": "reply", "mode": "local", "saved": False, "message": reply["message"],
@@ -274,6 +298,12 @@ def receipt(reply, chat):
 
 
 def replay_scope(runtime, cached, principal, payload):
+    if cached and (scope := cached.get("trip_scope")):
+        runtime.personal_context.require_visible(principal)
+        if (scope["login"]!=runtime.voice.conversations.owner(principal)
+                or scope["task"]!=payload.task_id or payload.conversation_id not in (None,scope["chat"])):
+            raise DomainError("CONVERSATION_NOT_FOUND",404)
+        return scope["chat"] if scope["chat"] in runtime.voice.conversations.entries else None
     if cached and (scope := cached.get("hotel_scope")):
         service = runtime.hotel_checkouts
         owner = service.owner(principal)
@@ -303,7 +333,19 @@ def replay_scope(runtime, cached, principal, payload):
     return scope["chat"]
 
 
-def present(runtime, reply, key, principal, chat, payload, *, cached=False):
+def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_event=None):
+    if reply.get("trip_request") or reply.get("trip_scope"):
+        lang = language_for(payload.message,payload.language)
+        if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
+            raise DomainError("CONVERSATION_SCOPE_CHANGED",409)
+        if cached:
+            return runtime.trip_plans.replay(principal,chat,reply.get("trip_id"),lang)
+        result = runtime.trip_plans.reply(
+            principal,chat,TripRequest.model_validate(reply["trip_request"]),payload.message,lang,
+            ident=payload.trip_control.id if payload.trip_control else None, on_event=on_event)
+        if on_event:
+            on_event({"type":"preview", "text":result["message"], "final":True})
+        return result
     if reply.get("watch_status_request") is True:
         if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
             raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
@@ -492,6 +534,9 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False):
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
+    if name == "plan_trip":
+        return bool(scoped and principal and principal.get("kind") == "owner" and chat
+                    and runtime.personal_context.visible(principal))
     if name == "price_alert_status":
         return bool(scoped and principal and principal.get("kind") == "owner" and chat
                     and runtime.personal_context.visible(principal))
@@ -583,6 +628,15 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if "plan_trip" in tools:
+        instructions.append(
+            "For a general trip wish such as 想去东京玩 or coordinated travel, call plan_trip first. "
+            "The destination alone is enough. It checks free dates and compares return flights with accommodation. "
+            "Do not ask for dates or preferences as prerequisites. Do not use browser research or multiple "
+            "single-product searches. Respect explicit dates, origin, party, price and timing, even in reverse order."
+        )
+        if previous_id(chat):
+            instructions.append("The previous turn has a travel plan. Adjust only the changed fields with plan_trip action revise.")
     if "price_alert_status" in tools:
         instructions.append(
             "Use price_alert_status for the owner's existing price alerts, including after a "

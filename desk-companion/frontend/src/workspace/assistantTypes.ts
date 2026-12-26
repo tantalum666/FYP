@@ -114,6 +114,7 @@ export interface ProposalDecisionReply {
   job?: { id: string };
 }
 export interface Reply {
+  trip_plan?: import("./TripPlan").TravelPlan;
   catalog_handle?: import("./RealShopResults").CatalogHandle;
   purchase_filter?: import("./PurchaseHistory").PurchaseFilter;
   watch_draft?: import("./PriceWatches").PriceAlertDraft;

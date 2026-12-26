@@ -87,13 +87,14 @@ class HotelCheckouts(ChatReviews):
             raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
         return row
 
-    def attach(self, principal, chat, key, query, account_version, options):
+    def attach(self, principal, chat, key, query, account_version, options, *, validate_source=None):
         self.card.require_account(account_version)
         row = self.insert(
             {"stay": {k: v for k, v in query.model_dump(mode="json").items() if k in {"checkin", "checkout", "adults"}},
              "options": options, "account_version": account_version,
              "city": query.city, "nationality": query.nationality},
             f"test-hotel/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state="offers",
+            validate_source=validate_source,
         )
         return self._view(row)
 

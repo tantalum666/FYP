@@ -276,7 +276,23 @@ class HotelRates:
             trust_env=False, follow_redirects=False, timeout=15, transport=self.transport,
         )
 
-    def search(self, query, *, sandbox):
+    def _directory(self, client, query, limit):
+        filters = {"cityName":query.city.strip(), "countryCode":query.country,"limit":limit}
+        if query.hotel_name:
+            filters["hotelName"]=query.hotel_name.strip()
+        rows = self._request(client, "GET", "data/hotels",params=filters)["data"][:limit]
+        names={}
+        for hotel in rows:
+            if not isinstance(hotel,dict):
+                continue
+            ident, label=hotel.get("id"),hotel.get("name")
+            if (isinstance(ident,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}",ident)
+                    and isinstance(label,str) and label.strip()
+                    and str(hotel.get("country","")).upper()==query.country):
+                names[ident]=" ".join(label.split())[:120]
+        return rows,names
+
+    def search(self, query, *, sandbox, shortlist=None):
         profile = self.profiles[sandbox]
         keys = credentials(Path(profile), production=not sandbox) if profile else None
         if not keys:
@@ -286,27 +302,18 @@ class HotelRates:
         version = hashlib.sha256(keys["private"].encode()).hexdigest()
         try:
             with self._client(keys) as client:
-                filters = {
-                    "cityName": query.city.strip(), "countryCode": query.country, "limit": 8,
-                }
-                if query.hotel_name:
-                    filters["hotelName"] = query.hotel_name.strip()
-                listings = self._request(client, "GET", "data/hotels", params=filters)
-                names = {}
-                for hotel in listings["data"][:8]:
-                    if not isinstance(hotel, dict):
-                        continue
-                    ident, label = hotel.get("id"), hotel.get("name")
-                    if (
-                        isinstance(ident, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", ident)
-                        and isinstance(label, str) and label.strip()
-                        and str(hotel.get("country", "")).upper() == query.country
-                    ):
-                        names[ident] = " ".join(label.split())[:120]
+                # One validated, account-bound city directory may be shared
+                # across dates within one trip. Rates are always stay-specific.
+                if shortlist:
+                    names=shortlist(version,lambda:self._directory(client,query,48))
+                else:
+                    _,names=self._directory(client,query,8)
                 stay = query.model_dump(mode="json")
                 return version, self._rates(
                     client, names, stay, query.nationality, sandbox,
                     by_room=bool(query.hotel_name and len(names) == 1),
+                    # Planning compares the entire bounded shortlist before choosing a stay.
+                    limit=48 if shortlist else 5,
                 )
         except (httpx.HTTPError, ValueError) as error:
             raise DomainError("HOTEL_RATES_UNAVAILABLE", 502) from error
@@ -332,7 +339,7 @@ class HotelRates:
                 return fresh
         raise DomainError("HOTEL_RATE_UNAVAILABLE", 409)
 
-    def _rates(self, client, names, stay, nationality, sandbox, *, bookable=False, by_room=False):
+    def _rates(self, client, names, stay, nationality, sandbox, *, bookable=False, by_room=False, limit=5):
         if not names:
             return []
         rates = self._request(client, "POST", "hotels/rates", json={
@@ -374,7 +381,7 @@ class HotelRates:
                     sandbox and not previous["offer"], previous["amount_minor"]
                 ):
                     prices[key] = candidate
-        return sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"].casefold()))[:5]
+        return sorted(prices.values(), key=lambda row: (row["amount_minor"], row["name"].casefold()))[:limit]
 
 
 ERRORS = {

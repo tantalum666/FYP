@@ -134,6 +134,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
                 "hotel_checkout",
                 "price_alert_review",
                 "price_alert_status",
+                "trip_plan",
             }:
                 if not expect_review and rejected_review is None:
                     self.queue.put_nowait({"type": "stop"})
@@ -157,6 +158,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
             "flight_checkout",
             "price_alert_review",
             "price_alert_status",
+            "trip_plan",
         }
     ]
     assert len(cards) == 1, browser.messages

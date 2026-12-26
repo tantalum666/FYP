@@ -6,10 +6,12 @@ from .flight_booking import itinerary_text, live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
+from .trip_planning.brief import TripRequest
 from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
+    "trip_request": "plan_trip",
     "watch_status_request": "price_alert_status",
     "hotel_rate_query": "hotel_rate_search",
     "shopify_query": "public_shop_search",
@@ -24,7 +26,7 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search", "review_current_offer", "price_alert_status"}
+    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
     if runtime.shop_orders.accepts_new_baskets:
@@ -126,6 +128,7 @@ def shopping_refusal(runtime, chat, tool, words):
 
 def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_turn=None):
     fare = None
+    current_trip = None
     tool = next((name for field, name in QUOTE_RESULTS.items() if field in result), None)
     if (
         tool not in quote_tools(runtime, principal)
@@ -133,7 +136,49 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "price_alert_status":
+    if tool == "plan_trip":
+        reply = runtime.trip_plans.reply(
+            principal, chat, runtime.trip_plans.intent(words,chat,voice_turn) or
+            TripRequest.model_validate(result["trip_request"]), words, lang,
+            voice_turn=voice_turn,
+        )
+        sentence = spoken = reply["message"]
+        row = {"state":reply["kind"]}
+        if card := reply.get("trip_plan"):
+            if card["options"]:
+                index = (card["selected"] or 1)-1
+                option = card["options"][index]
+                current_trip = {
+                    "number":index+1,"selected":bool(card["selected"]),"stops":option["stops"],
+                    "price_minor":option["total_minor"],"sandbox":card["environment"]=="sandbox",
+                }
+                mode = "沙盒估算" if card["environment"]=="sandbox" else "查询估价"
+                if lang=="zh":
+                    day=option["departure"]
+                    direct = "来回直飞" if not option["stops"] else f"往返中转{option['stops']}次"
+                    amount=hkd.amount(option["total_minor"])
+                    if amount:
+                        day_label = f"{int(day[5:7])}月{int(day[8:])}日"
+                        intro = ("改期备选" if "alternative" in card["assumptions"] else
+                                 "已看过日历，" if card["google"]=="checked" else "")
+                        spoken = (f"已选当前第{index+1}套，{direct}，{mode}{amount['spoken_zh']}，尚未预订。"
+                                  if card["selected"] else
+                                  f"{intro}{day_label}去{card['city']}，{direct}，{mode}机酒{amount['spoken_zh']}。")
+                        if option["rushed"]:
+                            spoken += "这趟在路上的时间会比玩得久。"
+                        if card["google"]=="reconnect":
+                            spoken += "请先重新连接Google日历。"
+                        elif card["google"]=="unavailable":
+                            spoken += "Google日历还没核实。"
+        if view := reply.get("live_flight_checkout"):
+            event = {"type":"flight_checkout", "live_flight_checkout":view}
+        elif view := reply.get("hotel_checkout"):
+            event = {"type":"hotel_checkout", "hotel_checkout":view}
+        else:
+            event = {"type":"trip_plan", "trip_plan":reply.get("trip_plan")}
+        if reply.get("trip_parent"):
+            event["trip_parent"] = reply["trip_parent"]
+    elif tool == "price_alert_status":
         reply = runtime.price_watches.status(principal, chat.task_id, lang == "zh")
         sentence = spoken = reply["message"]
         row = {"state": "price_watches"}
@@ -252,6 +297,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     return {**event, "message": sentence, "conversation_id": chat.id}, {
         "review_ready": row["state"] == "review",
         "spoken_summary": spoken,
+        **({"current_trip":current_trip} if current_trip else {}),
         **({"verified_test_fare_minor": fare["minor"]} if fare else {}),
         "state": row["state"],
         "saved": False,

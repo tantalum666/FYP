@@ -97,7 +97,9 @@ def remember(chat, result, *, operation=None, voice_turn=None):
     """Tag only the originating utterance. References stay in the login-scoped chat."""
     if not chat:
         return
-    if hotel := result.get("hotel_checkout"):
+    if trip := result.get("trip_plan"):
+        reference = ("trip", trip["id"])
+    elif hotel := result.get("hotel_checkout"):
         reference = ("hotel", hotel["id"])
     elif catalogue := result.get("catalog_handle"):
         reference = ("product", catalogue["token"])
@@ -116,6 +118,8 @@ def remember(chat, result, *, operation=None, voice_turn=None):
             voice_turn and (turn.get("voice_stream"), turn.get("voice_group")) == voice_turn
         ):
             turn["shown_offer"] = reference
+            if result.get("trip_parent"):
+                turn["trip_parent"] = result["trip_parent"]
             if voice_turn and reference[0] == "flight":
                 turn["awaiting_bag_detail"] = not flight["market"].get("checked_bag_kg")
             return

@@ -767,7 +767,8 @@ class TextAssistant:
             return {**rendered, "conversation_id": bound_chat.id}
         if resume is None:
             reply = commerce_chat.present(
-                self.runtime, reply, key, principal, conversation, payload, cached=cached is not None
+                self.runtime, reply, key, principal, conversation, payload, cached=cached is not None,
+                on_event=on_event,
             )
             if reply.get("kind") != "live_flight_checkout":
                 reply = (

@@ -34,6 +34,7 @@ from .flight_booking.calendar_handoff import DRAFT_TOOL as BOOKED_FLIGHT_CALENDA
 from .flight_booking.provider import BookedFlightCalendarQuery, FlightQuery
 from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, MarketFlightRequest
 from .hotel_rates import TOOL as HOTEL_RATE_TOOL, HotelRateQuery
+from .trip_planning.brief import TOOL as TRIP_TOOL, TripControl, TripRequest
 from .offer_review import TOOL as OFFER_REVIEW_TOOL, STATUS_TOOL, AlertStatus, OfferChoice
 from .commerce_review import ReviewRef
 from .shop_checkout.conversation import TOOL as SHOP_QUOTE_TOOL, CATALOGUE_TOOL
@@ -62,6 +63,7 @@ from .recall import cited_id, classify, matching, render, set_focus, zone_of
 
 
 class AssistantMessage(StrictModel):
+    trip_control: TripControl | None = Field(default=None, exclude_if=lambda value: value is None)
     message: str = Field(min_length=1, max_length=3000)
     language: Literal["en", "zh"] = "en"
     task_id: str | None = Field(default=None, max_length=64)
@@ -116,6 +118,7 @@ class ChangeProposal(StrictModel):
 
 
 TOOLS = [
+    TRIP_TOOL,
     LIVE_FLIGHT_SEARCH_TOOL,
     HOTEL_RATE_TOOL,
     OFFER_REVIEW_TOOL,
@@ -657,6 +660,9 @@ class AssistantService:
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
             if name == "public_shop_search":
                 return {"shopify_query": CatalogQuery.model_validate(arguments).model_dump(exclude_none=True), "saved": False}
+            if name == "plan_trip":
+                plan = TripRequest.model_validate(arguments)
+                return {"trip_request": plan.model_dump(mode="json",exclude_none=True),"saved":False}
             if name == "price_alert_status":
                 AlertStatus.model_validate(arguments)
                 return {"watch_status_request": True, "saved": False}

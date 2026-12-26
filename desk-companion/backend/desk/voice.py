@@ -362,6 +362,13 @@ class VoiceService:
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
+                instructions += (" Use plan_trip as the only tool for travel wishes and combined trips. "
+                                 "A destination is enough to begin. Dates, duration and party are optional. "
+                                 "Use revise or select for a plan follow-up. Do not invent missing details. "
+                                 "For a plan_trip result return only its spoken_summary. All comparisons are "
+                                 "on screen. Never ask for dates after a successful comparison, add suggestions, "
+                                 "or call a second tool for the same request. A selection refers to the most "
+                                 "recent ordering. Once selected, do not ask which one or repeat an old amount.")
                 instructions += (" The owner can ask for a private shopping or flight quote in this conversation. "
                                  "For ordinary hotel searches, use hotel_rate_search through Nuitée. Keep the "
                                  "same hotel and test or live environment as the traveller supplies stay details. "
@@ -1222,7 +1229,14 @@ class VoiceService:
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
-                                if dispatcher.classroom_quotes and event["name"] in {
+                                if ("plan_trip" in (dispatcher.classroom_quotes or ())
+                                        and event["name"] in {"plan_trip","hotel_rate_search","live_flight_search",
+                                                              "review_current_offer","browser_research_draft"}
+                                        and (trip := self.runtime.trip_plans.intent(
+                                            words,conversation,(session_id,caption)))):
+                                    event = {**event, "name":"plan_trip",
+                                             "arguments":trip.model_dump_json(exclude_none=True)}
+                                elif dispatcher.classroom_quotes and event["name"] in {
                                     "hotel_rate_search", "public_shop_search", "flight_purchase_review",
                                     "live_flight_search", "review_current_offer",
                                 }:
@@ -1382,7 +1396,7 @@ class VoiceService:
                             caption_group = event.get("_quote_group")
                             try:
                                 requested_words = event.get("_quote_words", "")
-                                if ((result.get("market_flight_request")
+                                if ((result.get("market_flight_request") or result.get("trip_request")
                                         or (result.get("offer_choice") or {}).get("action") == "price_alert")
                                         and caption_group is not None
                                         and caption_group == getattr(protocol, "input_group", None)
@@ -1761,6 +1775,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.shop_catalogue.dev_orders.forget_chat(who, conversation_id, db)
             runtime.shop_catalogue.forget(who, conversation_id)
             runtime.price_watches.forget(db,who,conversation_id)
+            runtime.trip_plans.forget(conversation_id)
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)

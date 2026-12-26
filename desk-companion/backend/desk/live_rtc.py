@@ -26,12 +26,16 @@ from .openai_live import OPENAI_LIVE_ENDPOINT, OpenAILiveProtocol
 from .persona import DEFAULT_BODY
 from .provider_policy import ProviderWebSocketConnect
 from .voice_settings import selected_voice_payload
+from .voice_turns import LIVE_WAIT_SECONDS
 from .openai_transport import OPENAI_API, model_proxy
 from .schemas import StrictModel
 from .store import DomainError
 
 CHANNEL_ID = 4
-PAUSE_SECONDS = 15
+# Standby is negotiated before the first request. A calendar and supplier
+# lookup does not count as speech. Suspending inference before the ordinary
+# reply deadline can leave an already delivered option completely silent.
+PAUSE_SECONDS = LIVE_WAIT_SECONDS
 MAX_TICKETS = 8
 FRONTEND_EVENTS = ("session.started", "session.closed", "error")
 # No exposure to a background tab if the user navigates back hours later.

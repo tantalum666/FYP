@@ -6,6 +6,7 @@ from .assistant import AssistantMessage, ProposalDecision
 from .mailbox import proposal_kind, visible_proposals
 from .offline_calendar import visible_proposals as visible_calendar_proposals
 from .store import DomainError
+from .trip_planning.brief import TripFocus
 from .chat_attachments import ChatFileUpload, UPLOAD_BYTES
 from pydantic import ValidationError
 
@@ -40,6 +41,11 @@ def assistant_routes(runtime, authenticated, operation_id):
             chat.attachments.clear()
             chat.attachment_ids.clear()
         return {"detached": True}
+
+    @router.post("/trip-focus")
+    def trip_focus(payload: TripFocus, request: Request, principal=Depends(authenticated)):
+        who = {**principal, "session": request.cookies.get("desk_companion_session")}
+        return runtime.trip_plans.focus(who, payload)
 
     @router.post("/messages")
     def message(

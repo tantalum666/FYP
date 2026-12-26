@@ -31,7 +31,8 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   sdp?: string;
   transport?: "webrtc" | "websocket";
   cloud_standby?: boolean;
-  activity?: "hotel" | "flight" | "catalog" | "review" | "alerts";
+  activity?: "hotel" | "flight" | "catalog" | "review" | "alerts" | "trip";
+  trip_plan?: import("./TripPlan").TravelPlan;
   video?: boolean;
   request_id?: number;
   input_markers?: boolean;

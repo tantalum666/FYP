@@ -1,0 +1,154 @@
+"""Resolve only explicit, owner-approved preferences and disclose provisional choices."""
+
+import re
+from collections import defaultdict
+
+from ..flight_booking.nuitee_travellers import FIXTURES
+from .availability import DAY
+from .brief import TripRequest, explicit_mode, normalized
+from .places import locate
+
+DEFAULTS = {
+    "只坐直飞": ("nonstop", True),
+    "只坐直飞航班": ("nonstop", True),
+    "只选直飞": ("nonstop", True),
+    "直飞优先": ("preference", "time"),
+    "不坐红眼航班": ("avoid_red_eye", True),
+    "不要红眼航班": ("avoid_red_eye", True),
+    "时间优先": ("preference", "time"),
+    "价格优先": ("preference", "price"),
+    "酒店优先": ("preference", "comfort"),
+    "更在意酒店品质": ("preference", "comfort"),
+    "nonstop only": ("nonstop", True),
+    "no red-eye flights": ("avoid_red_eye", True),
+    "lowest price": ("preference", "price"),
+    "more time": ("preference", "time"),
+}
+
+
+def saved_values(facts):
+    values = defaultdict(set)
+    for fact in facts:
+        if fact.get("source") not in {"owner", "assistant_confirmed"}:
+            continue
+        body = normalized(fact["body"]).strip().rstrip(".。")
+        if not (
+            m := re.fullmatch(
+                r"(?:(?:我(?:的)?|出差或)?(?:旅行|出行|旅游|坐飞机|搭飞机)(?:时|一般|通常|偏好|习惯|一向|都|总是)*[：:，, ]*"
+                r"|(?:我(?:一般|通常|总是|每次)?)"
+                r"|(?:my )?travel preferences?[: ]+|i (?:usually |always )?)(.{1,45})",
+                body,
+            )
+        ):
+            continue
+        pref = m[1]
+        if match := re.fullmatch(r"(?:从(.{1,20})(?:出发|起飞)|fly from ([a-z ]+))", pref):
+            city, codes = locate(match[1] or match[2])
+            if city and codes:
+                values["origin"].add(codes[0])
+        elif match := re.fullmatch(
+            r"(?:每人)?(?:需要|要|带)?(?:托运)?(\d{1,2})(?:公斤|kg)(?:托运)?行李", pref
+        ):
+            if 1 <= int(match[1]) <= 60:
+                values["checked_bag_kg"].add(int(match[1]))
+        elif pref in DEFAULTS:
+            key, value = DEFAULTS[pref]
+            values[key].add(value)
+    return {k: next(iter(v)) for k, v in values.items() if len(v) == 1}
+
+
+class BriefError(Exception):
+    """A missing or conflicting user constraint, before any provider lookup."""
+
+
+def merge(query, prior):
+    if query.action != "revise":
+        return query, set()
+    changes = query.model_dump(exclude_none=True, exclude={"action", "number"})
+    data = prior.query.model_dump()
+    assumptions = prior.assumptions.difference(
+        k for k in changes if k not in {"clear_budget", "flexible_dates"}
+    )
+    assumptions -= {"memory_" + key for key in changes}
+    assumptions.discard("alternative")
+    if query.nights:
+        assumptions.discard("shorter")
+    if query.clear_budget:
+        data["budget_hkd"] = None
+    if query.clear_return_limit:
+        data["return_by"] = None
+    if query.flexible_dates or query.earliest or query.latest:
+        data.update(departure=None, return_date=None, earliest=None, latest=None)
+    if query.departure:
+        data.update(return_date=None, earliest=None, latest=None)
+    if query.nights:
+        data["return_date"] = None
+    if query.destination and locate(query.destination)[0] != locate(prior.query.destination)[0]:
+        data.update(hotel_name=None, area=None)
+    if query.area:
+        data["hotel_name"] = None
+    if query.hotel_name:
+        data["area"] = None
+    data.update(changes)
+    return TripRequest.model_validate(data), assumptions
+
+
+def resolve(request, prior, words, facts, timezone, production):
+    if request.action == "refresh":
+        query, defaults = prior.query, set(prior.assumptions)
+        defaults.discard("alternative")
+    else:
+        query, defaults = merge(request, prior)
+    if request.action == "plan":
+        saved = saved_values(facts)
+        updates = {key: value for key, value in saved.items() if getattr(query, key) is None}
+        if updates:
+            defaults.update("memory_" + key for key in updates)
+            query = query.model_copy(update=updates)
+    city, destinations = locate(query.destination)
+    if not city or not destinations:
+        raise BriefError("unsupported")
+    if not query.origin and timezone == "Asia/Hong_Kong":
+        query = query.model_copy(update={"origin": "HKG"})
+        defaults.add("origin")
+    origin_city, airports = locate(query.origin)
+    if not origin_city or not airports:
+        raise BriefError("origin")
+    if set(airports).intersection(destinations):
+        raise BriefError("same")
+    origin = airports[0]
+    default_values = {"adults": 1, "preference": "balanced", "nonstop": False, "checked_bag_kg": 0}
+    for key, val in default_values.items():
+        if getattr(query, key) is None:
+            query = query.model_copy(update={key: val})
+            defaults.add(key)
+    if not query.nights:
+        query = query.model_copy(update={"nights": 3})
+        defaults.add("nights")
+    if query.return_date:
+        if not query.departure:
+            query = query.model_copy(update={"departure": query.return_date - DAY * query.nights})
+        count = (query.return_date - query.departure).days
+        if not 1 <= count <= 21 or (request.nights and request.nights != count):
+            raise BriefError("dates")
+        query = query.model_copy(update={"nights": count})
+        defaults.discard("nights")
+    if not query.departure:
+        defaults.add("dates")
+    else:
+        defaults.discard("dates")
+    mode = explicit_mode(words) or query.environment or ("production" if production else "sandbox")
+    if mode == "sandbox" and query.adults > len(FIXTURES):
+        raise BriefError("party")
+    if mode == "sandbox" and not query.nationality:
+        defaults.add("nationality")
+        query = query.model_copy(update={"nationality": "HK"})
+    if mode == "production" and "nationality" in defaults:
+        query = query.model_copy(update={"nationality": None})
+    query = query.model_copy(update={"environment": mode})
+    if query.departure and re.search(
+        r"必须这|只能这|日期固定|不能改期|不要改期|只限这|就这几天|exact dates|fixed dates",
+        normalized(words),
+    ):
+        query = query.model_copy(update={"fixed_dates": True})
+    return query, defaults, origin, city, destinations
