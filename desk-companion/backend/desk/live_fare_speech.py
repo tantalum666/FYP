@@ -1,4 +1,4 @@
-"""Pre-playback check for an A3 readback of one known Chinese HKD fare."""
+"""Verify the active Live voice's readback of one known Chinese HKD fare."""
 
 import re
 
@@ -45,6 +45,17 @@ class LiveFareSpeech:
         self.expected = self.last_price
         self.review_sentence = review_sentence
         self.started = self.clock()
+        if review_sentence:
+            spoken = hkd.present_text(review_sentence, spoken=True)
+            # A generic review can describe the next step without naming a price.
+            if self.expected["spoken_zh"] not in spoken:
+                spoken = self.expected["spoken_zh"] + "。" + spoken
+            return (
+                "Speak exactly this short verified review now, once, in the caller's Mandarin or Cantonese. "
+                "Say the decimal and 港元 as written. Stop after that sentence. "
+                "Do not add commentary or speculate about baggage or terms.\n"
+                + spoken
+            )
         return (
             "For this price, pronounce the following exact amount in the user's current Mandarin or Cantonese: "
             + self.expected["spoken_zh"]
@@ -90,8 +101,12 @@ class LiveFareSpeech:
             and hkd.last_spoken_amount(words) == self.expected
             and not re.search(r"[零〇一二三四五六七八九十\d][角毫仙分]", words)
         )
-        if not correct and not self.retried and self.audio and self.caption and not self.overflow:
-            # One correction in the already open A3 session. Never forward the rejected audio.
+        # A long paraphrase has already lost all its PCM. Give the verified
+        # review the same single correction as a wrong amount, keeping the
+        # buffer limit, the active voice and the original price unchanged.
+        overlong_review = self.overflow and self.review_sentence and self.size > 0
+        if (not correct and not self.retried and self.caption
+                and ((self.audio and not self.overflow) or overlong_review)):
             instruction = self.start(self.review_sentence)
             self.retried = True
             return [{"type": "retry_fare_speech", "instruction": instruction}]

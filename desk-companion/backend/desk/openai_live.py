@@ -210,9 +210,6 @@ class OpenAILiveProtocol(RealtimeProtocol):
 
     def fare_instruction(self, review_sentence=None):
         instruction = self.fare_speech.start(review_sentence)
-        if instruction and review_sentence:
-            instruction += (" Read only this short review once, without any preamble or extra sentences. "
-                            + hkd.present_text(review_sentence, spoken=True))
         return self.spoken_instruction(instruction) if instruction else None
 
     @staticmethod

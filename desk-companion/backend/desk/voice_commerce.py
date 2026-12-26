@@ -220,6 +220,18 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         row = runtime.live_flight_checkouts.start_market(
             principal, chat, query, call_key, provider=provider, agency=agency, start_only=True
         )
+        # Live can finish the caller's sentence while the supplier is reading.
+        # Until this first card is published the normal late-caption handler
+        # has no reference. Reconcile only this exact utterance and search.
+        if (voice_turn and voice_turn[1] is not None and not chat.attachment_ids
+                and row["state"] in {"searching", "offers", "market_empty"}
+                and not row["market"].get("checked_bag_kg")):
+            caller = preceding_user(chat)
+            if (voice_turn == (caller.get("voice_stream"), caller.get("voice_group"))
+                    and (weight := itinerary_text.stated_checked_weight(caller["text"]))):
+                row = flights.add_missing_baggage(principal, chat, row["id"], weight)
+                if row is None:
+                    raise DomainError("LIVE_FLIGHT_REVIEW_CHANGED", 409)
         sentence = live_chat.describe(row, lang == "zh")
         spoken = sentence
         event = {"type": "flight_checkout", "live_flight_checkout": row}
