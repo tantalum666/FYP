@@ -134,6 +134,11 @@ class ToolDispatcher:
                  if self.principal and not self.review_only else None)
         call = Invocation(event, signature, grant=grant)
         self.calls[call_id] = call
+        if self.review_only and event.get("name") in ("mail_followup_stop", "computer_job_cancel"):
+            # These tools would modify running work without creating a draft.
+            # Emergency stop for physical outputs remains available.
+            refusal = {"error": "TOOL_NOT_ALLOWED", "saved": False,
+                       "message": "Use the on-screen control to stop this task."}
         if refusal is not None:
             self._audit_reject(event, refusal["error"])
             call.result = refusal

@@ -234,8 +234,8 @@ export function MediaDevicePanel({
             {t("Start cloud standby · 10 min", "开启本次云端待机 · 10 分钟")}
           </button>
           <p>{t(
-            "OpenAI receives microphone audio even in the background. Any voice can wake Alice. Standby is billed. Turn off the mic to end early. No automatic renewal.",
-            "开麦后声音会传给 OpenAI，切到后台仍会传音。任何人说话都可能唤起 Alice。待机会计费，关麦即可结束，到时不续开。"
+            "OpenAI receives mic audio even in the background. Any voice can wake Alice. Confirm changes on screen. Standby is billed. Turn off the mic to stop. No automatic renewal.",
+            "开麦后会持续传音给 OpenAI，包括切到后台时。任何人说话都可能唤起 Alice，修改需在屏幕确认。待机会计费，关麦即可结束，到时不续开。"
           )}</p>
         </section>
       )}

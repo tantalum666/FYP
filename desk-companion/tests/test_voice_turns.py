@@ -9,6 +9,21 @@ from desk.voice_turns import VoiceTurns
 from test_voice_omni import QuietOmni, begin
 
 
+def test_offer_activity_tracks_only_outstanding_tools_in_this_turn():
+    clock = VoiceTurns()
+    clock.continuous_speech = True
+    receipt = clock.end()
+    turn = receipt["turn_id"]
+    clock.tool("first", "hotel_rate_search")
+    clock.tool("second", "review_current_offer")
+    assert clock.work_wait(turn)["activity"] == "review"
+    clock.delivered(turn, "second", {"saved": False})
+    assert clock.work_wait(turn)["activity"] == "hotel"
+    clock.delivered(turn, "first", {"saved": False})
+    assert "activity" not in clock.work_wait(turn)
+    assert clock.work_wait(turn + 1) is None
+
+
 def test_live_pause_can_resume_and_late_speech_is_played_on_the_same_turn():
     now = [50.0]
     turns = VoiceTurns(clock=lambda: now[0])

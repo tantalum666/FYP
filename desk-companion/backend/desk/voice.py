@@ -407,6 +407,12 @@ class VoiceService:
             task_id=task_id,
             classroom_quotes=isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes,
         )
+        if cloud_standby:
+            # Speech detection does not establish who in a room is speaking.
+            # Keep the owner's saved mode unchanged outside this explicit call.
+            dispatcher.review_only = True
+            instructions += ("\nThis call uses shared-room standby. Software changes require owner "
+                             "review on screen. Read results and prepare drafts only.")
         ready = asyncio.Event()
         client_gone = asyncio.Event()
         client_ready_sent = False
@@ -1249,7 +1255,7 @@ class VoiceService:
                                     spend.usage(
                                         [session_id],
                                         voice_estimate(
-                                            usage,
+                                            rtc.metered(usage) if rtc else usage,
                                             time.monotonic() - self.started,
                                             isinstance(protocol, OpenAILiveProtocol),
                                         ),
@@ -1474,7 +1480,8 @@ class VoiceService:
                                 spend.usage(
                                     [session_id],
                                     voice_estimate(
-                                        protocol.usage_snapshot(), time.monotonic() - self.started
+                                        rtc.metered(protocol.usage_snapshot()) if rtc else protocol.usage_snapshot(),
+                                        time.monotonic() - self.started
                                     ),
                                 )
                                 if (
@@ -1611,9 +1618,7 @@ class VoiceService:
                         and safe_usage.get("backend_receipts_complete")
                     )
                     if rtc and rtc.released:
-                        safe_usage["voice_video_seconds"] = max(
-                            safe_usage.get("voice_video_seconds", 0), round(rtc.video_time, 2)
-                        )
+                        safe_usage = rtc.metered(safe_usage)
                     admitted = provider_connected or bool(rtc and rtc.released)
                     elapsed = time.monotonic() - self.started
                     spend.usage(

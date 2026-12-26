@@ -54,12 +54,14 @@ def voice_estimate(usage, elapsed, live=True):
             )
             or 0
         )
-        seconds = max(elapsed, usage.get("voice_seconds", 0))
-        # Paused time is a subset of duration. Video is a simultaneous premium.
-        # Without a valid split retain the conservative active rate.
-        paused = min(seconds, max(0, usage.get("voice_paused_seconds", 0)))
+        billed = usage.get("voice_seconds", 0)
+        # Provider paused_seconds are already scaled at the standby rate.
+        # Do not discount those units a second time or subtract them from
+        # wall time. Use the higher of the receipt and local duration estimate.
+        paused = min(elapsed, max(0, usage.get("voice_standby_wall_seconds", 0)))
         video = max(0, usage.get("voice_video_seconds", 0))
-        return backend + math.ceil(((seconds - paused) * 55_000 + (paused + video) * 22_000) / 60)
+        duration = max(billed * 55_000, (elapsed - paused) * 55_000 + paused * 22_000)
+        return backend + math.ceil((duration + video * 22_000) / 60)
     inp = usage.get("input_tokens", 0)
     out = usage.get("output_tokens", 0)
     return math.ceil((32 * inp + 64 * out) * 1.1)

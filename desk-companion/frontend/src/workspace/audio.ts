@@ -31,6 +31,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   sdp?: string;
   transport?: "webrtc" | "websocket";
   cloud_standby?: boolean;
+  activity?: "hotel" | "flight" | "catalog" | "review" | "alerts";
   video?: boolean;
   request_id?: number;
   input_markers?: boolean;
@@ -462,9 +463,9 @@ export class VoiceAudio {
         }
       }
     }
-    if (event.type === "turn_work_wait" && this.turn && event.turn_id === this.turn.id &&
-        Number.isSafeInteger(event.tool_round) && event.tool_round! >= this.turn.expectedToolRound &&
-        Number.isFinite(event.remaining_ms)) {
+    if (event.type === "turn_work_wait") {
+      if (!this.turn || event.turn_id !== this.turn.id || !Number.isSafeInteger(event.tool_round) ||
+          event.tool_round! < this.turn.expectedToolRound || !Number.isFinite(event.remaining_ms)) return;
       const turn = this.turn;
       // A duplicate result cannot revoke playback already measured for this revision.
       if (event.tool_round! > turn.expectedToolRound || !turn.qualified) {

@@ -160,6 +160,27 @@ class Wire:
             )
 
 
+def test_silent_shutdown_has_no_unprocessed_voice_injections(desk):
+    c, rt, principal, requests = desk
+    item = take(rt, principal, get_ticket(c).json()["token"])
+    wire = Wire(requests[0]["session"])
+    side = Sideband(wire, RtcCall(item, voice_style="private speaking preference"))
+
+    async def run():
+        await side.bind(SID, rt.voice.config)
+        proto = OpenAILiveProtocol()
+        proto.initial_items = [{"role": "user", "content": [{"text": "previous turn"}]}]
+        await side.send(json.dumps(proto.setup(rt.voice.config, "private prompt")))
+        await side.send(json.dumps({"type": "session.close"}))
+        wire.put({"type": "session.input_audio.append", "audio": "AAAA"})
+        wire.put({"type": "session.closed", "usage": {"seconds": 15}})
+        messages = [json.loads(e) async for e in side]
+        assert messages[-1]["type"] == "session.closed"
+        assert [e["type"] for e in wire.sent] == ["session.update", "session.close"]
+
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize("replay", [True, False])
 def test_only_matching_receipt_can_reach_tools_and_history(desk, replay):
     c, rt, principal, requests = desk
@@ -185,8 +206,7 @@ def test_only_matching_receipt_can_reach_tools_and_history(desk, replay):
         assert "private history" in json.dumps(wire.sent) and "private tool prompt" in json.dumps(
             wire.sent
         )
-        assert "private preference" in json.dumps(wire.sent)
-        assert all(len(e.get("content", "").encode()) <= 500 for e in wire.sent)
+        assert "private preference" not in json.dumps(wire.sent)
         assert not any(e["type"] == "session.instructions.append" for e in wire.sent)
         assert not any(e["type"] == "session.start" for e in wire.sent)
         with pytest.raises(DomainError):
@@ -211,6 +231,8 @@ def test_only_matching_receipt_can_reach_tools_and_history(desk, replay):
         ]:
             wire.put(e)
         items = [json.loads(v) async for v in side]
+        assert "private preference" in json.dumps(wire.sent)
+        assert all(len(e.get("content", "").encode()) <= 500 for e in wire.sent)
         assert items[0]["type"] == "session.started"
         assert [e["type"] for e in items[-4:]] == [
             "session.paused",
@@ -223,7 +245,7 @@ def test_only_matching_receipt_can_reach_tools_and_history(desk, replay):
         proto.events(items[-1])
         usage = proto.usage_snapshot()
         assert usage["voice_video_seconds"] == 3 and usage["finalization_confirmed"]
-        assert voice_estimate(usage, 18) == 14300
+        assert voice_estimate(usage, 18) == 17600  # No local pause clock, use the billable floor.
 
     asyncio.run(execute())
 
@@ -353,3 +375,50 @@ def test_software_write_after_camera_stays_pending_under_full_mode(desk, shared)
             await dispatcher.close()
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("name", ["mail_followup_stop", "computer_job_cancel"])
+def test_review_only_call_will_not_cancel_existing_work_from_room_audio_or_a_frame(desk, name):
+    from desk.tool_dispatch import ToolDispatcher
+    from test_tool_dispatch import event
+
+    _, rt, principal, _ = desk
+
+    async def run():
+        dispatcher = ToolDispatcher(rt, "unattended", principal=principal)
+        dispatcher.review_only = True
+        try:
+            dispatcher.submit(event(name=name, arguments={}))
+            _, result = await asyncio.wait_for(dispatcher.results.get(), 1)
+            assert result["error"] == "TOOL_NOT_ALLOWED" and result["saved"] is False
+            assert dispatcher.calls["one"].task is None
+        finally:
+            await dispatcher.close()
+
+    asyncio.run(run())
+
+
+def test_billable_standby_seconds_are_separate_from_elapsed_and_video_time(desk, monkeypatch):
+    from types import SimpleNamespace
+    from desk import live_rtc
+
+    c, rt, principal, _ = desk
+    call = RtcCall(take(rt, principal, get_ticket(c).json()["token"]))
+    now = [16.0]
+    monkeypatch.setattr(live_rtc, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    call.standby(True)
+    now[0] = 45
+    call.standby(True)
+    now[0] = 600
+    # Replayed from a silent owner call. 233 billable units cover about
+    # 584 wall seconds of standby, not 233 seconds of active microphone time.
+    snapshot = {"voice_seconds": 233, "voice_active_seconds": 0, "voice_paused_seconds": 233}
+    assert voice_estimate(call.metered(snapshot), 600) == (16 * 55000 + 584 * 22000 + 59) // 60
+    call.standby(False)
+    call.video(True)
+    now[0] = 606
+    metered = call.metered(snapshot)
+    assert metered["voice_standby_wall_seconds"] == 584
+    assert metered["voice_video_seconds"] == 6
+    assert voice_estimate(metered, 606) == (22 * 55000 + 590 * 22000 + 59) // 60
+    assert voice_estimate({**metered, "voice_seconds": 600}, 606) == 552200

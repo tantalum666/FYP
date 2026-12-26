@@ -177,6 +177,18 @@ test("a slow continuous speech turn keeps one microphone and socket across a res
   assert.equal(f.calls.tracksStopped, 1);
 });
 
+test("late progress from a previous query never replaces a current search", async (t) => {
+  const f = setup(t);
+  await f.start();
+  const ws = f.sockets[0];
+  ws.emit({type:"ready",continuous:true,server_turn_wait:true});
+  ws.emit({type:"turn_waiting",turn_id:2,input_end_ms:900});
+  ws.emit({type:"turn_work_wait",turn_id:2,tool_round:1,activity:"catalog",remaining_ms:52000});
+  ws.emit({type:"turn_work_wait",turn_id:1,tool_round:3,activity:"hotel",remaining_ms:1500});
+  assert.deepEqual(f.events.filter(e=>e.type==="turn_work_wait").map(e=>e.activity),["catalog"]);
+  f.audio.close();
+});
+
 test("cancel during audio resume does not subsequently request a microphone", async (t) => {
   const resume = deferred<void>();
   const f = setup(t, { resume: resume.promise });

@@ -15,6 +15,15 @@ from .weather_conversation import direct_query
 
 LIVE_WAIT_SECONDS = 60
 
+# Public, coarse labels only. Tool arguments and supplier text stay on the desk.
+OFFER_ACTIVITY = {
+    "hotel_rate_search": "hotel",
+    "live_flight_search": "flight",
+    "public_shop_search": "catalog",
+    "review_current_offer": "review",
+    "price_alert_status": "alerts",
+}
+
 
 _PLAN_TOPIC = re.compile(r"日程|行程|日[历曆]|[会會][议議]|安排|\b(?:calendar|schedule|meetings?|appointments?|itinerary)\b", re.I)
 _CALENDAR_SOURCE = re.compile(
@@ -235,9 +244,12 @@ class VoiceTurns:
         turn = self.current
         if not turn or turn.id != turn_id or turn.wait_until is None:
             return None
+        activity = next((OFFER_ACTIVITY[name] for name in reversed(turn.names.values())
+                         if name in OFFER_ACTIVITY), None)
         return {
             "type": "turn_work_wait",
             "turn_id": turn.id,
+            **({"activity": activity} if activity else {}),
             "tool_round": turn.tool_round,
             "remaining_ms": max(0, round((turn.wait_until - self.clock()) * 1000)),
         }

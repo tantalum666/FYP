@@ -297,11 +297,36 @@ class RtcCall:
     control_ms: int | None = None
     pauses: int = 0
     resumes: int = 0
+    pause_start: float | None = None
+    pause_time: float = 0
     received_samples: int = 0
     video_uses: int = 0
     video_start: float | None = None
     video_time: float = 0
     voice_style: str = field(default="", repr=False)
+
+    def standby(self, paused):
+        if paused and self.pause_start is None:
+            self.pause_start = time.monotonic()
+        if not paused and self.pause_start is not None:
+            self.pause_time += max(0, time.monotonic() - self.pause_start)
+            self.pause_start = None
+
+    def metered(self, usage):
+        # The provider reports billable units. Elapsed standby is measured
+        # separately from trusted sideband transitions, never browser timers.
+        now = time.monotonic()
+        paused = self.pause_time
+        video = self.video_time
+        if self.pause_start is not None:
+            paused += max(0, now - self.pause_start)
+        if self.video_start is not None:
+            video += max(0, now - self.video_start)
+        return {
+            **usage,
+            "voice_standby_wall_seconds": round(paused, 2),
+            "voice_video_seconds": max(usage.get("voice_video_seconds", 0), round(video, 2)),
+        }
 
     def video(self, enabled):
         if enabled and self.video_start is None:
@@ -319,6 +344,7 @@ class RtcCall:
             "client_track_ms": self.client_track_ms,
             "pauses": self.pauses,
             "resumes": self.resumes,
+            "standby_seconds": round(self.pause_time, 2),
             "video_shares": self.video_uses,
             "video_seconds": round(self.video_time, 2),
         }
@@ -357,6 +383,7 @@ class RtcCall:
                         raise DomainError("VOICE_TICKET_EXPIRED", 403)
                     yield side
                 finally:
+                    self.standby(False)
                     self.video(False)
                     if not side.closed:
                         with contextlib.suppress(Exception):
@@ -379,6 +406,7 @@ class Sideband:
         self.seen = set()
         self.closed = False
         self.paused = False
+        self.opening_context = []
 
     async def bind(self, sid, config):
         # Attach replay is limited to three seconds. Request the effective
@@ -452,6 +480,9 @@ class Sideband:
             raw = json.dumps(data)
         if kind == "session.close":
             self.closed = True
+            self.call.standby(False)
+            self.call.video(False)
+            self.opening_context.clear()
         await self.ws.send(raw)
 
     async def _configure(self, session):
@@ -493,7 +524,7 @@ class Sideband:
         for chunk in _style_chunks(style):
             # instructions.append can interrupt the first utterance. These are
             # preferences, not a correction or a request to speak.
-            await self.ws.send(
+            self.opening_context.append(
                 json.dumps(
                     {
                         "type": "session.thinking.append",
@@ -517,7 +548,7 @@ class Sideband:
                     break
                 brief.insert(0, value)
             if brief:
-                await self.ws.send(
+                self.opening_context.append(
                     json.dumps(
                         {
                             "type": "session.thinking.append",
@@ -545,14 +576,34 @@ class Sideband:
                     continue
                 if len(self.seen) < 12000:
                     self.seen.add(event_id)
+            # Standby has no running inference timeline. Queue quiet context
+            # until the provider observes input so a silent call can close
+            # without incomplete context injections.
+            if (
+                self.opening_context
+                and not self.closed
+                and kind
+                in {
+                    "session.input_audio.append",
+                    "session.input_transcript.delta",
+                    "session.resumed",
+                }
+            ):
+                hints, self.opening_context = self.opening_context, []
+                for hint in hints:
+                    if self.closed:
+                        break
+                    await self.ws.send(hint)
             if kind == "session.input_audio.append":
                 self.call.received_samples += len(data.get("audio", "")) * 3 // 8
                 continue
             if kind == "session.paused":
                 self.call.pauses += 1
+                self.call.standby(True)
                 self.paused = True
             elif kind == "session.resumed":
                 self.call.resumes += 1
+                self.call.standby(False)
                 self.paused = False
             elif kind == "session.output_audio.delta" and self.paused:
                 continue

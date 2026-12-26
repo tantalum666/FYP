@@ -70,7 +70,7 @@ import type { Translate } from "../types";
 import { useWorkspace } from "./WorkspaceContext";
 import { ResponseFence } from "./personal/responseFence";
 import type { GoogleStatus } from "./GoogleImportReview";
-import { VoiceAudio } from "./audio";
+import { VoiceAudio, type VoiceEvent } from "./audio";
 import { usePreparedVoice } from "./media/usePreparedVoice";
 import { handoverTicket } from "./voice-ticket";
 import { TurnWorkDetails, type TurnWork } from "./TurnWork";
@@ -216,6 +216,7 @@ export function AssistantPanel({
     setWatchSource(id);setMenu(false);setView("price-watches");onExpandedChange?.(true);
   }
   const [voiceSlow, setVoiceSlow] = useState(false);
+  const [voiceActivity, setVoiceActivity] = useState<VoiceEvent["activity"]>();
   const [menu, setMenu] = useState(false);
   useEffect(()=>{
     if (!focusNoticeId?.startsWith("price-watch-") || !ownerView || !data?.personal_context_visible || suspended) return;
@@ -549,6 +550,7 @@ export function AssistantPanel({
   const [liveCamera, setLiveCamera] = useState(false);
   const [rtcStandby, setRtcStandby] = useState(false);
   const [extendedCall, setExtendedCall] = useState(false);
+  const [sharedCall, setSharedCall] = useState(false);
   const [rtcMedia, setRtcMedia] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const cameraPreview = useRef<MediaStream | null>(null);
@@ -599,6 +601,7 @@ export function AssistantPanel({
     voiceRevision.current = revision;
   }, [data?.voice.config_revision, wake.disable, t]);
   function endVoice() {
+    setVoiceActivity(undefined);
     setCapturing(false);
     setExtendedCall(false);
     cameraPreview.current = null;
@@ -1343,6 +1346,8 @@ export function AssistantPanel({
     setRtcStandby(false);
     setExtendedCall(false);
     setCapturing(false);
+    setSharedCall(false);
+    setVoiceActivity(undefined);
     setImageCount(0);
     setSharing(false);
     setVisionBusy(false);
@@ -1378,10 +1383,15 @@ export function AssistantPanel({
           setVoiceSlow(false);
         if (event.type === "turn_listening") setVoiceState("listening");
         if (event.type === "turn_slow") setVoiceSlow(true);
+        if (event.type === "turn_work_wait") setVoiceActivity(event.activity);
+        if (["turn_listening", "turn_complete", "turn_review", "interrupted", "closed",
+             "ended", "error", "turn_waiting", "audio"].includes(event.type))
+          setVoiceActivity(undefined);
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
           if (event.response_started) setVoiceSlow(false);
         }
         if (event.type === "vision") {
+          if (event.active && cameraPreview.current) setSharedCall(true);
           if (!event.active) cameraPreview.current = null;
           setSharing(!!event.active);
         }
@@ -2236,6 +2246,13 @@ export function AssistantPanel({
                 <span>
                   {rtcStandby
                     ? t("Cloud standby · Mic on", "云端待机 · 麦克风开")
+                    : voiceActivity ? {
+                        hotel: t("Checking hotel rates…", "正在查酒店房价…"),
+                        flight: t("Checking flights…", "正在查航班…"),
+                        catalog: t("Checking Shopify…", "正在查 Shopify 商品…"),
+                        review: t("Checking your selection…", "正在核对所选项目…"),
+                        alerts: t("Reading price alerts…", "正在查看价格提醒…"),
+                      }[voiceActivity]
                     : voiceSlow
                     ? t("Waiting for a reply…", "正在等候回复…")
                     : voiceState === "connecting"
@@ -2556,7 +2573,9 @@ export function AssistantPanel({
             </div>
           )}
           <div className="assistant-input-preferences">
-            <PermissionControl t={t} />
+            {voiceActive && (extendedCall || sharedCall)
+              ? <small>{t("Review changes on screen", "本次修改需确认")}</small>
+              : <PermissionControl t={t} />}
             {ownerView && data?.voice.configured && (
               <label className="alice-wake-toggle">
                 <input
