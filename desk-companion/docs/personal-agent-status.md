@@ -1,5 +1,9 @@
 # Group 2 · Personal agent delivery status
 
+## 26 December · From one travel wish to an itinerary
+
+“我想去东京玩” starts a calendar read and a combined return flight and hotel comparison. The daily conversation supports changed dates, party, price, baggage, preferred area, weekday restrictions, landing time and spoken selection. This is a bounded search of priced options. [How Alice selects a trip](trip-planning.md) · [Travel evidence and limits](../../output/qa/2026-12-26-personal-trips/verification.md)
+
 ## 26 December · Keeping a price watch across a topic change
 
 The same owner conversation supports Shopify criteria, a selected Nuitée sandbox stay and the existing eligible basket and flight alert paths. An explicit approval stores the scope and target. The desktop worker can recheck while the tab is closed. It checks again before delivery after quiet hours. The owner's notification opens the scoped list. A new price and stock check or same-room review precedes any purchase decision. An alert never authorizes an order.

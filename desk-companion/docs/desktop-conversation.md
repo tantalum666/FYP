@@ -1,5 +1,9 @@
 # Group 2 · Desktop conversation and local media
 
+## 26 December · Trip cards
+
+In the normal conversation, a broad trip request opens one comparison. A tab changes the preview and tells this owner's active conversation which option is on screen. Selecting an option rechecks the calendar. Earlier comparisons collapse after the topic changes. A failed sync indicates that the number must be specified. A new price search supersedes earlier positions. [Examples and defaults](trip-planning.md).
+
 ## 26 December · Responding during a call
 
 On the ordinary assistant page, the capture indicator appears when local capture is available. The caller can speak while Alice connects. The tool status follows the current turn and clears when the tool returns, the owner interrupts, or the turn changes. The conversation distinguishes microphone activity, cloud standby, checking a selection and delivered audio. A quoted amount must pass the same checks as before. A card can be available first.

@@ -1,5 +1,9 @@
 # OpenAI real-time voice evaluation · Group 2
 
+## 26 December · Travel tools in a long turn
+
+Test the same trip as a short wish, an indirect three-night weekend and a preference revision. Check calendar scope, the returned prices and arrival times, current ordering on selection and completed playback separately. A received function result or a visible card alone does not demonstrate audible speech. The regression also covers a suppressed acknowledgement that runs into the actual answer. A fresh utterance, partial playback, an interrupted call and a provider pause must all prevent a late summary. [Evidence](../../output/qa/2026-12-26-personal-trips/verification.md).
+
 ## 26 December 2026 · Testing the first words and standby
 
 Use the same synthetic utterance and registered voice across standard audio and WebRTC. Separate local keyword detection, cue playback, media transmission, provider startup, control validation, card receipt and first post-tool playback. Count skipped syllables, rejected prices, an empty first answer and extra sessions as failures. A card with a neutral local notice does not establish that the numeric amount played.

@@ -1,5 +1,9 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 26 December · Combining dated offers
+
+A general travel request goes through `plan_trip`. Single-product queries retain the existing search tools. The planner reads the owner's available time, pairs whole-party return flights with the same stay dates and ranks complete HKD combinations. Only the selected fare or the corresponding sandbox room can enter the ordinary component review. The planner itself cannot prebook, pay or write a calendar entry. Live prices require both production sources and a supplied nationality. [Planning rules](trip-planning.md) · [Verification](../../output/qa/2026-12-26-personal-trips/verification.md).
+
 ## 12 December · Rehearsals and late speech
 
 The typed and spoken flight tool accepts a separate inventory field. Carry a rehearsal through dates, passenger counts and alternative airports. The service chooses the actual supplier and settlement. A prohibition on making a real purchase is separate from an explicit request for live prices. A missing production grant keeps the owner in control of whether to start a test. The travel connectors provide quotes. Browser research requires the originally requested website.

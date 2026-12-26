@@ -1,5 +1,7 @@
 # Desk Companion - Group 2
 
+A trip request in the existing conversation checks authorized calendars and compares whole-party round trips and accommodation. The [travel guide](docs/trip-planning.md) describes assumptions, comparisons, current selection and sandbox limits. [Checks by client and supplier](../output/qa/2026-12-26-personal-trips/verification.md).
+
 26 December 2026. Alice uses GPT-Live 1.2 on the shared voice route and GPT-6.2 Sol for text and delegated tools. See [WebRTC, standby and price alerts](../output/qa/2026-12-26-alice-webrtc/verification.md), the [voice and device checks](../output/qa/2026-12-26-live12/verification.md) and [deployment handoff](../handoff.md).
 
 ### Historical setup on 7 November 2026
