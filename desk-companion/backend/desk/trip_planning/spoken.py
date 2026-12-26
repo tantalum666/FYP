@@ -17,6 +17,8 @@ class SpokenTrip:
         self.answer = None
         self.announce = False
         self.local_id = None
+        self.presented = None
+        self.latest_request = None
 
     def supersede(self, turns):
         """A late clause can change the meaning before the comparison is published."""
@@ -37,6 +39,16 @@ class SpokenTrip:
     def observe(self, protocol, chat, session, visual, turn):
         self.candidate = self.local = self.answer = None
         self.announce = False
+        self.latest_request = None
+        if (
+            not turn
+            or visual
+            or not chat
+            or chat.attachment_ids
+            or self.presented
+            and self.presented[:2] != (turn.id, protocol.input_group)
+        ):
+            self.presented = None
         if (
             not turn
             or not chat
@@ -52,10 +64,11 @@ class SpokenTrip:
         request = local_request(protocol.input_words, bool(previous and previous[0] == "trip"))
         if not request or request.action not in {"plan", "revise", "select", "show", "refresh"}:
             return False
+        self.latest_request = request.model_dump(mode="json", exclude_none=True)
         self.candidate = (turn.id, group, protocol.input_sequence, request)
         return True
 
-    def due(self, turns, protocol):
+    def due(self, turns, protocol, rtc=None):
         turn = turns.current
         if not self.candidate or not turn:
             return None
@@ -77,6 +90,18 @@ class SpokenTrip:
             or not protocol.response_idle.is_set()
             or protocol.provider_paused
             or turns.clock() - turn.last_user_words_at < 1.25
+        ):
+            return None
+        # Network gaps between transcript fragments are not pauses in the
+        # caller's recording. Wait for the reflected 24 kHz audio to catch
+        # up, with a bounded grace for sessions missing media timestamps.
+        last = protocol.captions.groups[-1]
+        if (
+            rtc
+            and last["id"] == group
+            and last.get("user_end") is not None
+            and rtc.received_samples / 24 - last["user_end"] < 1100
+            and turns.clock() - turn.last_user_words_at < 4
         ):
             return None
         # Never create a booking or open a checkout on a transcript timer.
@@ -106,10 +131,29 @@ class SpokenTrip:
             and self.local[1] == protocol.input_group
         )
 
-    def shared(self, event, protocol, turns):
-        if self.answer and self.applies(event, protocol, turns):
+    def remember(self, event, request, grounded, sequence):
+        if request and event.get("_quote_group") is not None and not grounded.get("error"):
+            self.presented = (
+                event["_turn_id"],
+                event["_quote_group"],
+                dict(request),
+                dict(grounded),
+                sequence,
+            )
+
+    def shared(self, event, protocol, turns, request):
+        # A second part of the same sentence can restate the same preference.
+        # Bind this to the actual displayed turn and complete normalized request.
+        if (
+            self.presented
+            and turns.current
+            and event.get("name") == "plan_trip"
+            and self.presented[:2] == (turns.current.id, protocol.input_group)
+            and self.presented[:3] == (event.get("_turn_id"), event.get("_quote_group"), request)
+            and (self.presented[4] == protocol.input_sequence or self.latest_request == request)
+        ):
             self.announce = False
-            return dict(self.answer)
+            return dict(self.presented[3])
         return None
 
     def delivered(self, event, result, turns, protocol):

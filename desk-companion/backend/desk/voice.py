@@ -1428,7 +1428,7 @@ class VoiceService:
                                 result.clear()
                                 result.update(grounded)
                         shared_trip = (
-                            spoken_trip.shared(event, protocol, turns)
+                            spoken_trip.shared(event, protocol, turns, result["trip_request"])
                             if result.get("trip_request")
                             else None
                         )
@@ -1479,6 +1479,10 @@ class VoiceService:
                                 )
                                 if not same_comparison:
                                     await send_client(review)
+                                    if review.get("trip_plan"):
+                                        spoken_trip.remember(
+                                            event, result.get("trip_request"), grounded, protocol.input_sequence
+                                        )
                                     offer_review.remember(conversation, review, voice_turn=group)
                                     if spoken_history is not None and not image_count:
                                         spoken_history.delivered(review)
@@ -1519,7 +1523,7 @@ class VoiceService:
                     while True:
                         await asyncio.sleep(0.05)
                         if isinstance(protocol, OpenAILiveProtocol):
-                            if local := spoken_trip.due(turns, protocol):
+                            if local := spoken_trip.due(turns, protocol, rtc):
                                 if (
                                     not image_count
                                     and not dispatcher.closed

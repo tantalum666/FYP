@@ -331,3 +331,43 @@ def test_spoken_selection_is_bound_to_the_latest_number(world, words):  # noqa: 
     card = world.plan(words)
     assert card["selected"] == 1 and card["options"][0] == current["options"][0]
     assert not world.model.requests and not world.seller.prebooks
+
+
+def test_lag_between_spoken_fragments_is_not_silence_or_a_second_request():
+    from types import SimpleNamespace
+    from desk.trip_planning.spoken import SpokenTrip
+
+    now = [1.0]
+    p = OpenAILiveProtocol(clock=lambda: now[0])
+    p.classroom_quotes = {"plan_trip"}
+    ctx = SpokenTrip()
+    voice = VoiceTurns(clock=lambda: now[0])
+    chat = SimpleNamespace(
+        items=[{"role": "user", "shown_offer": ("trip", "earlier")}], attachment_ids=[]
+    )
+    p.events(heard("想便宜一点"))
+    voice.transcript(p.input_words)
+    assert ctx.observe(p, chat, "user", False, voice.current)
+    # The live trace had a 1.57s transport stall, only 400ms of subsequent media.
+    now[0] += 1.57
+    rtc = SimpleNamespace(received_samples=1600 * 24)
+    assert not ctx.due(voice, p, rtc)
+    rtc.received_samples = 2800 * 24
+    event = ctx.due(voice, p, rtc)
+    assert event
+    result = {"current_trip": {"price_minor": 591479}, "spoken_summary": "updated"}
+    ctx.remember(event, event["arguments"], result, p.input_sequence)
+    assert ctx.delivered(event, result, voice, p)
+    assert ctx.shared(event, p, voice, {**event["arguments"], "adults": 2}) is None
+    p.events({**heard("，看看更省钱的方案"), "start_ms": 1250, "end_ms": 2110})
+    voice.transcript(p.input_words)
+    assert ctx.observe(p, chat, "user", False, voice.current)
+    assert ctx.shared({**event, "id": "late-delegation"}, p, voice, event["arguments"]) == result
+    assert ctx.shared(event, p, voice, {**event["arguments"], "adults": 2}) is None
+    p.events({**heard("，先别查了"), "start_ms": 2150, "end_ms": 2610})
+    voice.transcript(p.input_words)
+    assert not ctx.observe(p, chat, "user", False, voice.current)
+    assert ctx.shared(event, p, voice, event["arguments"]) is None
+    voice.end()
+    voice.start()
+    assert ctx.shared(event, p, voice, event["arguments"]) is None
