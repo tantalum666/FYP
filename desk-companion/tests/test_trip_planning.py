@@ -819,3 +819,50 @@ def test_ambiguous_place_elsewhere_never_replaces_the_local_area():
     assert district_centre(tokyo, "Shibuya")
     # The gazetteer has a distant Japanese place with the same name.
     assert not district_centre(tokyo, "Ueno")
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "香港出发，找个没事的周末去东京散散心吧，住三个晚上，机酒怎么安排比较值？",
+        "香港出發，找個沒事的週末去東京散散心吧，住三個晚上，機酒怎麼安排比較值？",
+        "A three-night long weekend in Tokyo sometime soon. Find a good deal from Hong Kong.",
+    ],
+)
+def test_a_weekend_wish_does_not_exclude_the_weekdays_needed_for_three_nights(world, phrase):
+    # Replay a real delegation that misinterpreted a preference as a binding restriction.
+    world.model.next_calls = [
+        (
+            "plan_trip",
+            {
+                "destination": "Tokyo",
+                "origin": "Hong Kong",
+                "nights": 3,
+                "max_weekdays": 0,
+                "preference": "balanced",
+            },
+        )
+    ]
+    answer = world.send(phrase)
+    first = answer["trip_plan"]
+    assert first["max_weekdays"] is None and "around_weekend" in first["assumptions"]
+    assert first["nights"] == 3 and first["options"] and first["options"][0]["weekdays"] == 2
+    assert "平日" in answer["message"] or "weekdays" in answer["message"]
+    world.model.next_calls = [
+        ("plan_trip", {"action": "revise", "preference": "price", "max_weekdays": 0})
+    ]
+    cheaper = world.plan("省一点的版本呢")
+    assert cheaper["max_weekdays"] is None and cheaper["nights"] == 3 and cheaper["options"]
+    assert cheaper["options"][0]["total_minor"] <= first["options"][0]["total_minor"]
+
+
+def test_strict_weekend_stays_strict_until_the_owner_changes_the_night_count(world):
+    world.model.next_calls = [
+        ("plan_trip", {"destination": "Tokyo", "nights": 3, "max_weekdays": 0})
+    ]
+    answer = world.send("想去东京，只能用周末，不请假，但是得住三个晚上")
+    assert answer["trip_plan"]["problem"] == "weekdays" and "一晚" in answer["message"]
+    assert not world.legs and not world.hotels
+    shorter = world.plan("换成一晚")
+    assert shorter["nights"] == 1 and shorter["max_weekdays"] == 0
+    assert shorter["options"] and not any(option["weekdays"] for option in shorter["options"])

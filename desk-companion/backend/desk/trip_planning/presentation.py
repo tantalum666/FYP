@@ -186,6 +186,12 @@ def present(plan, zh):
                 if zh
                 else f"The original {q.departure:%d %b} trip conflicts. These are later alternatives. "
             ) + message
+        elif "around_weekend" in plan.assumptions and best.weekdays:
+            message += (
+                f"算到落地当天，涉及 {best.weekdays} 个平日。"
+                if zh
+                else f" This touches {best.weekdays} weekdays including arrival home."
+            )
         elif "shorter" in plan.assumptions:
             message = (
                 "按你的空档和时间要求，先看短途安排。"
@@ -263,6 +269,12 @@ def present(plan, zh):
                 f"这批最低机酒小计 {low}，超过你的总预算 {gap}。可以换日期或缩短住宿。"
                 if zh
                 else f"The lowest subtotal, {low}, exceeds your budget by {gap}. Different dates or a shorter stay could help."
+            )
+        elif plan.problem == "weekdays" and q.max_weekdays == 0 and q.nights > 1:
+            detail = (
+                f"只用周六、周日最多住一晚，放不下 {q.nights} 晚。要缩短为一晚，还是把周五或周一也算上？"
+                if zh
+                else f"A strict Saturday–Sunday trip fits one night. Shorten the {q.nights}-night stay or include weekdays?"
             )
         elif tip := stats.get("tradeoff"):
             total = money(tip["total_minor"])

@@ -93,6 +93,29 @@ def merge(query, prior):
     return TripRequest.model_validate(data), assumptions
 
 
+def weekend_preference(query, prior, words, defaults):
+    """A long weekend overlaps weekdays. Only a firm instruction makes that impossible."""
+    text = normalized(words)
+    weekend = re.search(r"周末|星期六.{0,5}星期天|\bweekends?\b", text)
+    strict = re.search(
+        r"(?:只能?|限|仅|必须|一定要|绝对|就限).{0,7}(?:周末|周六|星期六)|"
+        r"周末(?:限定|两天|以内|才有空|才行)|周六.{0,6}周日|"
+        r"平日|工作日|请假|调休|周一到周五|"
+        r"\b(?:only|strictly|must|no (?:time off|leave)|weekdays?|workdays?)\b",
+        text,
+    )
+    if strict or (prior and prior.query.max_weekdays == 0):
+        defaults.discard("around_weekend")
+        return query
+    if weekend:
+        defaults.add("around_weekend")
+    # Do not repeat an impossible limit inferred by the model on a later
+    # price-only refinement of the same long weekend.
+    if "around_weekend" in defaults and query.nights > 1 and query.max_weekdays == 0:
+        return query.model_copy(update={"max_weekdays": None})
+    return query
+
+
 def resolve(request, prior, words, facts, timezone, production):
     if request.action == "refresh":
         query, defaults = prior.query, set(prior.assumptions)
@@ -151,4 +174,5 @@ def resolve(request, prior, words, facts, timezone, production):
         normalized(words),
     ):
         query = query.model_copy(update={"fixed_dates": True})
+    query = weekend_preference(query, prior if request.action != "plan" else None, words, defaults)
     return query, defaults, origin, city, destinations

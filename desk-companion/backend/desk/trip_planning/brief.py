@@ -69,7 +69,7 @@ class TripRequest(StrictModel):
         ge=0,
         le=22,
         strict=True,
-        description="Maximum Mon-Fri dates away. Use 0 for weekends only or no leave. No assumptions about holidays.",
+        description="Hard limit on Mon-Fri dates away. 0 only if the caller expressly excludes weekdays. Leave null for a trip around a weekend.",
     )
     return_by: str | None = Field(
         None,
@@ -139,7 +139,8 @@ TOOL = {
         "and hotels, then compares total, time and quality. A destination alone is sufficient. "
         "Do not invent dates, party, nationality, origin or budget. Pass stated facts only. "
         "Use revise for changed constraints, price/time/comfort preferences, or a new date range on this plan. "
-        "If asked to use just a weekend, set max_weekdays 0 and one night unless a different duration was explicit. "
+        "Prefer dates around a weekend by default. For a long weekend or three nights, preserve the duration. "
+        "Only impose zero weekdays on an explicit weekends-only or no-leave restriction. "
         "Use return_by for deadlines on the return date, never interpret that as the takeoff time. "
         "Use show for status, select for a displayed package, flights or hotel only to open that component. "
         "Single-flight and hotel-only requests use their own tools. Do not use for sightseeing facts. "

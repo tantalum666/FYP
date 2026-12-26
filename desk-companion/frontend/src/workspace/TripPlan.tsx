@@ -44,6 +44,7 @@ type Itinerary = {
   travel_minutes: number;
   usable_minutes: number;
   rushed?: boolean;
+  weekdays: number;
   transfer_minutes: number;
   bag_kg?: number | null;
   stops: number;
@@ -617,6 +618,10 @@ function TripEvidence({
               {t("Travel dates", "出行日期")} · {flight.departure} →{" "}
               {flight.return_date} ·{" "}
               {t("Airport local times", "均为机场当地时间")}
+              {t(
+                `. Touches ${flight.weekdays} weekdays including landing day.`,
+                `。从出发到返程落地涉及 ${flight.weekdays} 个平日，按周一至周五计，含跨午夜抵达，未扣除公众假期。`,
+              )}
             </span>
             <span>
               {flight.outbound

@@ -58,6 +58,13 @@ class Trip:
         return self.fare["outbound"][-1]["destination"]
 
     @property
+    def weekdays(self):
+        zone = ZoneInfo(_zone(self.fare["outbound"][0]["origin"]))
+        first = self.out[0].astimezone(zone).date()
+        last = self.back[1].astimezone(zone).date()
+        return sum((first + i * DAY).weekday() < 5 for i in range((last - first).days + 1))
+
+    @property
     def hotel_score(self):
         hotel = self.hotel
         # Discount a high score with sparse reviews. Missing evidence adds no bonus.
@@ -97,6 +104,7 @@ class Trip:
             "usable_minutes": self.free,
             "transfer_minutes": TRANSIT_MINUTES.get(self.airport, 70),
             "rushed": self.free < self.travel,
+            "weekdays": self.weekdays,
             "bag_kg": self.fare.get("checked_bag_kg"),
             "awkward": bool(self.awkward),
             "hotel": {
