@@ -469,7 +469,7 @@ def recent_test_shop(turns):
     return False
 
 
-def catalogue_reply(view, message, *, start_at=None):
+def catalogue_reply(view, message, *, start_at=None, show_test=False):
     return {
         "kind": "real_shop_catalog",
         "mode": "local",
@@ -478,6 +478,7 @@ def catalogue_reply(view, message, *, start_at=None):
         "catalog_handle": {
             **{k: view[k] for k in ("token", "query", "observed_at", "expires")},
             **({"start_at": start_at} if start_at else {}),
+            **({"show_test": True} if show_test else {}),
         },
     }
 
@@ -504,10 +505,9 @@ def review_option(runtime, principal, chat, token, choice, zh):
         if not checked["test_checkout_available"]:
             return catalogue_reply(view, "请先核对商品的库存、数量和预算。" if zh else
                                    "Check availability, quantity and budget first.")
-        result = catalogue_reply(view, "请在所选商品下核对测试小计，再到 Shopify 开发店完成测试。" if zh else
-                                 "Review the test subtotal below the item and continue in the Shopify dev store.")
-        result["catalog_handle"]["show_test"] = True
-        return result
+        return catalogue_reply(view, "请在所选商品下核对测试小计，再到 Shopify 开发店完成测试。" if zh else
+                               "Review the test subtotal below the item and continue in the Shopify dev store.",
+                               show_test=True)
     if choice.action == "more":
         if not view["has_more"]:
             return catalogue_reply(view, "这一组已查完，可以换个关键词或规格。" if zh else
@@ -558,6 +558,7 @@ def review_option(runtime, principal, chat, token, choice, zh):
         elif offer["test_checkout_available"]:
             message = (f"第 {number} 款已核价，可以在这张卡里创建 Shopify 测试草稿。" if zh else
                        f"Option {number} is verified. Review its Shopify test draft here.")
+            return catalogue_reply(view, message, show_test=True)
         else:
             message = ("开发店仅支持单次测试 1 到 20 件正价商品。" if zh else
                        "Test checkout takes 1–20 units of an item with a positive price.")

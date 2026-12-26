@@ -618,18 +618,34 @@ class VoiceService:
                                     )
                                 turns.delivered(event.get("_turn_id"), event["id"], current)
                                 group = protocol.delivered_group(event, current)
-                                eligible = any(
-                                    dispatcher.current_result(call, value).get("error")
-                                    != "TOOL_CANCELLED"
-                                    for call, value in group
+                                break
+                        if not group:
+                            return True
+                        # Live can join a result to the end of a withheld acknowledgement.
+                        # Return the tool output promptly, but allow that phrase to drain
+                        # before requesting continuation. Never hold the microphone lock
+                        # here or extend the existing handoff deadline.
+                        waiting_for_phrase = isinstance(protocol, OpenAILiveProtocol) and protocol.drop_tail
+                        if waiting_for_phrase:
+                            with contextlib.suppress(TimeoutError):
+                                await asyncio.wait_for(
+                                    protocol.phrase_drained.wait(),
+                                    timeout=max(0.0, end - time.monotonic()),
                                 )
-                                if eligible and not protocol.cancel_requested:
-                                    response = {"type": "response.create"}
-                                    protocol.sent(response)
-                                    await asyncio.wait_for(
-                                        provider.send(json.dumps(response)), timeout=3
-                                    )
-                                return True
+                        async with provider_send_lock:
+                            if waiting_for_phrase and (
+                                turns.current is None or turns.current.id != event.get("_turn_id")
+                            ):
+                                return False
+                            eligible = any(
+                                dispatcher.current_result(call, value).get("error") != "TOOL_CANCELLED"
+                                for call, value in group
+                            )
+                            if eligible and not protocol.cancel_requested and protocol.response_idle.is_set():
+                                response = {"type": "response.create"}
+                                protocol.sent(response)
+                                await asyncio.wait_for(provider.send(json.dumps(response)), timeout=3)
+                            return True
                     async with provider_send_lock:
                         turns.delivered(event.get("_turn_id"), event["id"], result)
                         responses = protocol.result(event, result)
@@ -929,7 +945,7 @@ class VoiceService:
                             raise DomainError("VOICE_PROVIDER_ERROR", 502)
                         for event in protocol.events(data):
                             kind = event["type"]
-                            if kind == "fare_instruction":
+                            if kind in {"fare_instruction", "silent_delegation"}:
                                 await send_provider(event["wire"])
                                 continue
                             if (
@@ -1559,6 +1575,7 @@ class VoiceService:
                             **({"live_session": {
                                 "model": protocol.confirmed_model,
                                 "speech_eagerness": protocol.confirmed_eagerness,
+                                "silent_updates_confirmed": protocol.silent_acknowledgements,
                             }} if isinstance(protocol, OpenAILiveProtocol) else {}),
                             "failure": failure,
                             "turns": turns.history,

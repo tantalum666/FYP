@@ -57,7 +57,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.last_output = None
         self.last_voiced_audio = None
         self.has_silent_audio = False
-        self.drop_tail = False
+        self.phrase_drained = asyncio.Event()
+        self.phrase_drained.set()
         self.silent_samples = 0
         self.withheld_group = None
         self.last_input = None
@@ -71,6 +72,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.speech_eagerness = "medium"
         self.confirmed_model = None
         self.confirmed_eagerness = None
+        self.pending_acknowledgements = set()
+        self.silent_acknowledgements = 0
         self.voice_confirmed = None
 
     def greeting(self):
@@ -81,13 +84,17 @@ class OpenAILiveProtocol(RealtimeProtocol):
             f"Say exactly \"{words}\" once, then pause and listen."
         )
 
+    @property
+    def drop_tail(self):
+        return not self.phrase_drained.is_set()
+
     def withhold_phrase(self):
         """A tool receipt can arrive between two syllables of the same announcement."""
         self.withheld_group = self.input_group
         if self.has_silent_audio:
             # Live audio has no reliable utterance-end marker. On continuous
             # streams use an actual gap in PCM, independent of network stalls.
-            self.drop_tail = True
+            self.phrase_drained.clear()
             self.silent_samples = 0
             self.caption_group_open = False
             self.last_voiced_audio = None
@@ -120,11 +127,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
                        "and preserve requests for a real seller. A shopping search already includes comparison "
                        "evidence. Use that result directly. If only the quantity changes, keep the same product "
                        "and run one new search. Never ask for a screenshot of a list you just received. "
-                       "For a complete itinerary, call the flight tool "
-                       "before speaking. After the lookup starts or returns results, speak one complete short "
-                       "reply using the supplied spoken summary. Do not start a spoken preamble before the lookup. "
-                       "Speak the verified result and show the review in "
-                       "this chat. The owner confirms the displayed purchase on screen.")
+                       "For quotes, selections and checkout reviews, delegate before speaking. "
+                       "Skip the preamble. Once the tool returns, read its spoken summary once, "
+                       "then wait for the caller. A review on screen is not a payment or an order.")
         initial = list(self.initial_items)
         if self.wake_triggered:
             initial.append(
@@ -149,6 +154,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 },
                 "delegation": {
                     "type": "responses",
+                    "acknowledgement_delay_ms": 800,
                     "responses": {
                         "model": config.backend_model,
                         "reasoning": {"effort": "low"},
@@ -308,6 +314,12 @@ class OpenAILiveProtocol(RealtimeProtocol):
             if error.get("code") == "input_audio_rate_limit_exceeded":
                 code = "VOICE_INPUT_RATE_LIMITED"
             return [{"type": "error", "code": code}]
+        if kind == "session.thinking.appended":
+            marker = data.get("client_event_id")
+            if isinstance(marker, str) and marker in self.pending_acknowledgements:
+                self.pending_acknowledgements.remove(marker)
+                self.silent_acknowledgements += 1
+            return []
         if kind == "session.started":
             session = data.get("session", {})
             model = session.get("model")
@@ -362,7 +374,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 self.has_silent_audio = True
             if self.drop_tail:
                 if self.silent_samples >= 4800:  # 200 ms at 24 kHz
-                    self.drop_tail = False
+                    self.phrase_drained.set()
                 return []
             if quiet:
                 if (
@@ -402,7 +414,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 ):
                     if self.input_group is not None:
                         self.fare_speech.new_input()
-                        self.drop_tail = False
+                        self.phrase_drained.set()
                     self.input_group, self.input_words = group, ""
                     self.withheld_group = None
                 self.input_words = (self.input_words + text)[-500:]
@@ -455,11 +467,23 @@ class OpenAILiveProtocol(RealtimeProtocol):
         }:
             return []
         delegation = data.get("delegation_id")
+        result = []
         if kind == "response.created":
-            self.started_responses.add(event["response"]["id"])
+            response_id = event["response"]["id"]
+            first = response_id not in self.started_responses and delegation not in self.delegations
+            self.started_responses.add(response_id)
             if len(self.started_responses) > 12:
                 return [{"type": "error", "code": "ASSISTANT_TOOL_RETRY_LIMIT"}]
-            self.delegations[delegation] = event["response"]["id"]
+            self.delegations[delegation] = response_id
+            # A silent update cancels Live's pending auto-acknowledgement.
+            # Responses delegation accepts only a null delegation_id here.
+            if first and delegation and self.confirmed_model and not self.closing:
+                marker = uuid4().hex
+                self.pending_acknowledgements.add(marker)
+                result.append({"type": "silent_delegation", "wire": {
+                    "type": "session.thinking.append", "event_id": marker,
+                    "delegation_id": None, "content": "",
+                }})
         if kind in {
             "response.output_item.added",
             "response.output_item.done",
@@ -482,7 +506,6 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 self.received_backend_usage.add(event["response"].get("id"))
             event["type"] = "response.done"
             event.setdefault("response", {}).setdefault("status", kind.removeprefix("response."))
-        result = []
         for value in super().events(event):
             if self.closing and value["type"] != "usage":
                 continue

@@ -575,7 +575,7 @@ def test_an_unheard_acknowledgement_does_not_cancel_the_rest_of_a_spoken_trip():
     assert later["caption_group"] != first["caption_group"] and p.input_words == "换个话题"
 
 
-@pytest.mark.parametrize("late_tail", [False, True])
+@pytest.mark.parametrize("late_tail", [False, True, "continuous", "stop_during_gap"])
 def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, late_tail):
     from datetime import datetime, timezone
 
@@ -614,6 +614,22 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, 
                 if event["type"] == "session.start":
                     self.queue.put_nowait({"type": "session.started"})
                 elif event["type"] == "response.item.create":
+                    if late_tail in ("continuous", "stop_during_gap"):
+                        # 1.2 joins the result to a still-speaking acknowledgement
+                        # if response.create arrives before the first natural gap.
+                        self.queue.put_nowait(tail)
+                        self.awaiting_gap = True
+                        if late_tail == "stop_during_gap":
+                            asyncio.get_running_loop().call_later(0.02, client.queue.put_nowait, {"type": "stop"})
+                            return
+
+                        def quiet_gap():
+                            self.awaiting_gap = False
+                            for _ in range(11):
+                                self.queue.put_nowait(quiet)
+
+                        asyncio.get_running_loop().call_later(0.06, quiet_gap)
+                        return
                     if late_tail:
                         # The real tool returned between "我来" and "查查".
                         # One 20ms pause is insufficient to start a new phrase.
@@ -625,6 +641,13 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, 
                         self.queue.put_nowait(tail)
                         for _ in range(11):
                             self.queue.put_nowait(quiet)
+                    self.queue.put_nowait({
+                        "type": "session.output_transcript.delta", "delta": "我正在查航班。先查到的会显示在卡片上。",
+                        "start_ms": 1900, "end_ms": 2350,
+                    })
+                    self.queue.put_nowait(full)
+                elif event["type"] == "response.create" and late_tail in ("continuous", "stop_during_gap"):
+                    self.resumed_too_early = self.awaiting_gap
                     self.queue.put_nowait({
                         "type": "session.output_transcript.delta", "delta": "我正在查航班。先查到的会显示在卡片上。",
                         "start_ms": 1900, "end_ms": 2350,
@@ -668,6 +691,13 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, 
         owner = {"kind": "owner", "id": "owner", "session": runtime.store.create_owner_session()}
         principal = service.consume(service.ticket(owner)["ticket"])
         await asyncio.wait_for(service.run(client, principal, "zh"), timeout=6)
+        if late_tail == "stop_during_gap":
+            assert not hasattr(provider, "resumed_too_early")
+            assert not [m for m in client.messages if m["type"] == "audio"]
+            assert not service.active
+            return
+        if late_tail == "continuous":
+            assert not provider.resumed_too_early
         assert [m["audio"] for m in client.messages if m["type"] == "audio"] == [full["delta"]]
         card, = [m for m in client.messages if m["type"] == "flight_checkout"]
         spoken, = [m for m in client.messages if m["type"] == "transcript" and m["role"] == "user"]

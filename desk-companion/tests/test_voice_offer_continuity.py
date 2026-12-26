@@ -38,7 +38,7 @@ def test_voice_search_and_comparison_in_the_same_caption_share_one_list(catalog)
     assert not offer_review.spoken_offer(chat, group)
 
 
-async def spoken(runtime, owner, chat, words, calls):
+async def spoken(runtime, owner, chat, words, calls, *, expect_review=False):
     service = runtime.voice
     service.config = VoiceConfig(
         "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin"
@@ -95,13 +95,16 @@ async def spoken(runtime, owner, chat, words, calls):
     class Browser(Socket):
         async def send_json(self, event):
             await super().send_json(event)
+            if expect_review and event["type"] == "turn_review":
+                self.queue.put_nowait({"type": "stop"})
             if event["type"] in {
                 "catalogue_review",
                 "shopping_checkout",
                 "flight_checkout",
                 "hotel_checkout",
             }:
-                self.queue.put_nowait({"type": "stop"})
+                if not expect_review:
+                    self.queue.put_nowait({"type": "stop"})
 
     browser = Browser(when_ready=speak)
     service.connector = lambda *args, **kwargs: provider
@@ -123,6 +126,9 @@ async def spoken(runtime, owner, chat, words, calls):
         }
     ]
     assert len(cards) == 1, browser.messages
+    if expect_review:
+        assert [e["turn_id"] for e in browser.messages if e["type"] == "turn_review"] == [1]
+        assert next(i for i, e in enumerate(browser.messages) if e["type"] == "turn_review") > browser.messages.index(cards[0])
     intake = next(
         event
         for event in browser.messages
@@ -181,7 +187,7 @@ def test_voice_uses_real_catalogue_then_rechecks_the_same_selection(catalog):  #
     assert "checkout_url" not in json.dumps(follow)
 
 
-@pytest.mark.parametrize("call", ["repeat_number", "same_search", "conflict", "new_quantity"])
+@pytest.mark.parametrize("call", ["repeat_number", "same_search", "conflict", "new_quantity", "test_first"])
 def test_spoken_switch_to_shopify_test_uses_the_checked_offer(catalog, call):  # noqa: F811
     from desk.shopify_development import DevStore
     from test_shopify_development import ACCOUNT, Shopify
@@ -195,16 +201,23 @@ def test_spoken_switch_to_shopify_test_uses_the_checked_offer(catalog, call):  #
     shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
     query = {"query": "plain short sleeve T-shirt", "quantity": 1, "country": "HK",
              "currency": "HKD", "color": "Pure White", "size": "XL"}
+    if call == "test_first":
+        query["test_checkout"] = True
     result, path, scope = original(client, query)
     chat = scope["conversation_id"]
-    assert client.get(path + "/choices/1", params=scope).json()["guest_checkout_available"]
-    if call in {"same_search", "new_quantity"}:
+    if call != "test_first":
+        assert client.get(path + "/choices/1", params=scope).json()["guest_checkout_available"]
+    if call == "test_first":
+        tool = ("review_current_offer", {"action": "inspect", "category": "product", "number": 1})
+    elif call in {"same_search", "new_quantity"}:
         tool = ("public_shop_search", {**query, "test_checkout": True,
                                       "quantity": 2 if call == "new_quantity" else 1})
     else:
         tool = ("review_current_offer", {"action": "test_checkout", "category": "product",
                                          "number": 2 if call == "conflict" else 1})
-    follow = asyncio.run(spoken(runtime, principal, chat, "那就用测试卡,帮我模拟付款吧", [tool]))
+    words = "选第一款吧" if call == "test_first" else "那就用测试卡,帮我模拟付款吧"
+    follow = asyncio.run(spoken(runtime, principal, chat, words, [tool],
+                                expect_review=call in {"repeat_number", "same_search", "test_first"}))
     handle = follow["catalog_handle"]
     assert handle["query"]["test_checkout"] is True and not test_store.writes
     if call == "new_quantity":

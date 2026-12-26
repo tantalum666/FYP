@@ -263,7 +263,7 @@ class VoiceTurns:
                 self._allow_read_progress(turn, self.cutoff)
             proposal = result.get("proposal")
             if (isinstance(proposal, dict) and isinstance(proposal.get("id"), str)) or (
-                name in {"review_current_offer", "flight_purchase_review"}
+                name in {"review_current_offer", "flight_purchase_review", "public_shop_search"}
                 and result.get("review_ready") is True and result.get("state") == "review"
             ):
                 turn.review_ready = True

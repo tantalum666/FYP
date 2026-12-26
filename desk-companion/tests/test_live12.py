@@ -11,12 +11,35 @@ from desk.app import create_app
 from desk.openai_live import OPENAI_LIVE_ENDPOINT, OpenAILiveProtocol
 from desk.store import DomainError
 from desk.voice import VoiceConfig
+from desk.voice_turns import VoiceTurns
 from desk.workspace_data import PreferencesUpdate
 from voice_fixtures import Provider, Socket
 
 
 def live():
     return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin")
+
+
+@pytest.mark.parametrize("tool", ["review_current_offer", "public_shop_search"])
+def test_verified_test_panel_ends_wait_even_if_live_stops_after_the_preamble(tool):
+    now = [0.0]
+    turns = VoiceTurns(clock=lambda: now[0])
+    turns.continuous_speech = True
+    turns.transcript("那就用测试卡吧")
+    turns.end(750)
+    turns.audio()
+    turns.tool("test", tool)
+    turns.delivered(1, "test", {"review_ready": True, "state": "review", "saved": False})
+    assert turns.review_waiting(1) == {"type": "turn_review", "turn_id": 1}
+    now[0] = 61
+    assert turns.poll() is None
+    assert turns.current.post_tool_played_ms is None
+    assert not turns.current.progress_at
+    turns.tool("different", tool)
+    turns.delivered(1, "different", {"state": "offers", "saved": False})
+    assert not turns.review_waiting(1)
+    now[0] = 130
+    assert turns.poll()["code"] == "VOICE_TURN_TIMEOUT"
 
 
 @pytest.mark.parametrize("stored", ["", "gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"])
@@ -62,6 +85,36 @@ def test_unconfirmed_model_or_mismatched_timing_is_not_reported_as_applied():
     assert p.confirmed_model is None and p.confirmed_eagerness is None
     p.events({"type": "session.started"})
     assert p.confirmed_model is None and p.confirmed_eagerness is None
+
+
+def test_live_uses_one_silent_update_for_a_responses_delegation_not_its_continuations():
+    p = OpenAILiveProtocol()
+    config = p.setup(live(), "fixture")["session"]
+    assert config["delegation"]["acknowledgement_delay_ms"] == 800
+    p.events({"type": "session.started", "session": config})
+
+    def created(delegation, response):
+        events = p.events({"type": "response.event", "delegation_id": delegation,
+                           "event": {"type": "response.created", "response": {"id": response}}})
+        if not p.closing:
+            assert events[-1] == {"type": "state", "state": "thinking"}
+        return [event for event in events if event["type"] == "silent_delegation"]
+
+    event, = created("first", "one")
+    wire = event["wire"]
+    assert event["type"] == "silent_delegation"
+    assert wire["type"] == "session.thinking.append" and wire["content"] == ""
+    assert wire["delegation_id"] is None
+    assert not created("first", "one")
+    assert not created("first", "two")
+    assert not p.events({"type": "session.thinking.appended", "client_event_id": "unrelated"})
+    assert p.silent_acknowledgements == 0
+    assert not p.events({"type": "session.thinking.appended", "client_event_id": wire["event_id"]})
+    assert not p.events({"type": "session.thinking.appended", "client_event_id": wire["event_id"]})
+    assert p.silent_acknowledgements == 1
+    assert created("second", "three")[0]["wire"]["event_id"] != wire["event_id"]
+    p.closing = True
+    assert not created("third", "four")
 
 
 def test_timing_preference_survives_old_clients_and_cannot_change_during_replay(tmp_path):
@@ -115,6 +168,8 @@ def test_service_sends_saved_timing_and_records_only_acknowledged_configuration(
         assert runtime.data.preferences()["speech_eagerness"] == "high"
         with runtime.store.connection() as db:
             receipt = json.loads(db.execute("SELECT details FROM records WHERE action='voice_session'").fetchone()[0])
-        assert receipt["live_session"] == {"model": "gpt-live-1.2", "speech_eagerness": "low"}
+        assert receipt["live_session"] == {
+            "model": "gpt-live-1.2", "speech_eagerness": "low", "silent_updates_confirmed": 0,
+        }
 
     asyncio.run(run())

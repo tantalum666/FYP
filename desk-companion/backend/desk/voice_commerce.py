@@ -162,11 +162,19 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
                         spoken = hkd.present_text(sentence, spoken=lang == "zh")
             event = {"type": "flight_checkout", "live_flight_checkout": row}
         elif reply.get("hotel_checkout"):
-            event = {"type": "hotel_checkout", "hotel_checkout": reply["hotel_checkout"]}
+            row = reply["hotel_checkout"]
+            event = {"type": "hotel_checkout", "hotel_checkout": row}
         else:
             event = {"type": "catalogue_review"}
-            if reply.get("catalog_handle"):
-                event["catalog_handle"] = reply["catalog_handle"]
+            if handle:
+                event["catalog_handle"] = handle
+                # Only the checked, owner-scoped test panel is a handoff.
+                # A catalogue, an expired handle or a conflicting selection is not.
+                if (view and handle.get("show_test") and view["query"].get("test_checkout")
+                        and (view.get("checked_offer") or {}).get("test_checkout_available")):
+                    row = {"state": "review"}
+                    spoken = ("已切换到测试付款，请在卡片上核对商品和小计。" if lang == "zh" else
+                              "Test checkout is ready. Check the item and subtotal on the card.")
     elif tool == "hotel_rate_search":
         from .assistant import AssistantMessage
 
@@ -221,7 +229,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     return {**event, "message": sentence, "conversation_id": chat.id}, {
-        "review_ready": True,
+        "review_ready": row["state"] == "review",
         "spoken_summary": spoken,
         **({"verified_test_fare_minor": fare["minor"]} if fare else {}),
         "state": row["state"],
