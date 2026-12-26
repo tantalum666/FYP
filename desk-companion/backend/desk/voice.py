@@ -1464,6 +1464,28 @@ class VoiceService:
                                 or (turns.current.needs_tool and not turns.current.tool_delivered)
                             )
                             group = None if blocked_group else protocol.poll()
+                            if (
+                                not blocked_group
+                                and not group
+                                and protocol.trip_readback
+                                and turns.capture_turn_id is None
+                            ):
+                                async with provider_send_lock:
+                                    if (cue := protocol.missed_trip_reply(turns.current)) and (
+                                        conversation
+                                        and self.conversations.entries.get(conversation.id)
+                                        is conversation
+                                        and self.principal_valid(principal)
+                                        and history_current()
+                                        and self.runtime.personal_context.visible(principal)
+                                        and not self.forget_session.is_set()
+                                        and not client_gone.is_set()
+                                    ):
+                                        await asyncio.wait_for(
+                                            provider.send(json.dumps(cue, ensure_ascii=False)),
+                                            timeout=3,
+                                        )
+                                        protocol.trip_readback_requests += 1
                             if group:
                                 assistant_text = ""
                                 await deliver_provider(
@@ -1680,6 +1702,8 @@ class VoiceService:
                                 "model": protocol.confirmed_model,
                                 "speech_eagerness": protocol.confirmed_eagerness,
                                 "silent_updates_confirmed": protocol.silent_acknowledgements,
+                                **({"trip_readback_requests": protocol.trip_readback_requests}
+                                   if protocol.trip_readback_requests else {}),
                                 **({"unspoken_reviews": protocol.fare_speech.unspoken_reviews,
                                     "review_notices": protocol.fare_speech.review_notices}
                                    if protocol.fare_speech.unspoken_reviews else {}),

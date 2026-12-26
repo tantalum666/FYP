@@ -61,6 +61,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.phrase_drained.set()
         self.silent_samples = 0
         self.withheld_group = None
+        self.trip_readback = None
+        self.trip_readback_requests = 0
         self.last_input = None
         self.backend_finished_at = 0
         self.provider_paused = False
@@ -231,6 +233,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         }
 
     def result(self, call, value):
+        self.trip_readback = None
         spoken = speech_result(value)
         price = None
         review = None
@@ -255,26 +258,89 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
-        if call.get("name")=="plan_trip" and (trip:=value.get("current_trip")) and self.confirmed_model:
+        if (
+            call.get("name") == "plan_trip"
+            and (trip := value.get("current_trip"))
+            and self.confirmed_model
+        ):
             # A follow-up can reorder the list. Tell Live the current ranking
             # immediately, before the delegation's next response can arrive.
             # Only desk-generated scalars are needed. Exclude dates of busy
             # days, free-form hotel descriptions and supplier identifiers.
-            number,stops=trip["number"],trip["stops"]
-            amount=hkd.amount(trip["price_minor"])
+            number, stops = trip["number"], trip["stops"]
+            amount = hkd.amount(trip["price_minor"])
             if amount and type(number) is int and type(stops) is int:
-                state="Already selected" if trip["selected"] else "Recommended"
-                source="Sandbox estimate" if trip["sandbox"] else "Estimate"
-                responses.append({
-                    "type":"session.thinking.append", "event_id":uuid4().hex,"delegation_id":None,
-                    "content":(f"New comparison supersedes every previous option number. {state} option "
-                               f"{number}, {stops} connections. {source} {amount['display']}. Nothing booked."),
-                })
+                state = "Already selected" if trip["selected"] else "Recommended"
+                source = "Sandbox estimate" if trip["sandbox"] else "Estimate"
+                if self.input_group is not None and call.get("_quote_group") == self.input_group:
+                    # A short acknowledgement can run straight into the real
+                    # answer, leaving both inside the same suppressed phrase.
+                    # Arm one readback of desk-generated facts only.
+                    if self.language == "zh" or hkd.chinese(self.input_words):
+                        choice = "已选" if trip["selected"] else "推荐"
+                        route = "往返直飞" if not stops else f"往返共中转{stops}次"
+                        label = "沙盒试算" if trip["sandbox"] else "查询估价"
+                        line = f"{choice}第{number}套，{route}，{label}{amount['spoken_zh']}，还没预订。"
+                    else:
+                        line = f"{state} option {number}. {source} {amount['display']}. Nothing booked."
+                    self.trip_readback = (
+                        call.get("_turn_id"),
+                        self.input_sequence,
+                        self.clock(),
+                        line,
+                    )
+                responses.append(
+                    {
+                        "type": "session.thinking.append",
+                        "event_id": uuid4().hex,
+                        "delegation_id": None,
+                        "content": (
+                            f"New comparison supersedes every previous option number. {state} option "
+                            f"{number}, {stops} connections. {source} {amount['display']}. Nothing booked."
+                        ),
+                    }
+                )
         if price:
             self.fare_speech.remember(price, "Nuitée 测试总价为 " if review else "Kiwi.com 报价为 ")
             if hkd.chinese(self.input_words) or (not self.input_words and self.language == "zh"):
                 responses.append(self.fare_instruction(review))
         return responses
+
+    def missed_trip_reply(self, turn):
+        if not self.trip_readback:
+            return None
+        turn_id, sequence, at, line = self.trip_readback
+        now = self.clock()
+        if (
+            turn is None
+            or turn.id != turn_id
+            or sequence != self.input_sequence
+            or turn.first_received_ms is not None
+            or turn.assistant_words_received
+            or self.closing
+            or self.cancel_requested
+            or self.provider_paused
+            or self.fare_speech.expected
+            or self.withheld_group != self.input_group
+            or (turn.wait_until is not None and now >= turn.wait_until)
+        ):
+            self.trip_readback = None
+            return None
+        if (
+            self.drop_tail
+            or turn.pending
+            or not turn.tool_delivered
+            or not self.response_idle.is_set()
+            or self.silent_samples < 24000
+            or self.backend_finished_at <= at
+            or now - self.backend_finished_at < 2
+        ):
+            return None
+        self.trip_readback = None
+        return self.spoken_instruction(
+            "Only the card reached the caller. Read this short summary once now and then listen. "
+            "Do not call tools or repeat any action.\n" + line
+        )
 
     def usage_snapshot(self):
         return {

@@ -138,44 +138,59 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     if tool == "plan_trip":
         reply = runtime.trip_plans.reply(
-            principal, chat, runtime.trip_plans.intent(words,chat,voice_turn) or
-            TripRequest.model_validate(result["trip_request"]), words, lang,
+            principal,
+            chat,
+            runtime.trip_plans.intent(words, chat, voice_turn)
+            or TripRequest.model_validate(result["trip_request"]),
+            words,
+            lang,
             voice_turn=voice_turn,
         )
         sentence = spoken = reply["message"]
-        row = {"state":reply["kind"]}
+        row = {"state": reply["kind"]}
         if card := reply.get("trip_plan"):
             if card["options"]:
-                index = (card["selected"] or 1)-1
+                index = (card["selected"] or 1) - 1
                 option = card["options"][index]
-                current_trip = {
-                    "number":index+1,"selected":bool(card["selected"]),"stops":option["stops"],
-                    "price_minor":option["total_minor"],"sandbox":card["environment"]=="sandbox",
-                }
-                mode = "沙盒估算" if card["environment"]=="sandbox" else "查询估价"
-                if lang=="zh":
-                    day=option["departure"]
+                if card["google"] not in {"unavailable", "reconnect"}:
+                    current_trip = {
+                        "number": index + 1,
+                        "selected": bool(card["selected"]),
+                        "stops": option["stops"],
+                        "price_minor": option["total_minor"],
+                        "sandbox": card["environment"] == "sandbox",
+                    }
+                mode = "沙盒估算" if card["environment"] == "sandbox" else "查询估价"
+                if lang == "zh":
+                    day = option["departure"]
                     direct = "来回直飞" if not option["stops"] else f"往返中转{option['stops']}次"
-                    amount=hkd.amount(option["total_minor"])
+                    amount = hkd.amount(option["total_minor"])
                     if amount:
                         day_label = f"{int(day[5:7])}月{int(day[8:])}日"
-                        intro = ("改期备选" if "alternative" in card["assumptions"] else
-                                 "已看过日历，" if card["google"]=="checked" else "")
-                        spoken = (f"已选当前第{index+1}套，{direct}，{mode}{amount['spoken_zh']}，尚未预订。"
-                                  if card["selected"] else
-                                  f"{intro}{day_label}去{card['city']}，{direct}，{mode}机酒{amount['spoken_zh']}。")
+                        intro = (
+                            "改期备选"
+                            if "alternative" in card["assumptions"]
+                            else "已看过日历，"
+                            if card["google"] == "checked"
+                            else ""
+                        )
+                        spoken = (
+                            f"已选当前第{index + 1}套，{direct}，{mode}{amount['spoken_zh']}，尚未预订。"
+                            if card["selected"]
+                            else f"{intro}{day_label}去{card['city']}，{direct}，{mode}机酒{amount['spoken_zh']}。"
+                        )
                         if option["rushed"]:
                             spoken += "这趟在路上的时间会比玩得久。"
-                        if card["google"]=="reconnect":
+                        if card["google"] == "reconnect":
                             spoken += "请先重新连接Google日历。"
-                        elif card["google"]=="unavailable":
+                        elif card["google"] == "unavailable":
                             spoken += "Google日历还没核实。"
         if view := reply.get("live_flight_checkout"):
-            event = {"type":"flight_checkout", "live_flight_checkout":view}
+            event = {"type": "flight_checkout", "live_flight_checkout": view}
         elif view := reply.get("hotel_checkout"):
-            event = {"type":"hotel_checkout", "hotel_checkout":view}
+            event = {"type": "hotel_checkout", "hotel_checkout": view}
         else:
-            event = {"type":"trip_plan", "trip_plan":reply.get("trip_plan")}
+            event = {"type": "trip_plan", "trip_plan": reply.get("trip_plan")}
         if reply.get("trip_parent"):
             event["trip_parent"] = reply["trip_parent"]
     elif tool == "price_alert_status":
