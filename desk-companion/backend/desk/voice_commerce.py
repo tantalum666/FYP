@@ -170,6 +170,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
                         intro = (
                             "改期备选"
                             if "alternative" in card["assumptions"]
+                            else "日期要改到"
+                            if "date_change" in card["assumptions"]
                             else "已看过日历，"
                             if card["google"] == "checked"
                             else ""

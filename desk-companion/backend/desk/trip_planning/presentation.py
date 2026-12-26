@@ -186,6 +186,12 @@ def present(plan, zh):
                 if zh
                 else f"The original {q.departure:%d %b} trip conflicts. These are later alternatives. "
             ) + message
+        elif "date_change" in plan.assumptions and not selected:
+            message = (
+                "新方案的日期也变了。"
+                if zh
+                else "The new recommendation changes the travel dates. "
+            ) + message
         elif "around_weekend" in plan.assumptions and best.weekdays:
             message += (
                 f"算到落地当天，涉及 {best.weekdays} 个平日。"

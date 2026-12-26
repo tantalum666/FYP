@@ -480,6 +480,16 @@ class TripPlans:
             busy = replace(busy, spans=tuple(set(busy.spans + current)))
             options, stats = compare(batches, query, busy, self.store.clock())
             if options:
+                if (
+                    request.action == "revise"
+                    and prior.options
+                    and not request.departure
+                    and not request.earliest
+                    and locate(prior.query.destination)[0] == city
+                ):
+                    before = prior.options[(prior.focused or prior.selected or 1) - 1][0]
+                    if before.batch.window != options[0][0].batch.window:
+                        defaults.add("date_change")
                 expires = min(
                     expires, *(datetime.fromisoformat(o.fare["expires_at"]) for o, _ in options)
                 )

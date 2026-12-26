@@ -143,6 +143,7 @@ TOOL = {
         "Only impose zero weekdays on an explicit weekends-only or no-leave restriction. "
         "Use return_by for deadlines on the return date, never interpret that as the takeoff time. "
         "Use show for status, select for a displayed package, flights or hotel only to open that component. "
+        "Select by action and number alone. Never repeat criteria or the environment when selecting. "
         "Single-flight and hotel-only requests use their own tools. Do not use for sightseeing facts. "
         "No booking, changes to the calendar or payment. Sandbox prices must be identified as examples."
     ),
@@ -278,7 +279,7 @@ def local_request(words, prior=False, today=None):
         ):
             return TripRequest(action="refresh")
         if m := re.fullmatch(
-            r"(?:嗯|那|就|要|选|选择|用|看看|我选|我想看|帮我选|方案|\s)*(?:第)?([123一二三两])(?:套|个|种|组|号|项)?(?:方案)?(?:吧|呢|的)?",
+            r"(?>嗯|好的|好|那|就|要|选择|选|用|看看|我想看|我|帮我选|方案|[\s,])*(?:第)?([123一二三两])(?:套|个|种|组|号|项)?(?:方案)?(?:吧|呢|的)?",
             text,
         ):
             return TripRequest(action="select", number=read_count(m[1]))

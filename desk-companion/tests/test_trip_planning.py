@@ -866,3 +866,17 @@ def test_strict_weekend_stays_strict_until_the_owner_changes_the_night_count(wor
     shorter = world.plan("换成一晚")
     assert shorter["nights"] == 1 and shorter["max_weekdays"] == 0
     assert shorter["options"] and not any(option["weekdays"] for option in shorter["options"])
+
+
+def test_cheaper_reordering_cannot_hide_a_change_of_week(world):
+    card = world.plan()
+    later = next(o for o in card["options"] if o["tag"] == "dates")
+    selected = world.plan(
+        "选择其他日期", control={"id": card["id"], "action": "select", "number": later["number"]}
+    )
+    assert selected["selected"] == later["number"]
+    updated = world.send("便宜点")
+    assert updated["trip_plan"]["options"][0]["departure"] != later["departure"]
+    assert "日期也变了" in updated["message"]
+    assert "date_change" in updated["trip_plan"]["assumptions"]
+    assert "date_change" not in world.plan("时间优先")["assumptions"]

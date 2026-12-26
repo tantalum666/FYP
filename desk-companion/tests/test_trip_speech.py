@@ -185,3 +185,149 @@ def test_recovery_cannot_replay_a_superseded_or_spoken_summary(condition):
         assert cue and "已选第2套" in cue["content"] and not p.missed_trip_reply(t)
     else:
         assert cue is None
+
+
+@pytest.mark.parametrize("late_call", [False, True])
+def test_bare_wish_always_produces_a_trip_even_without_delegation(world, late_call):  # noqa: F811
+    async def run():
+        service = world.rt.voice
+        service.config = VoiceConfig(
+            "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin"
+        )
+
+        class Live(Provider):
+            async def send(self, raw):
+                msg = json.loads(raw)
+                self.sent.append(msg)
+                if msg["type"] == "session.start":
+                    self.queue.put_nowait(
+                        {"type": "session.started", "session": {"model": "gpt-live-1.2"}}
+                    )
+                if msg["type"] == "session.close":
+                    self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 4}})
+                if msg["type"] == "session.instructions.append":
+                    if late_call:
+                        for event in (
+                            delegated("created", response={"id": "later"}),
+                            delegated(
+                                "function_call_arguments.done",
+                                name="plan_trip",
+                                arguments='{"destination":"Tokyo"}',
+                                call_id="real",
+                                response_id="later",
+                            ),
+                            done("later"),
+                        ):
+                            self.queue.put_nowait(event)
+                    else:
+                        self.queue.put_nowait(audio(b"\x12\x01" * 480))
+                if msg["type"] == "response.create" and late_call:
+                    self.queue.put_nowait(audio(b"\x12\x01" * 480))
+
+        upstream = Live()
+
+        def speak():
+            for event in [
+                heard("我想去东京玩"),
+                delegated("created", response={"id": "advice"}),
+                delegated("output_text.done", text="Just visit a theme park"),
+                done("advice"),
+                audio(bytes(9600)),
+                audio(b"\x19\x03" * 480),
+                {"type": "session.output_transcript.delta", "delta": "generic tips"},
+                audio(bytes(48000)),
+            ]:
+                upstream.queue.put_nowait(event)
+
+        class Browser(Socket):
+            async def send_json(self, event):
+                await super().send_json(event)
+                if event["type"] in ("audio", "error"):
+                    self.queue.put_nowait({"type": "stop"})
+
+        browser = Browser(when_ready=speak)
+        service.connector = lambda *a, **kw: upstream
+        principal = service.consume(service.ticket(world.owner)["ticket"])
+        await asyncio.wait_for(service.run(browser, principal, "zh"), timeout=9)
+        assert not any(item["type"] == "error" for item in browser.messages)
+        assert "generic tips" not in str(browser.messages)
+        [card] = [item["trip_plan"] for item in browser.messages if item["type"] == "trip_plan"]
+        assert card["google"] == "checked" and card["options"]
+        assert [e["audio"] for e in browser.messages if e["type"] == "audio"] == [
+            audio(b"\x12\x01" * 480)["delta"]
+        ]
+        [spoken] = [e for e in upstream.sent if e["type"] == "session.instructions.append"]
+        assert "东京" in spoken["content"] and "沙盒" in spoken["content"]
+        assert [
+            e["item"]["call_id"] for e in upstream.sent if e["type"] == "response.item.create"
+        ] == (["real"] if late_call else [])
+        assert len(world.google) == 1 and len(world.legs) == 4 and len(world.hotels) == 2
+        assert not world.seller.orders and not world.seller.prebooks
+
+    asyncio.run(run())
+
+
+def test_a_partial_or_withdrawn_wish_never_runs_a_late_read():
+    from desk.trip_planning.spoken import SpokenTrip
+    from types import SimpleNamespace
+
+    now = [60.0]
+    ctx = SpokenTrip()
+    protocol = OpenAILiveProtocol(clock=lambda: now[0])
+    protocol.classroom_quotes = {"plan_trip"}
+    voice = VoiceTurns(clock=lambda: now[0])
+    turn = voice.start()
+    chat = SimpleNamespace(items=[], attachment_ids=[])
+    protocol.events(heard("我想去东京玩"))
+    voice.transcript(protocol.input_words)
+    assert ctx.observe(protocol, chat, "voice", False, turn)
+    now[0] += 0.4
+    assert not ctx.due(voice, protocol)
+    protocol.events(heard("，但别看日历"))
+    assert not ctx.observe(protocol, chat, "voice", False, turn)
+    now[0] += 2
+    assert not ctx.due(voice, protocol)
+    protocol.input_words = "我想去东京玩"
+    assert not ctx.observe(protocol, chat, "voice", True, turn)
+    assert ctx.observe(protocol, chat, "voice", False, turn)
+    voice.capture_started()
+    assert not ctx.due(voice, protocol)
+    voice.capture_ended(400)
+    voice.confirmed_interruption()
+    assert not ctx.due(voice, protocol)
+
+
+def test_late_clause_prevents_the_previous_card_and_frees_the_turn():
+    from types import SimpleNamespace
+    from desk.trip_planning.spoken import SpokenTrip
+
+    now = [5.0]
+    protocol = OpenAILiveProtocol(clock=lambda: now[0])
+    protocol.classroom_quotes = {"plan_trip"}
+    trips = SpokenTrip()
+    voice = VoiceTurns(clock=lambda: now[0])
+    chat = SimpleNamespace(items=[], attachment_ids=[])
+    protocol.events(heard("我想去东京玩"))
+    voice.transcript(protocol.input_words)
+    assert trips.observe(protocol, chat, "session", False, voice.current)
+    now[0] += 2
+    local = trips.due(voice, protocol)
+    assert local
+    voice.tool(local["id"], "plan_trip")
+    protocol.events(heard("，这句话用英语怎么说"))
+    trips.supersede(voice)
+    voice.transcript(protocol.input_words)
+    assert not trips.observe(protocol, chat, "session", False, voice.current)
+    assert not voice.current.pending and not voice.current.needs_tool
+    assert not trips.applies(local, protocol, voice)
+    assert not trips.delivered(local, {"spoken_summary": "old option"}, voice, protocol)
+    assert not trips.announcement(voice, protocol)
+
+
+@pytest.mark.parametrize("words", ["那我就选第一套方案吧", "好，选第一套", "嗯，第一套吧"])
+def test_spoken_selection_is_bound_to_the_latest_number(world, words):  # noqa: F811
+    world.plan()
+    current = world.plan("想便宜一点，看看更省钱的方案。")
+    card = world.plan(words)
+    assert card["selected"] == 1 and card["options"][0] == current["options"][0]
+    assert not world.model.requests and not world.seller.prebooks

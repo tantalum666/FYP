@@ -71,6 +71,7 @@ def merge(query, prior):
     )
     assumptions -= {"memory_" + key for key in changes}
     assumptions.discard("alternative")
+    assumptions.discard("date_change")
     if query.nights:
         assumptions.discard("shorter")
     if query.clear_budget:
@@ -120,6 +121,7 @@ def resolve(request, prior, words, facts, timezone, production):
     if request.action == "refresh":
         query, defaults = prior.query, set(prior.assumptions)
         defaults.discard("alternative")
+        defaults.discard("date_change")
     else:
         query, defaults = merge(request, prior)
     if request.action == "plan":

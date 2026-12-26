@@ -359,6 +359,8 @@ class VoiceService:
         instructions += draft_context(self.runtime, principal["kind"] == "owner")
         instructions += self.runtime.permissions.instructions(principal)
         from . import offer_review, voice_commerce
+        from .trip_planning.spoken import SpokenTrip
+        spoken_trip = SpokenTrip()
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
@@ -368,7 +370,8 @@ class VoiceService:
                                  "For a plan_trip result return only its spoken_summary. All comparisons are "
                                  "on screen. Never ask for dates after a successful comparison, add suggestions, "
                                  "or call a second tool for the same request. A selection refers to the most "
-                                 "recent ordering. Once selected, do not ask which one or repeat an old amount.")
+                                 "recent ordering. Once selected, do not ask which one or repeat an old amount. "
+                                 "A cheaper proposal may change the dates. Do not claim that dates stayed the same.")
                 instructions += (" The owner can ask for a private shopping or flight quote in this conversation. "
                                  "For ordinary hotel searches, use hotel_rate_search through Nuitée. Keep the "
                                  "same hotel and test or live environment as the traveller supplies stay details. "
@@ -621,6 +624,10 @@ class VoiceService:
                         )
 
                 async def send_tool_result(event, result):
+                    if event.get("_desk_trip"):
+                        # No cloud tool was called. Never submit a made-up call ID to the provider.
+                        turns.delivered(event["_turn_id"], event["id"], result)
+                        return spoken_trip.delivered(event, result, turns, protocol)
                     # An interruption can arrive while the client notification or
                     # a prior provider send is blocked. Check at each send boundary
                     # and never restart a cancelled realtime response.
@@ -1157,11 +1164,28 @@ class VoiceService:
                                             words = protocol.input_words
                                         expects_fare_lookup = False
                                         if isinstance(protocol, OpenAILiveProtocol) and protocol.classroom_quotes and "live_flight_search" in protocol.classroom_quotes:
-                                            expects_fare_lookup = voice_commerce.expects_flight_read(
-                                                conversation, words, (session_id, group)
+                                            expects_fare_lookup = (
+                                                voice_commerce.expects_flight_read(
+                                                    conversation, words, (session_id, group)
+                                                )
                                             )
-                                        turns.transcript(words, visual_context=image_count > 0,
-                                                         expects_fare_lookup=expects_fare_lookup)
+                                        spoken_trip.supersede(turns)
+                                        turns.transcript(
+                                            words,
+                                            visual_context=image_count > 0,
+                                            expects_fare_lookup=expects_fare_lookup,
+                                        )
+                                        if isinstance(
+                                            protocol, OpenAILiveProtocol
+                                        ) and spoken_trip.observe(
+                                            protocol,
+                                            conversation,
+                                            session_id,
+                                            image_count > 0,
+                                            turns.current,
+                                        ):
+                                            turns.current.needs_tool = True
+                                            turns.current.progress_at = None
                                     if conversation and event.get("final") and not isinstance(protocol, OpenAILiveProtocol):
                                         conversation.append("user", event.get("text", ""))
                                 else:
@@ -1229,11 +1253,24 @@ class VoiceService:
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
-                                if ("plan_trip" in (dispatcher.classroom_quotes or ())
-                                        and event["name"] in {"plan_trip","hotel_rate_search","live_flight_search",
-                                                              "review_current_offer","browser_research_draft"}
-                                        and (trip := self.runtime.trip_plans.intent(
-                                            words,conversation,(session_id,caption)))):
+                                if (
+                                    "plan_trip" in (dispatcher.classroom_quotes or ())
+                                    and event["name"]
+                                    in {
+                                        "plan_trip",
+                                        "hotel_rate_search",
+                                        "live_flight_search",
+                                        "review_current_offer",
+                                        "browser_research_draft",
+                                        "calendar_query",
+                                        "read_public_page",
+                                    }
+                                    and (
+                                        trip := self.runtime.trip_plans.intent(
+                                            words, conversation, (session_id, caption)
+                                        )
+                                    )
+                                ):
                                     event = {**event, "name":"plan_trip",
                                              "arguments":trip.model_dump_json(exclude_none=True)}
                                 elif dispatcher.classroom_quotes and event["name"] in {
@@ -1390,11 +1427,23 @@ class VoiceService:
                             if grounded is not None:
                                 result.clear()
                                 result.update(grounded)
-                        if any(result.get(field) for field in voice_commerce.QUOTE_RESULTS):
+                        shared_trip = (
+                            spoken_trip.shared(event, protocol, turns)
+                            if result.get("trip_request")
+                            else None
+                        )
+                        if shared_trip:
+                            result.clear()
+                            result.update(shared_trip)
+                        elif any(result.get(field) for field in voice_commerce.QUOTE_RESULTS):
                             from hashlib import sha256
                             key = "voice/" + sha256((session_id + event["id"]).encode()).hexdigest()
                             caption_group = event.get("_quote_group")
                             try:
+                                if event.get("_desk_trip") and not spoken_trip.applies(
+                                    event, protocol, turns
+                                ):
+                                    raise DomainError("TOOL_CANCELLED", 409)
                                 requested_words = event.get("_quote_words", "")
                                 if ((result.get("market_flight_request") or result.get("trip_request")
                                         or (result.get("offer_choice") or {}).get("action") == "price_alert")
@@ -1403,10 +1452,21 @@ class VoiceService:
                                         and protocol.input_words.startswith(requested_words)):
                                     requested_words = protocol.input_words
                                 review, grounded = await asyncio.to_thread(
-                                    voice_commerce.prepare, self.runtime, principal, conversation, key, result,
-                                    requested_words, language,
-                                    voice_turn=(session_id, caption_group))
-                                if dispatcher.current_result(event, result).get("error"):
+                                    voice_commerce.prepare,
+                                    self.runtime,
+                                    principal,
+                                    conversation,
+                                    key,
+                                    result,
+                                    requested_words,
+                                    language,
+                                    voice_turn=(session_id, caption_group),
+                                )
+                                if (
+                                    dispatcher.current_result(event, result).get("error")
+                                    or event.get("_desk_trip")
+                                    and not spoken_trip.applies(event, protocol, turns)
+                                ):
                                     raise DomainError("TOOL_CANCELLED", 409)
                                 if caption_group is not None:
                                     review["caption_group"] = caption_group
@@ -1459,6 +1519,21 @@ class VoiceService:
                     while True:
                         await asyncio.sleep(0.05)
                         if isinstance(protocol, OpenAILiveProtocol):
+                            if local := spoken_trip.due(turns, protocol):
+                                if (
+                                    not image_count
+                                    and not dispatcher.closed
+                                    and self.principal_valid(principal)
+                                    and history_current()
+                                    and not self.forget_session.is_set()
+                                ):
+                                    if waiting := turns.response_wait():
+                                        await deliver_provider(waiting)
+                                    if spoken_trip.applies(local, protocol, turns):
+                                        turns.tool(local["id"], "plan_trip")
+                                        dispatcher.submit(local)
+                                        if waiting := turns.work_wait(local["_turn_id"]):
+                                            await send_client(waiting)
                             blocked_group = turns.current and (
                                 turns.current.pending
                                 or (turns.current.needs_tool and not turns.current.tool_delivered)
@@ -1467,11 +1542,14 @@ class VoiceService:
                             if (
                                 not blocked_group
                                 and not group
-                                and protocol.trip_readback
+                                and (protocol.trip_readback or spoken_trip.announce)
                                 and turns.capture_turn_id is None
                             ):
                                 async with provider_send_lock:
-                                    if (cue := protocol.missed_trip_reply(turns.current)) and (
+                                    summary = spoken_trip.announcement(turns, protocol)
+                                    if (
+                                        cue := summary or protocol.missed_trip_reply(turns.current)
+                                    ) and (
                                         conversation
                                         and self.conversations.entries.get(conversation.id)
                                         is conversation
@@ -1485,7 +1563,8 @@ class VoiceService:
                                             provider.send(json.dumps(cue, ensure_ascii=False)),
                                             timeout=3,
                                         )
-                                        protocol.trip_readback_requests += 1
+                                        if not summary:
+                                            protocol.trip_readback_requests += 1
                             if group:
                                 assistant_text = ""
                                 await deliver_provider(
