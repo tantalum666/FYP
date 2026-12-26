@@ -1,5 +1,13 @@
 # Group 2 · Personal agent delivery status
 
+## 26 December · Keeping a price watch across a topic change
+
+The same owner conversation supports Shopify criteria, a selected Nuitée sandbox stay and the existing eligible basket and flight alert paths. An explicit approval stores the scope and target. The desktop worker can recheck while the tab is closed. It checks again before delivery after quiet hours. The owner's notification opens the scoped list. A new price and stock check or same-room review precedes any purchase decision. An alert never authorizes an order.
+
+A clear question about an existing price watch reads local progress. Rephrased requests can reach the same read-only operation via Sol. Changing the source, currency, task, account or login cannot silently transfer approval. A check reports inconclusive supplier data separately from an unmet target. Alert status can survive closing a page, but its authorization ends with the login. The owner can stop it earlier. Longer-running cross-login monitoring and automatic checkout are outside this change.
+
+The fast voice option prepares an inactive WebRTC connection and keeps tool execution and checked playback on the desktop. The long-standby choice and camera sharing require deliberate actions. [What was measured](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 ## 26 December · Same voice route across clients
 
 The everyday Mac and original iPhone 17 Pro simulator use GPT-Live 1.2, with GPT-6.2 Sol for text and delegated tools. Chrome completed a three-turn Shopify comparison ending at test review. Two separate Nuitée sandbox calls reached a checked hotel and flight total. No purchase or reservation was made during this upgrade. The device package has passed local assembly checks. The physical Pi requires a separate installation and live readback. [Voice and deployment checks](../../output/qa/2026-12-26-live12/verification.md)

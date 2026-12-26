@@ -1,5 +1,13 @@
 # OpenAI real-time voice evaluation · Group 2
 
+## 26 December 2026 · Testing the first words and standby
+
+Use the same synthetic utterance and registered voice across standard audio and WebRTC. Separate local keyword detection, cue playback, media transmission, provider startup, control validation, card receipt and first post-tool playback. Count skipped syllables, rejected prices, an empty first answer and extra sessions as failures. A card with a neutral local notice does not establish that the numeric amount played.
+
+First leave a newly opened call silent. Then try a longer gap after speech and refer back to the prior answer. Validate resumption under the same session, the local track ending, the final provider usage event and no automatic renewal. Recheck video with a changing synthetic source, verifying the local preview and the actual sender use the same track. Confirm absence of video before approval and after stopping.
+
+In accounting, keep observed standby wall time separate from the provider's rate-adjusted billable seconds. Use the higher of billable duration at the conservative active rate and the wall-clock split. Add video overlap and delegated token usage separately. Retain the reservation on incomplete receipts. The local estimates do not determine invoice totals. [Live field evidence](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 ## 26 December 2026 · Measuring GPT-Live 1.2
 
 Use the same brief and interrupted Mandarin prompts across low, medium and high eagerness. Measure from the last audio frame, flag speech during the internal pause and retain outliers. A local wake clip says the listener heard the name. Record provider readiness, post-tool playback and usage finalization separately. Cross-check the selected provider voice, timing and model with `session.started`.

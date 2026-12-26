@@ -1,5 +1,11 @@
 # Group 2 · Desktop conversation and local media
 
+## 26 December · Responding during a call
+
+On the ordinary assistant page, the capture indicator appears when local capture is available. The caller can speak while Alice connects. The tool status follows the current turn and clears when the tool returns, the owner interrupts, or the turn changes. The conversation distinguishes microphone activity, cloud standby, checking a selection and delivered audio. A quoted amount must pass the same checks as before. A card can be available first.
+
+Camera and microphone controls contain the optional one-call standby and local video preview. On a compatible active call, **Share live video** sends the selected stream only after server acknowledgement. The stop control stays visible. The private price alert view keeps the active microphone controls available. Hardware, embedded browser support and foreground restrictions still apply. [Voice lifecycle](openai-alice-wake.md) · [Field checks](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 ## 26 December · Voice replies and selection
 
 In Assistant style, select an available preview before saving. Changing the selection stops the previous clip. Only Save voice updates the next call. The calendar and assistant preferences set reply timing. Users who pause between a date, destination or quantity can choose the setting that waits longer.

@@ -1,5 +1,13 @@
 # Shopify shopping in Alice
 
+## Follow a shopping request after leaving the page
+
+On an HKD result, ask Alice to let you know when matching products reach a target. Review the original search, market, size, colour, quantity, subtotal, check interval and duration. A strict ceiling below HK$200 becomes HK$199.99. A per-item ceiling applies to the selected quantity. Shipping and taxes require a separate merchant check. Changing a source clears its previous amount. Ambiguous targets require the owner to supply an amount or choose a search.
+
+Only the on-screen approval starts checks. The existing worker keeps approved buyer criteria under the current login, task and privacy generation. It re-runs the search across sellers and checks a current, available variant. Styles may vary. A product alert never persists a seller response, seller price, image or checkout URL. No cached price establishes eligibility. A match opens a one-time inbox item, and the owner can run a fresh search. Stopping the alert discards its active query. Turning off background follow-up pauses automatic checks. Quiet hours hold delivery. The worker runs on the desktop and requires a valid owner session.
+
+Ask about previous alerts after changing topics. Alice reads the stored status and opens the scoped list. It never invents a new price or starts monitoring from the question. The checkout path, card approval and test gateway are independent. [Coverage](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 In an ordinary owner conversation, describe a product or supply its options over several turns. Direct lookups include “查真实商品 A5 dotted notebook” and “Search Shopify for A5 dotted notebooks”. Shopify Global Catalog supplies real merchant offers. The selected seller owns the live checkout. Only the separately enrolled Shopify dev store can take a test payment.
 
 ## What a result count means
