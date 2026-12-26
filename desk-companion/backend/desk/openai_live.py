@@ -272,7 +272,11 @@ class OpenAILiveProtocol(RealtimeProtocol):
                         and self.response_idle.is_set() and quiet and now - self.last_output >= 1.2)
             if not complete:
                 idle = now - max(started, self.last_output or 0)
-                if idle < 8 and now - started < 30:
+                # Waiting on the first syllable of a verified review is not a
+                # stalled utterance. Keep the existing total and mid-speech bounds.
+                waiting = (self.fare_speech.review_sentence and not self.fare_speech.size
+                           and not self.fare_speech.caption)
+                if (waiting or idle < 8) and now - started < 30:
                     return None
                 # A hard stop must not release part of a sentence, even
                 # when an earlier part happened to include the right price.

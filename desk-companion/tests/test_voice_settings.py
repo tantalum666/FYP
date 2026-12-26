@@ -124,3 +124,12 @@ def test_operator_greeting_survives_reselection_only_for_the_identical_voice_pro
     path.rename(settings.sample_path("bailin"))
     settings.sample_path("bailin").chmod(0o600)
     assert settings.wake_audio(again, "zh", model) is None
+    assert settings.review_notice_audio(again, "zh", model) is None
+    notice = settings.review_notice_path(again, "zh", model)
+    settings.sample_path("bailin").rename(notice)
+    assert settings.review_notice_audio(again, "zh", model) == pcm
+    assert settings.wake_audio(again, "zh", model) is None
+    assert settings.review_notice_audio(again, "en", model) is None
+    assert settings.review_notice_audio({**again, "delivery": "Firm"}, "zh", model) is None
+    notice.chmod(0o644)
+    assert settings.review_notice_audio(again, "zh", model) is None

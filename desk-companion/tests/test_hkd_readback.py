@@ -181,6 +181,50 @@ def test_overlong_live_review_requests_one_short_correction_and_never_plays_the_
     assert not speech.expected
 
 
+def test_slow_start_before_first_amount_packet_does_not_discard_later_verified_audio():
+    now = [1.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.response_idle.set()
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] = 11.0
+    assert protocol.poll() is None
+    speech = protocol.fare_speech
+    for event in protocol.events({"type": "session.output_audio.delta", "delta": "EAE="}):
+        assert speech.outgoing(event) == []
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": SPOKEN})
+    now[0] += 1.5
+    assert any(e["type"] == "audio" for e in speech.outgoing(protocol.poll()))
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] += 31
+    assert protocol.poll()["type"] == "turn_complete"
+
+
+def test_rejected_review_announces_only_the_local_card_notice_and_records_the_difference():
+    protocol = OpenAILiveProtocol()
+    protocol.fare_readback(338959, review_sentence="测试总价为" + SPOKEN)
+    speech = protocol.fare_speech
+    requested = []
+
+    def notice(turn_id):
+        requested.append(turn_id)
+        return b"verified neutral notice"
+
+    for _ in range(2):
+        speech.outgoing({"type": "audio", "audio": "unsafe", "turn_id": 17})
+        speech.outgoing({"type": "transcript", "role": "assistant", "text": "五十港元"})
+        events = speech.outgoing({"type": "turn_complete", "turn_id": 17}, review_notice=notice)
+    assert requested == [17]
+    caption, audio, finish = events
+    assert DISPLAY in caption["text"] and "未播报" in caption["text"]
+    assert base64.b64decode(audio["audio"]) == b"verified neutral notice"
+    assert audio["turn_id"] == finish["turn_id"] == 17
+    assert speech.unspoken_reviews == speech.review_notices == 1
+    assert "unsafe" not in json.dumps(events) and not speech.audio
+    speech.new_input()
+    assert speech.outgoing({"type": "turn_complete"}, review_notice=notice) == [{"type": "turn_complete"}]
+    assert requested == [17]
+
+
 def test_review_without_digits_still_includes_the_checked_price_on_the_wire():
     protocol = OpenAILiveProtocol()
     wire = protocol.fare_readback(292525, review_sentence="已核对行程和含行李总价。请查看购票确认。")

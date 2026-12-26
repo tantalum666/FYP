@@ -894,12 +894,19 @@ class VoiceService:
                         else:
                             raise DomainError("VOICE_MESSAGE_NOT_ALLOWED", 422)
 
+                def review_notice(turn_id):
+                    if (mode == "voice" and principal["kind"] == "owner"
+                            and turns.review_waiting(turn_id) and self.principal_valid(principal)):
+                        return self.settings.review_notice_audio(voice_preferences, language, session_config.model)
+                    return None
+
                 async def deliver_provider(event):
                     nonlocal client_ready_sent, failure, last_audio_turn
                     if client_gone.is_set():
                         return False
                     try:
-                        output = protocol.fare_speech.outgoing(event) if isinstance(protocol, OpenAILiveProtocol) else [event]
+                        output = (protocol.fare_speech.outgoing(event, review_notice=review_notice)
+                                  if isinstance(protocol, OpenAILiveProtocol) else [event])
                         for item in output:
                             if item["type"] == "retry_fare_speech":
                                 await send_provider(protocol.spoken_instruction(item["instruction"]))
@@ -1576,6 +1583,9 @@ class VoiceService:
                                 "model": protocol.confirmed_model,
                                 "speech_eagerness": protocol.confirmed_eagerness,
                                 "silent_updates_confirmed": protocol.silent_acknowledgements,
+                                **({"unspoken_reviews": protocol.fare_speech.unspoken_reviews,
+                                    "review_notices": protocol.fare_speech.review_notices}
+                                   if protocol.fare_speech.unspoken_reviews else {}),
                             }} if isinstance(protocol, OpenAILiveProtocol) else {}),
                             "failure": failure,
                             "turns": turns.history,

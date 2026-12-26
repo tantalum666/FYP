@@ -1,5 +1,6 @@
 """Verify the active Live voice's readback of one known Chinese HKD fare."""
 
+import base64
 import re
 
 from . import hkd
@@ -15,6 +16,8 @@ class LiveFareSpeech:
         self.fare_source = ""
         self.previous_was_fare = False
         self.suppress_tail = False
+        self.unspoken_reviews = 0
+        self.review_notices = 0
         self.reset()
 
     def reset(self):
@@ -62,7 +65,7 @@ class LiveFareSpeech:
             + "。 Use no other fractional currency units. Keep the other verified details and the same Alice voice."
         )
 
-    def outgoing(self, event):
+    def outgoing(self, event, *, review_notice=None):
         kind = event["type"]
         if not self.expected:
             if self.suppress_tail and (
@@ -126,7 +129,18 @@ class LiveFareSpeech:
             "caption_replace": True,
             "_fare_caption": True,
         }
-        output = [caption, *self.audio, event] if correct else [caption, event]
+        audio = self.audio if correct else []
+        if not correct and self.review_sentence:
+            self.unspoken_reviews += 1
+            caption["text"] += (" 金额未播报，请看卡片。" if hkd.chinese(text)
+                                else " See the card for the amount. It was not read aloud.")
+            # Only a locally verified, non-numeric notice can replace rejected PCM.
+            turn_id = event.get("turn_id")
+            if review_notice and turn_id is not None and (clip := review_notice(turn_id)):
+                self.review_notices += 1
+                audio = [{"type": "audio", "turn_id": turn_id, "sample_rate": 24000,
+                          "audio": base64.b64encode(clip).decode()}]
+        output = [caption, *audio, event]
         self.reset()
         self.suppress_tail = True
         self.previous_was_fare = True
