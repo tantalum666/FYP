@@ -95,6 +95,8 @@ def test_reopen_tab_then_choose_what_is_actually_on_screen(trip_page):
         assert card.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
     second.click()
     expect(second).to_have_attribute("aria-pressed", "true")
+    expect(card.locator(".trip-comparison")).to_contain_text("省 HK$")
+    expect(card.locator(".trip-comparison")).to_contain_text("少玩约")
     price = second.locator("b").inner_text()
     details = card.locator(".trip-split").inner_text()
     page.reload(wait_until="domcontentloaded")

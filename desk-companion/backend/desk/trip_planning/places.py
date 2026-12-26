@@ -134,3 +134,21 @@ def kilometres(point, lat, lon):
     a, b, c, d = map(radians, (*point, lat, lon))
     delta = sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2
     return round(12742 * asin(min(1, sqrt(delta))), 1)
+
+
+def district_centre(city, name):
+    """Do not use a similarly named place elsewhere in the country."""
+    reference = centre(city)
+    if not name or not reference:
+        return None
+    try:
+        points = [
+            (row["latitude"], row["longitude"])
+            for row in city_matches(name)
+            if row["country_code"] == city.country
+            and (distance := kilometres(reference, row["latitude"], row["longitude"])) is not None
+            and distance < 40
+        ]
+    except (KeyError, OSError, ValueError):
+        return None
+    return points[0] if len(points) == 1 else None

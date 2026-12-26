@@ -33,7 +33,7 @@ type Segment = {
 };
 type Itinerary = {
   number: number;
-  tag: "recommended" | "cheaper" | "dates" | "time" | "hotel";
+  tag: "recommended" | "cheaper" | "dates" | "time" | "hotel" | "closer";
   departure: string;
   return_date: string;
   outbound: Segment[];
@@ -54,6 +54,7 @@ type Itinerary = {
     board?: string;
     refundable_tag?: string;
     distance_km?: number | null;
+    area_distance_km?: number | null;
     rating?: number | null;
     reviews?: number | null;
   };
@@ -218,6 +219,7 @@ export function TripPlan({
     dates: t("Other dates", "换日期"),
     time: t("More time", "省时间"),
     hotel: t("Another stay", "换酒店"),
+    closer: t("Closer", "住更近"),
   };
   const room = flight?.hotel;
   const alternative =
@@ -387,7 +389,20 @@ export function TripPlan({
           </div>
           <div className="trip-detail">
             <BedDouble size={16} />
-            <span>{room.name}</span>
+            <span title={room.name}>
+              {room.name.split(/\s+[-–]\s+formerly\s+/i)[0]}
+              {plan.area && (
+                <small className="trip-area">
+                  {plan.area} ·{" "}
+                  {room.area_distance_km != null
+                    ? t(
+                        `~${room.area_distance_km} km from area centre`,
+                        `距区域参考点约 ${room.area_distance_km} 公里`,
+                      )
+                    : t("Name or address match", "按名称或地址匹配")}
+                </small>
+              )}
+            </span>
             <small>
               {room.rating
                 ? t(`Rated ${room.rating}`, `${room.rating} 分`)
@@ -412,6 +427,9 @@ export function TripPlan({
             {price(flight.air_minor)} + {t("Room ", "全程住宿 ")}
             {price(flight.stay_minor)}
           </div>
+          {index > 0 && (
+            <Tradeoff best={plan.options[0]} alternative={flight} t={t} />
+          )}
         </div>
       ) : (
         plan.periods.length > 0 && (
@@ -614,6 +632,9 @@ function TripEvidence({
             </span>
             <span>
               {[
+                /\s+[-–]\s+formerly\s+/i.test(room.name)
+                  ? room.name
+                  : undefined,
                 room.room,
                 room.board,
                 room.refundable_tag === "RFN"
@@ -626,11 +647,16 @@ function TripEvidence({
                 .join(" · ")}
             </span>
             <span>
-              {room.distance_km != null &&
-                t(
-                  `${room.distance_km} km straight line from the city reference point. `,
-                  `距城市参考点直线约 ${room.distance_km} 公里。`,
-                )}
+              {room.area_distance_km != null
+                ? t(
+                    "Within 2.5 km straight line of the area reference point. ",
+                    "按距区域参考点直线约 2.5 公里内筛选。",
+                  )
+                : room.distance_km != null &&
+                  t(
+                    `${room.distance_km} km straight line from the city reference point. `,
+                    `距城市参考点直线约 ${room.distance_km} 公里。`,
+                  )}
               {room.reviews
                 ? t(
                     `${room.reviews.toLocaleString()} reviews`,
@@ -678,5 +704,46 @@ export function EarlierTrip({
       <summary>{label}</summary>
       {open && children}
     </details>
+  );
+}
+
+function Tradeoff({
+  best,
+  alternative,
+  t,
+}: {
+  best: Itinerary;
+  alternative: Itinerary;
+  t: Translate;
+}) {
+  const cost = alternative.total_minor - best.total_minor;
+  const extra = alternative.usable_minutes - best.usable_minutes;
+  const price = formatCurrencyMinor(Math.abs(cost), "HKD", t);
+  const changes = [
+    cost === 0
+      ? t("same total", "价格相同")
+      : cost < 0
+        ? t(`save ${price}`, `省 ${price}`)
+        : t(`${price} more`, `多花 ${price}`),
+    extra !== 0 &&
+      (extra < 0
+        ? t(
+            `${duration(-extra, t)} less in town`,
+            `少玩约 ${duration(-extra, t)}`,
+          )
+        : t(
+            `${duration(extra, t)} more in town`,
+            `多玩约 ${duration(extra, t)}`,
+          )),
+    best.stops !== alternative.stops &&
+      t(
+        `${alternative.stops} vs ${best.stops} connections`,
+        `中转 ${best.stops} → ${alternative.stops} 次`,
+      ),
+  ].filter(Boolean);
+  return (
+    <div className="trip-comparison">
+      {t("Compared to option 1", "与推荐方案相比")} · {changes.join(" · ")}
+    </div>
   );
 }

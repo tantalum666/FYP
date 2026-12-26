@@ -8,7 +8,7 @@ from threading import BoundedSemaphore, Lock
 from ..flight_booking.live_fares import LiveFlightQuery
 from ..hotel_rates import HotelRateQuery
 from ..store import DomainError
-from .places import centre, kilometres, name_key
+from .places import centre, district_centre, kilometres, name_key
 
 
 @dataclass(frozen=True)
@@ -21,9 +21,29 @@ class Window:
 class Batch:
     window: Window
     flights: list
-    hotels: list
+    room_pool: list
+    area: str | None = None
+    area_centre: tuple | None = None
     hotel_version: str | None = None
     reused: set = field(default_factory=set)
+
+    @property
+    def hotels(self):
+        if not self.area:
+            return self.room_pool
+        # A district is a local filter over the same dated inventory. Switching
+        # areas must restore matches excluded by the previous filter, too.
+        needle = name_key(self.area)
+        found = []
+        for room in self.room_pool:
+            distance = kilometres(self.area_centre, *room["point"])
+            if distance is None:
+                if not needle or needle not in room["location_key"]:
+                    continue
+            elif distance > 2.5:
+                continue
+            found.append({**room, "area_distance_km": distance})
+        return found
 
 
 def lodging(rates, city, query, guard):
@@ -44,10 +64,6 @@ def lodging(rates, city, query, guard):
             distance = kilometres(location, hotel.get("latitude"), hotel.get("longitude"))
             if distance is not None and distance > 60:
                 continue
-            if query.area and name_key(query.area) not in name_key(
-                f"{allowed[key]} {hotel.get('address') or ''}"
-            ):
-                continue
             if query.hotel_name:
                 tokens = [
                     word
@@ -65,7 +81,15 @@ def lodging(rates, city, query, guard):
                 or count < 1
             ):
                 rating, count = None, None
-            metadata[key] = {"distance_km": distance, "rating": rating, "reviews": count}
+            address = hotel.get("address")
+            address = address[:320] if isinstance(address, str) else ""
+            metadata[key] = {
+                "distance_km": distance,
+                "rating": rating,
+                "reviews": count,
+                "location_key": name_key(allowed[key] + " " + address),
+                "point": (hotel.get("latitude"), hotel.get("longitude")),
+            }
 
         guard()
         return metadata.keys()
@@ -149,7 +173,11 @@ class Inventory:
     ):
         live = self.runtime.live_flight_checkouts
         provider = live.nuitee if query.environment == "sandbox" else live.production_rates
-        batches = [Batch(Window(a, b), [], []) for a, b in windows]
+        area_centre = district_centre(city, query.area)
+        batches = [
+            Batch(Window(a, b), [], [], area=query.area, area_centre=area_centre)
+            for a, b in windows
+        ]
         previous = {b.window: b for b in prior.batches} if prior else {}
 
         def same(*fields):
@@ -157,7 +185,7 @@ class Inventory:
 
         common = same("destination", "environment", "adults")
         keep_flights = common and same("origin", "checked_bag_kg")
-        keep_rooms = common and same("nationality", "hotel_name", "area")
+        keep_rooms = common and same("nationality", "hotel_name")
         rooms = lodging(self.runtime.hotel_rates, city, query, guard)
         jobs = {}
         faults = set()
@@ -168,8 +196,9 @@ class Inventory:
             for batch in batches:
                 stay = room_query(query, city, batch.window)
                 cached = previous.get(batch.window)
-                if cached and keep_rooms and cached.hotels:
-                    batch.hotels, batch.hotel_version = cached.hotels, cached.hotel_version
+                if cached and keep_rooms and cached.room_pool and cached.hotel_version:
+                    provider.require_account(cached.hotel_version)
+                    batch.room_pool, batch.hotel_version = cached.room_pool, cached.hotel_version
                     batch.reused.add("hotel")
                 else:
                     jobs[pool.submit(self._read, lambda q=stay: rooms(q), guard)] = (batch, "hotel")
@@ -196,7 +225,7 @@ class Inventory:
                     batch, kind = jobs[future]
                     try:
                         if kind == "hotel":
-                            batch.hotel_version, batch.hotels = future.result()
+                            batch.hotel_version, batch.room_pool = future.result()
                         else:
                             batch.flights.extend(future.result()["offers"])
                     except (

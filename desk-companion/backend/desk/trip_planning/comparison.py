@@ -65,7 +65,7 @@ class Trip:
         rating = hotel.get("rating") or 0
         confidence = count / (count + 80)
         reputation = max(0, min(1, (rating - 6.5) / 3)) * confidence
-        distance = hotel.get("distance_km")
+        distance = hotel.get("area_distance_km", hotel.get("distance_km"))
         location = 0 if distance is None else 1 / (1 + distance / 4)
         return 0.50 * reputation + 0.38 * location + 0.12 * (hotel.get("refundable_tag") == "RFN")
 
@@ -109,6 +109,7 @@ class Trip:
                     "rating",
                     "reviews",
                     "distance_km",
+                    "area_distance_km",
                 )
             },
         }
@@ -277,6 +278,19 @@ def ranked(trips, preference):
 
     if best.total > lowest:
         append((t for t in items if t.total == lowest), rank, "cheaper")
+    # If the owner named a neighbourhood, surface a materially closer stay
+    # even when the best total favours a hotel near the edge of that area.
+    if (reference := best.hotel.get("area_distance_km")) is not None:
+        append(
+            (
+                t
+                for t in items
+                if (distance := t.hotel.get("area_distance_km")) is not None
+                and distance + 0.4 <= reference
+            ),
+            lambda t: (t.hotel["area_distance_km"], rank(t)),
+            "closer",
+        )
     append((t for t in items if t.batch.window != best.batch.window), rank, "dates")
     append(
         (t for t in items if t.free > best.free or t.stops < best.stops),

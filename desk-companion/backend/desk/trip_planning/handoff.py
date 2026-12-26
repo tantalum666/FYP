@@ -20,7 +20,9 @@ def open_review(runtime, principal, chat, plan, number, action, language, check)
         service = runtime.hotel_checkouts
         query = room_query(plan.query, locate(plan.query.destination)[0], item.batch.window)
         option = {
-            k: v for k, v in item.hotel.items() if k not in {"distance_km", "rating", "reviews"}
+            key: item.hotel[key]
+            for key in ("hotel", "name", "amount_minor", "offer", "room", "board", "refundable_tag")
+            if key in item.hotel
         }
         with service.lock:
             check()

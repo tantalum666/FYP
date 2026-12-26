@@ -1,3 +1,21 @@
+/* Leave room for the full comparison without shifting a regular conversation. */
+@media (min-height: 750px) {
+  .alice-home
+    .phone-assistant.expanded:has(.assistant-turn:last-child .trip-plan) {
+    height: min(760px, calc(100dvh - 116px));
+    max-height: calc(100dvh - 116px);
+  }
+  .alice-home.alice-home-phone
+    .phone-assistant.expanded:has(.assistant-turn:last-child .trip-plan) {
+    height: min(
+      810px,
+      calc(
+        100dvh - var(--alice-header-inset, 18px) - 78px -
+          max(12px, env(safe-area-inset-bottom))
+      )
+    );
+  }
+}
 .trip-plan {
   --trip-accent: var(--assistant-accent, #397560);
   --trip-dim: var(--assistant-muted, var(--muted, #5b6772));
@@ -145,6 +163,12 @@
 .trip-detail small {
   text-align: right;
 }
+.trip-detail .trip-area {
+  display: block;
+  margin-top: 3px;
+  text-align: left;
+  color: var(--trip-accent);
+}
 .trip-split {
   padding-top: 7px;
 }
@@ -221,4 +245,11 @@
   .trip-plan .trip-actions .trip-primary {
     padding: 5px 8px;
   }
+}
+
+.trip-comparison {
+  color: var(--trip-accent);
+  padding-top: 8px;
+  font-size: 13px;
+  line-height: 1.5;
 }

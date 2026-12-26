@@ -129,6 +129,7 @@ class World:
                         {
                             "id": "h1",
                             "name": "Shinjuku One",
+                            "address": "Northern edge of Shibuya-ku",
                             "country": "JP",
                             "rating": 8.6,
                             "reviewCount": 2000,
@@ -141,8 +142,8 @@ class World:
                             "country": "JP",
                             "rating": 7.1,
                             "reviewCount": 2,
-                            "latitude": 35.57,
-                            "longitude": 139.77,
+                            "latitude": 35.6587,
+                            "longitude": 139.6997,
                         },
                         {"id": "h3", "name": "Foreign", "country": "DE"},
                     ]
@@ -295,6 +296,12 @@ def test_follow_up_reranks_cached_results_and_selection_transfers_exact_offer(wo
 
 def test_follow_up_area_and_checkout_do_not_book(world):
     card = world.plan()
+    earlier = world.plan("改住涩谷")
+    assert earlier["options"][0]["hotel"]["area_distance_km"] < 1
+    assert "location_key" not in str(earlier) and "Northern edge" not in str(earlier)
+    assert earlier["options"] and all(
+        t["hotel"]["name"] == "Shibuya Two" for t in earlier["options"]
+    )
     revised = world.plan("改住新宿")
     assert revised["area"] == "Shinjuku" and card["id"] != revised["id"]
     assert all(t["hotel"]["name"] == "Shinjuku One" for t in revised["options"])
@@ -302,7 +309,8 @@ def test_follow_up_area_and_checkout_do_not_book(world):
     view = reply["hotel_checkout"]
     assert view["state"] == "offers" and view["options"][0]["name"] == "Shinjuku One"
     assert view["options"][0]["amount_minor"] == revised["options"][0]["stay_minor"]
-    assert len(world.hotels) == 4
+    assert len(world.hotels) == 2
+    assert revised["expires_at"] == card["expires_at"] and "location_key" not in str(view)
     assert len(world.legs) == 4
 
 
@@ -802,3 +810,12 @@ def test_explicit_destination_never_reopens_a_different_city(world):
     world.plan()
     reply = world.send("回到刚才的大阪行程")
     assert not reply.get("trip_plan") and "Shinjuku" not in str(reply)
+
+
+def test_ambiguous_place_elsewhere_never_replaces_the_local_area():
+    from desk.trip_planning.places import district_centre
+
+    tokyo = locate("Tokyo")[0]
+    assert district_centre(tokyo, "Shibuya")
+    # The gazetteer has a distant Japanese place with the same name.
+    assert not district_centre(tokyo, "Ueno")
