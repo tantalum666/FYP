@@ -1,5 +1,11 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 28 December · Continue an unapproved test booking
+
+A second owner login on the [shared service](shared-desk.md) can take over an eligible, current, selected test fare or hotel rate through Purchases. Moving it invalidates the old confirmation. Check the new screen before any payment. In-flight, uncertain and submitted records keep the original authority and go through status verification. A pending card step does not constitute payment.
+
+For a temporary agency merchant, `DESK_TEST_MERCHANT_EXPIRES` is the first UTC date on which new agency payment decisions stop. A supplier-only test route can still produce an authorization without capture. The cutoff does not confer a new merchant permission or a live fare entitlement. The hotel integration has its own processor reference. The independent service verified actual test capture for both the hotel and agency flight in the [December 27–28 run](../../output/qa/2026-12-27-alice-everywhere/verification.md).
+
 ## 26 December · Combining dated offers
 
 A general travel request goes through `plan_trip`. Single-product queries retain the existing search tools. The planner reads the owner's available time, pairs whole-party return flights with the same stay dates and ranks complete HKD combinations. Only the selected fare or the corresponding sandbox room can enter the ordinary component review. The planner itself cannot prebook, pay or write a calendar entry. Live prices require both production sources and a supplied nationality. [Planning rules](trip-planning.md) · [Verification](../../output/qa/2026-12-26-personal-trips/verification.md).

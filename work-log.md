@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 12 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 28 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1642,3 +1642,11 @@ The final normal call used one keyword and one real A3 connection. It retained t
 最终应用通过 3,747 项后端检查、471 项前端检查、Mac 网页和 iPhone 模拟器验收，已切换日常版。已对照备份核实 54 条任务、216 条消息和 45 条交易及查询记录。单独的模拟器与临时账户验证了分步填写、确认、改期、重进和撤回。原录音的四段叫名都被本地服务识别，现场收音尚未复测。保留旧应用及资料快照。Pi 只核验离线包。
 
 [使用说明](desk-companion/docs/personal-plans.md)
+
+## 2026-12-28 · 手机、Pi 与独立服务
+
+从 [#220](https://github.com/tantalum666/FYP/pull/220) 的 `eea42d01` 分出 `codex/alice-always-on-20261227`。[草稿 #221](https://github.com/tantalum666/FYP/pull/221) 尚待评审和合并。为 Mac 关机时的对话、查询和订单接续部署了独立 Linux 服务 `39f19ab5`，启用本人登录、独立卡片来源、Pi 启动入口及手机网页。原日常 Mac `4afc12d8` 保留本机资料。服务使用独立日历，测试账户和日常账户分开。
+
+先完成一轮分端交易，再修正跨登录订单范围、商品序号和数量识别、过期收款路径、页面恢复及语音占用。第二轮在手机网页接续 Shopify 开发店草稿，iPhone 模拟器接续设备网页所选广州四季及香港至东京羽田测试预订。分别向原商户、Nuitée 与 Stripe 回查测试总额 HK$78、HK$3,266.94 和 HK$3,254.51。另核实一张测试电子客票。真实卖家没有收到订单，无真实扣款或实际行程。东京方案按服务日历比较，保存后从新登录读回。
+
+本地 265 个模块的 3,784 项后端测试最终通过。首轮一项系统定时器校验超时，单独重跑原批 221 项通过。前端 474 项通过且构建成功。后台、脚本与本次测试通过 Ruff，旧测试的 24 处导入顺序警告与基线相同。另测 ARM64 Linux 启动、重开、断网与回退，独立托管浏览核对价格，三次叫名回放及实际 Live 连接。实体 Pi 和 iPhone 未接通，不能声称已在 Mac 关机后完成两台实机验收。[范围与证据](output/qa/2026-12-27-alice-everywhere/verification.md)。

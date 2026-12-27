@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 28 December · Wake listening on a shared service
+
+On a [shared desk](shared-desk.md) microphone audio for wake detection leaves the device for the private service only after this page's explicit opt-in. The local desktop preference cannot enable it. Each valid owner session can have one listener, up to three at once. During an active Live call other detection pauses. After detection the authenticated wake connection may return a single-use ticket and a short existing greeting clip. The regular handshake still checks the call slot. A scheduled cue is distinct from audible output, speech recognition and Live readiness. [Replay measurements and limitations](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
 ## 27 December · Spoken planning
 
 Explicit plan requests share the existing spoken-turn timing, cancellation and deduplication checks with itinerary requests. Only an unambiguous read can be prepared while waiting for a missing model call. A withheld opening phrase and a heard post-tool reply are tracked separately. A one-time voice recovery may read a desk-generated summary. It cannot repeat a purchase, publish a calendar entry or approve a proposal. [Evidence](../../output/qa/2026-12-27-personal-agent/verification.md).

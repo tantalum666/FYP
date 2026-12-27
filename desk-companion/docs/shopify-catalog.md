@@ -1,5 +1,9 @@
 # Shopify shopping in Alice
 
+## 28 December · Finish a test draft on another device
+
+On the [shared service](shared-desk.md), an unambiguous “第二款，两件，用测试卡” can open the selected variant review in one turn. A quantity update keeps the seller and original expiry. Selecting the listing and approving a draft remain separate. A second owner login can open Purchases and check the same development-store draft. Only an eligible unpaid original can provide the continuation URL. Once paid, checking the original returns the receipt. No new draft or live seller checkout is created by a status read. Product search results stay with the initiating conversation. [Hosted gateway and original order verification](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
 ## 27 December · Shopping lists
 
 “先核对第二项” checks the shortlisted seller for the second line of the active list. Its seller ranking can be different from its position on the list. “回到购物清单” only reopens an eligible list from the same current seller and conversation. A changed price requires a new comparison. This step does not create a draft order.

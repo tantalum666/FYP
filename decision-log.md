@@ -1,6 +1,6 @@
 # Group 2 Decision Log
 
-Updated 12 December 2026. See the [handoff](handoff.md) for current status and the [archive](archive/senplate/decision-log.md) for the earlier Senplate project.
+Updated 28 December 2026. See the [handoff](handoff.md) for current status and the [archive](archive/senplate/decision-log.md) for the earlier Senplate project.
 
 ## 2026-09-25 用户推翻 Senplate，研究智能工作台新方向
 
@@ -1349,3 +1349,13 @@ WebRTC 的供应商待机时限从 15 秒改为 60 秒。对话内等查价时�
 用户要求继续推进这四个方向，保留日常 Alice 的对话入口。工程决定让 Sol 和 Live 使用同一个只读工具。短而明确的指令可直接进入同一服务，价格、日期、订单与本人权限均由桌面核实。一次自然请求可以同时排项目准备时间和核对 Shopify 清单，改时间不触发换商家。长期偏好沿用有版本的记忆，重复选择只形成建议。
 
 批量日程和清单的确认独立于普通软件写权限，沿用任务、日历、提醒及操作回执。机酒跟进默认到原登录失效，另提供默认未勾选的跨天选项，每三小时复查、最长七天。出发准备时间、主动退出、停用、权限或关联资料变化可以让它提前结束。普通单项提醒仍按原授权。一次授权不能用于替换商品、联系他人、预订或付款。价格变化、实际付款与出票要分别核实。[验收与取舍](output/qa/2026-12-27-personal-agent/verification.md)。
+
+## 2026-12-28 · 常在线服务与跨设备核对
+
+**用户要求**　Mac 关机后，Pi 和手机仍能使用 Alice。自行验证购物、机票和酒店的完整测试流程。
+
+**工程决定**　复用单一拥有者服务、任务、跟进、OpenAI 官方会话与托管浏览器。屏幕独立登录，服务负责查询、跟进与回执。设备可接手允许的公开网页。不会转发 Mac 登录态，不调用非公开桌面接口。保留 Mac 本地资料，常在线版本有自己的服务日历和登录。普通配对权限不提升为拥有者。
+
+只有在同一资料授权期新建的测试单可跨登录核验。核价后对未批准的机酒确认页按版本和原记录串行移交，旧页失效。已生成的 Shopify 开发店草稿只核验原单并接续，无法把开发店付款当成给真实商家的付款。预授权、票号和扣款独立呈现。代理测试收款到期后停止新扣款，仍保留原单核验路径。
+
+共享唤醒须在当前页面授权传音。各设备分别检测叫名，一次接通一场对话。独立登录不转移录音、对话授权、浏览器会话或支付操作。实体设备状态和模拟测试分开记录。[验证与限制](output/qa/2026-12-27-alice-everywhere/verification.md)。
