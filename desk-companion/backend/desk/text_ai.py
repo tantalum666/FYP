@@ -1063,16 +1063,17 @@ class TextAssistant:
             if reply.get("kind") == google_refresh_chat.KIND and conversation:
                 reply["conversation_id"] = conversation.id
             reply = present(reply, self.runtime.data.preferences(), payload.language)
+            safe_reply = commerce_chat.receipt(reply,conversation) if reply.get("personal_request") else reply
             with self.store.connection(write=True) as conn:
                 if official:
                     conn.execute(
                         "UPDATE assistant_replies SET result=? WHERE id=? AND request_hash=?",
-                        (encode(reply), key, fingerprint),
+                        (encode(safe_reply), key, fingerprint),
                     )
                 else:
                     conn.execute(
                         "INSERT INTO assistant_replies VALUES(?,?,?)",
-                        (key, fingerprint, encode(reply)),
+                        (key, fingerprint, encode(safe_reply)),
                     )
             return reply
 

@@ -11,6 +11,7 @@ export class ApiError extends Error {
 
 /** Long reads stay on the routes that wait for a provider. Everything else stays short. */
 export function requestDeadline(path: string) {
+  if (/^\/assistant\/plans\/[^/]+\/decision$/.test(path)) return 75000;
   if (/^\/assistant\/price-watches\/[^/]+\/hotel-review$/.test(path)) return 75000;
   if (/^\/computer\/jobs\/[^/]+\/(page|return|takeover)$/.test(path)) return 30000;
   if (path.startsWith("/assistant/shopify-catalog/") && (path.includes("/choices/") || path.includes("/more?"))) {

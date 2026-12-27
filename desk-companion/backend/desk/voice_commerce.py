@@ -7,10 +7,12 @@ from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
 from .trip_planning.brief import TripRequest
+from .personal_plans.brief import Brief
 from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
+    "personal_request": "prepare_personal_plan",
     "trip_request": "plan_trip",
     "watch_status_request": "price_alert_status",
     "hotel_rate_query": "hotel_rate_search",
@@ -26,7 +28,7 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip"}
+    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip", "prepare_personal_plan"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
     if runtime.shop_orders.accepts_new_baskets:
@@ -136,7 +138,21 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "plan_trip":
+    if tool == "prepare_personal_plan":
+        from .personal_plans.speech import spoken_line
+        reply = runtime.personal_plans.reply(
+            principal, chat, runtime.personal_plans.intent(words, chat, voice_turn)
+            or Brief.model_validate(result["personal_request"]), words, lang, call_key, voice_turn=voice_turn,
+        )
+        sentence = reply["message"]
+        spoken = spoken_line(runtime, reply.get("personal_plan"), lang == "zh", sentence)
+        row = {"state": reply["kind"]}
+        if card := reply.get("personal_plan"):
+            row["preview_ready"] = card["stage"] == "draft"
+        event = {"type": "personal_plan", "personal_plan": reply.get("personal_plan")}
+        if reply.get("trip_plan"):
+            event = {"type": "trip_plan", "trip_plan": reply["trip_plan"]}
+    elif tool == "plan_trip":
         reply = runtime.trip_plans.reply(
             principal,
             chat,
@@ -204,7 +220,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         if tool == "public_shop_search":
             reply = shopify_catalogue.present(
                 runtime, principal, chat, call_key, result["shopify_query"], lang,
-                voice_turn=voice_turn,
+                voice_turn=voice_turn, words=words,
             )
         else:
             choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
@@ -312,7 +328,9 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     return {**event, "message": sentence, "conversation_id": chat.id}, {
-        "review_ready": row["state"] == "review",
+        "review_ready": row["state"] == "review" or row.get("preview_ready", False),
+        **({"on_screen_plan": "Ready for owner review. No action applied. Speak only spoken_summary."}
+           if row.get("preview_ready") else {}),
         "spoken_summary": spoken,
         **({"current_trip":current_trip} if current_trip else {}),
         **({"verified_test_fare_minor": fare["minor"]} if fare else {}),

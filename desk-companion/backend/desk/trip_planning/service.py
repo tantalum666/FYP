@@ -5,7 +5,6 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from threading import BoundedSemaphore, RLock
 from time import monotonic
-from typing import NamedTuple
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -14,6 +13,7 @@ from pydantic import ValidationError
 from ..calendar import iso
 from ..conversation import Conversations, preceding_user
 from ..flight_booking.timetable import _zone
+from ..planning_scope import Scope, plan_scope
 from ..store import DomainError
 from ..turn_activity import note_tool
 from .availability import DAY, Busy, desk_busy, read_calendar, screen
@@ -27,19 +27,6 @@ from .presentation import present, problem
 
 LIFETIME = timedelta(minutes=8)
 MAX_PLANS = 32
-
-
-class Scope(NamedTuple):
-    owner: str
-    chat_id: str
-    task_id: str | None
-    history_epoch: int
-    history_generation: int
-    settings_version: int
-    timezone: str
-    google_version: str | None
-    revision: str
-    memories: tuple
 
 
 @dataclass
@@ -61,6 +48,7 @@ class Plan:
     selected: int | None = None
     problem: str | None = None
     focused: int | None = None
+    watch_target: int | None = None
 
 
 def previous_id(chat, voice_turn=None):
@@ -79,46 +67,7 @@ class TripPlans:
         self.entries = {}
 
     def _scope(self, principal, chat, db=None):
-        if db is None:
-            with self.store.connection() as conn:
-                return self._scope(principal, chat, conn)
-        self.runtime.personal_context.require_owner_transaction(db, principal)
-        who = Conversations.owner(principal)
-        if (
-            not who
-            or chat.owner != who
-            or chat.attachment_ids
-            or self.runtime.voice.conversations.entries.get(chat.id) is not chat
-        ):
-            raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-        if chat.task_id:
-            from ..tasks import OPEN
-
-            if self.runtime.tasks.get(db, chat.task_id)["status"] not in OPEN:
-                raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-        state = self.runtime.home_history._state(db)
-        settings = self.store.settings(db)
-        account = self.runtime.google.account(db)
-        memories = tuple(
-            (row["id"], row["version"])
-            for row in db.execute(
-                "SELECT id, version FROM owner_memories WHERE state='active' "
-                "AND (expires_at IS NULL OR expires_at>?) ORDER BY id",
-                (iso(self.store.clock()),),
-            )
-        )
-        return Scope(
-            who,
-            chat.id,
-            chat.task_id,
-            state["epoch"],
-            state["generation"],
-            settings["version"],
-            settings["timezone"],
-            account.get("version"),
-            chat.revision,
-            memories,
-        )
+        return plan_scope(self.runtime, principal, chat, db)
 
     def _save(self, plan):
         with self.lock:
@@ -266,6 +215,7 @@ class TripPlans:
         ident=None,
         voice_turn=None,
         on_event=None,
+        apply_defaults=True,
     ):
         zh = language == "zh"
         scope = self._scope(principal, chat)
@@ -328,7 +278,8 @@ class TripPlans:
                     else "A new calendar conflict stopped this selection. I checked again. "
                 )
                 return {**fresh, "message": notice + fresh["message"]}
-            return self._search(request, previous, scope, principal, guard, words, zh, on_event)
+            return self._search(request, previous, scope, principal, guard, words, zh, on_event,
+                                apply_defaults=apply_defaults)
         except (ValidationError, ValueError, OverflowError, ZoneInfoNotFoundError):
             return problem("dates", zh)
         except DomainError as exc:
@@ -400,7 +351,7 @@ class TripPlans:
         )
         return {**answer, "trip_parent": plan.id}
 
-    def _search(self, request, prior, scope, principal, guard, words, zh, on_event):
+    def _search(self, request, prior, scope, principal, guard, words, zh, on_event, *, apply_defaults=True):
         def progress(en, cn):
             if on_event:
                 on_event({"type": "preview", "text": cn if zh else en})
@@ -410,7 +361,7 @@ class TripPlans:
             live.production_rates.account().get("connected")
             and self.runtime.hotel_rates.profiles[False]
         )
-        facts = self.runtime.memory.active_facts() if request.action == "plan" else ()
+        facts = self.runtime.memory.active_facts() if apply_defaults and request.action == "plan" else ()
         try:
             query, defaults, origin, city, destinations = resolve(
                 request, prior, words, facts, scope.timezone, production
@@ -529,5 +480,11 @@ class TripPlans:
             options,
             problem=reason,
         )
+        from ..price_watches import requested_target
+        target = requested_target(words)
+        if target and not target.get("kind"):
+            plan.watch_target = target.get("ceiling_minor")
+        elif prior and request.action != "plan":
+            plan.watch_target = prior.watch_target
         self._save(plan)
         return present(plan, zh)

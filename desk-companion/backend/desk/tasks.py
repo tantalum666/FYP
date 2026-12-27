@@ -299,6 +299,8 @@ class TaskService:
             payload.note.strip(),
             completion_origin if action == "complete" else origin,
         )
+        if action in {"complete", "cancel", "pause"} and getattr(self.runtime, "personal_plans", None):
+            self.runtime.personal_plans.stop_for_task(conn, task_id)
         return {"task": self.get(conn, task_id), "saved": True}
 
     @staticmethod

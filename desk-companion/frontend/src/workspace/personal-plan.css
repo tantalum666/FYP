@@ -1,0 +1,320 @@
+.agenda-plan,
+.agenda-list,
+.agenda-success,
+.agenda-earlier {
+  --agenda-ink: var(--assistant-accent, #276c54);
+  --agenda-secondary: var(--assistant-muted, var(--muted, #52626c));
+  --agenda-line: color-mix(in srgb, currentColor 14%, transparent);
+  --agenda-soft: color-mix(in srgb, var(--agenda-ink) 7%, transparent);
+  --agenda-warn: #864b00;
+  --agenda-contrast: #fff;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alice-home :is(.agenda-plan, .agenda-list, .agenda-success, .agenda-earlier) {
+  --agenda-ink: #a3d5bb;
+  --agenda-secondary: #b5c6d2;
+  --agenda-warn: #ffda9b;
+  --agenda-contrast: #133726;
+  color: #eff7fa;
+}
+.agenda-list,
+.agenda-plan {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 4px;
+}
+.agenda-plan {
+  padding: 16px 18px;
+  background: color-mix(in srgb, currentColor 3%, transparent);
+  border: 1px solid var(--agenda-line);
+  border-radius: 18px;
+}
+.alice-home .agenda-plan {
+  background: #1b2c39;
+}
+.agenda-plan small,
+.agenda-list small,
+.agenda-earlier small,
+.agenda-due,
+.agenda-subhead {
+  display: block;
+  color: var(--agenda-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: 450;
+}
+.plan-detail-line,
+.agenda-subhead,
+.agenda-effects label,
+.agenda-actions,
+.agenda-steps label,
+.agenda-steps summary,
+.agenda-list > details > summary,
+.agenda-success {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.plan-detail-line,
+.agenda-list > details > summary {
+  justify-content: space-between;
+}
+.plan-detail-line > span,
+.plan-detail-line > small,
+.agenda-subhead > span,
+.agenda-success > span {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+.agenda-heading strong {
+  font-size: 17px;
+  letter-spacing: -0.012em;
+}
+.agenda-heading > small,
+.agenda-heading > .agenda-ok {
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  border-radius: 6px;
+  background: var(--agenda-soft);
+  padding: 3px 8px;
+}
+.agenda-heading + .agenda-due {
+  margin-top: -9px;
+}
+.agenda-subhead,
+.agenda-effects label span,
+.agenda-revision small {
+  font-size: 12px;
+  color: var(--agenda-secondary);
+}
+.agenda-subhead > span {
+  margin-left: auto;
+}
+.agenda-plan .agenda-blocks,
+.agenda-plan .agenda-items,
+.agenda-plan .agenda-steps ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agenda-blocks li,
+.agenda-items li,
+.agenda-orders .plan-detail-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--agenda-line);
+}
+.agenda-blocks li {
+  grid-template-columns: minmax(142px, auto) minmax(0, 1fr);
+}
+.agenda-blocks time {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--agenda-ink);
+}
+.agenda-items li:first-child {
+  padding-top: 0;
+}
+.agenda-items + .plan-detail-line {
+  padding-top: 10px;
+}
+.agenda-items strong {
+  font-size: 15px;
+}
+.agenda-items li div > div {
+  margin-top: 3px;
+}
+.agenda-plan .agenda-steps summary,
+.agenda-list > details > summary,
+.agenda-earlier summary {
+  cursor: pointer;
+  min-height: 34px;
+  color: var(--agenda-ink);
+  font-weight: 600;
+}
+.agenda-steps summary::-webkit-details-marker {
+  display: none;
+}
+.agenda-steps summary svg:last-child {
+  margin-left: auto;
+  transition: transform 0.15s ease;
+}
+.agenda-steps[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.agenda-steps li {
+  padding: 5px 0;
+  min-width: 0;
+}
+.agenda-steps ol:not(:has(input)) {
+  padding-inline-start: 22px;
+  list-style: decimal;
+}
+.agenda-steps li::marker {
+  color: var(--agenda-secondary);
+}
+.agenda-steps label {
+  flex-wrap: nowrap;
+}
+.agenda-steps input:checked + span {
+  text-decoration: line-through;
+  color: var(--agenda-secondary);
+}
+.agenda-effects {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+  border-top: 1px solid var(--agenda-line);
+  padding-top: 7px;
+}
+.agenda-effects label,
+.agenda-steps label {
+  cursor: pointer;
+  min-height: 32px;
+}
+.agenda-plan input[type="checkbox"] {
+  appearance: auto;
+  inline-size: 17px;
+  block-size: 17px;
+  flex-shrink: 0;
+  min-width: 17px;
+  min-height: 17px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--agenda-ink);
+  cursor: pointer;
+}
+.agenda-effects small {
+  padding-left: 25px;
+}
+.agenda-tracking,
+.agenda-revision,
+.agenda-notes {
+  display: grid;
+  gap: 5px;
+}
+.agenda-revision > div {
+  padding: 7px 10px;
+  background: var(--agenda-soft);
+  border-radius: 9px;
+}
+.agenda-actions button,
+.agenda-plan .agenda-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 12px;
+  min-height: 38px;
+  border-radius: 11px;
+  font-size: 14px;
+  background: transparent;
+  border: 1px solid var(--agenda-line);
+  color: inherit;
+  cursor: pointer;
+}
+.agenda-actions button:hover:not(:disabled),
+.agenda-plan .agenda-open:hover:not(:disabled) {
+  border-color: var(--agenda-ink);
+}
+.agenda-actions button:disabled,
+.agenda-plan .agenda-open:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.agenda-actions button.agenda-primary {
+  background: var(--agenda-ink);
+  color: var(--agenda-contrast);
+  border-color: transparent;
+  font-weight: 650;
+}
+.agenda-actions button.agenda-light {
+  color: var(--agenda-secondary);
+  border-color: transparent;
+}
+.agenda-plan .agenda-alert {
+  color: var(--agenda-warn);
+}
+.agenda-plan .agenda-ok,
+.agenda-plan .agenda-open,
+.agenda-plan .agenda-cost strong,
+.agenda-success {
+  color: var(--agenda-ink);
+}
+.agenda-plan .agenda-open {
+  white-space: nowrap;
+}
+.agenda-list > details + details {
+  border-top: 1px solid var(--agenda-line);
+  padding-top: 8px;
+}
+.agenda-list > details > summary {
+  min-height: 38px;
+}
+.agenda-list > details > summary:after {
+  content: "+";
+}
+.agenda-list > details[open] > summary:after {
+  content: "−";
+}
+.agenda-list > details > summary small {
+  margin-left: auto;
+}
+@media (max-width: 600px) {
+  .agenda-plan {
+    padding: 12px;
+    gap: 9px;
+    border-radius: 14px;
+    font-size: 13px;
+  }
+  .agenda-plan .agenda-blocks li,
+  .agenda-plan .agenda-items li,
+  .agenda-plan .agenda-orders .plan-detail-line {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .agenda-plan .agenda-open {
+    justify-self: start;
+    padding: 5px 8px;
+  }
+  .agenda-heading strong {
+    font-size: 16px;
+  }
+  .agenda-actions button,
+  .agenda-effects label,
+  .agenda-steps label {
+    min-height: 40px;
+  }
+  .agenda-actions button {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+}
+.agenda-plan .agenda-note-copy {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--agenda-soft);
+  white-space: pre-wrap;
+  margin: 5px 0 10px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.agenda-plan .agenda-pattern {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--agenda-line);
+}
+.agenda-plan .agenda-materials {
+  margin-top: -8px;
+}

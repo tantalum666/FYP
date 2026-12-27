@@ -17,6 +17,8 @@ import { useHomeTranscript, withSavedTurns } from "./useHomeTranscript";
 import { forgetCatalogue, rememberCatalogue, restoreCatalogue } from "./catalogueResume";
 import { PriceWatches, type PriceAlertDraft } from "./PriceWatches";
 import { EarlierTrip, TripPlan, type TripControl } from "./TripPlan";
+import { PersonalPlanCard } from "./PersonalPlanCard";
+import type { PlanControl } from "./personalPlan";
 import { InitiativeMessage, type InitiativeFinding } from "./InitiativeMessages";
 import { InitiativeHistory } from "./InitiativeHistory";
 import { MailReplyReminders } from "./MailReplyReminder";
@@ -858,7 +860,7 @@ export function AssistantPanel({
         });
         if(immersive && !suspended) onExpandedChange?.(true);
       }
-      if ((result.hotel_checkout || result.trip_plan) && immersive && !suspended) onExpandedChange?.(true);
+      if ((result.hotel_checkout || result.trip_plan || result.personal_plan) && immersive && !suspended) onExpandedChange?.(true);
       const card = result.shopping_order
         ? { ...result.shopping_order, kind: "shop" as const }
         : result.flight_booking
@@ -867,7 +869,7 @@ export function AssistantPanel({
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
       const privateOverview = !!result.approval_summary;
-      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || result.trip_plan || catchUp || privateOverview
+      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || result.trip_plan || result.personal_plan || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
         commerce.receive(result.conversation_id, card, taskId, shortlist);
@@ -919,6 +921,7 @@ export function AssistantPanel({
             choices: result.flight_alternatives,
             catalogHandle: result.catalog_handle,
             tripPlan: result.trip_plan,
+            personalPlan: result.personal_plan,
             commerceChat: privateChat,
             approvalTask: privateOverview ? taskId ?? null : undefined,
             approvalSummary: result.approval_summary,
@@ -972,6 +975,7 @@ export function AssistantPanel({
   async function send(e: React.FormEvent | null, choice?: {
     message: string; review?: CommerceRef; display?: string;
     trip?: TripControl;
+    personal?: PlanControl;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
     basketChange?: { ref: CommerceRef; change: BasketChange }; repeatShop?: string;
     catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery; watchReview?:string;
@@ -1074,6 +1078,7 @@ export function AssistantPanel({
         ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
         ...(choice?.watchReview ? {price_watch_review:choice.watchReview}:{}),
         ...(choice?.trip ? {trip_control:choice.trip}:{}),
+        ...(choice?.personal ? {personal_control:choice.personal}:{}),
         ...(choice?.catalogueFilter ? {catalogue_filter:{review:{id:choice.catalogueFilter.ref.id,version:choice.catalogueFilter.ref.version,
           amount_minor:choice.catalogueFilter.ref.amount_minor},query:choice.catalogueFilter.query}} : {}),
         ...(choice?.calendarFlightChoice ? {calendar_flight_choice:choice.calendarFlightChoice} : {}),
@@ -1484,6 +1489,16 @@ export function AssistantPanel({
           });
           if (immersive && !suspended) onExpandedChange?.(true);
         }
+        if (event.type === "personal_plan" && event.personal_plan && event.conversation_id &&
+            event.conversation_id === conversationId.current && owner.current) {
+          const anchor=spokenReplyAnchor(transcriptSession,event.caption_group);
+          setTurns(old=>{
+            const {turns:located,reply}=placeCardAtReply(old,anchor);
+            return located.map(turn=>turn===reply?{...turn,commerceChat:event.conversation_id,
+              personalPlan:event.personal_plan,offerNotice:event.message}:turn).slice(-40);
+          });
+          if (immersive && !suspended) onExpandedChange?.(true);
+        }
         if (event.type === "trip_plan" && event.trip_plan && event.conversation_id &&
             event.conversation_id === conversationId.current && owner.current) {
           const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
@@ -1750,11 +1765,39 @@ export function AssistantPanel({
       : orderStatus(homeOrder, t)
     : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
   function turnBody(turn: ConversationTurn) {
+    if (turn.personalPlan && privateOrdersVisible && !suspended) {
+      const plan=turn.personalPlan;
+      const current=turn===lastTurn && (!turn.commerceChat||turn.commerceChat===activeChat);
+      const showSummary=current && plan.stage!=="saved" && plan.stage!=="preference_saved";
+      return <>
+        {showSummary && <p data-quote-list="true">{turn.offerNotice||turn.body}</p>}
+        <PersonalPlanCard key={plan.id} t={t} card={plan} current={current} parent={taskId} chat={activeChat}
+          disabled={!current || busy || orderActions.busy || !!pendingMessage || !!text.trim()}
+          inspect={()=>{ followLatest.current=false; }}
+          send={(message,personal)=>{if(voiceActive)endVoice();void send(null,{message,personal});}}
+          changed={updated=>{
+            if(!alive.current || conversationId.current!==activeChat)return;
+            setTurns(old=>old.map(item=>{
+              const prior=item.personalPlan;
+              if(!prior)return item;
+              if(prior.id===updated.id || prior.id===plan.id && !!prior.replacing)return {...item,personalPlan:updated};
+              if(!prior.plans?.some(p=>p.id===updated.id))return item;
+              return {...item,personalPlan:{...prior,plans:prior.plans.map(p=>p.id===updated.id?updated:p)}};
+            }));
+            void refresh();
+          }}/>
+      </>;
+    }
     if (turn.tripPlan && privateOrdersVisible && !suspended) {
       const plan = turn.tripPlan;
       const current = turn === lastTurn && (!turn.commerceChat || turn.commerceChat === activeChat);
       const summary = turn.offerNotice || turn.body;
       const panel = <TripPlan key={plan.id} t={t} plan={plan} current={current}
+        follow={number=>{
+          if(voiceActive)endVoice();
+          void send(null,{message:t("Prepare and monitor this trip","准备并跟进这趟行程"),
+            personal:{id:plan.id,action:"trip",number}});
+        }}
         inspect={() => { followLatest.current = false; }}
         disabled={!current || !activeChat || orderActions.busy || !!text.trim() || !!pendingMessage}
         choose={(message,trip) => {
@@ -2005,6 +2048,11 @@ export function AssistantPanel({
               setView("purchases");
               setMenu(false);
             }}>{t("Purchase history", "购买记录")}</button>}
+            {privateOrdersVisible&&<button type="button" disabled={busy||!!text.trim()} onClick={()=>{
+              if(voiceActive)endVoice();
+              setMenu(false);setView("chat");onExpandedChange?.(true);
+              void send(null,{message:t("My saved plans","我的安排")});
+            }}>{t("My plans","我的安排")}</button>}
             {privateOrdersVisible&&<button type="button" onClick={()=>openPriceWatches()}>{t("Price alerts","价格提醒")}</button>}
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
@@ -2279,6 +2327,7 @@ export function AssistantPanel({
                   {rtcStandby
                     ? t("Cloud standby · Mic on", "云端待机 · 麦克风开")
                     : voiceActivity ? {
+                        plan: t("Checking your plan…","正在核对安排…"),
                         trip: t("Comparing trips…","正在核对日历和机酒…"),
                         hotel: t("Checking hotel rates…", "正在查酒店房价…"),
                         flight: t("Checking flights…", "正在查航班…"),
@@ -2399,7 +2448,7 @@ export function AssistantPanel({
                   if (!text.trim()) {
                     const pendingLiveFare = ownerFlight?.view.state === "review" &&
                       ownerFlight.chat === conversationId.current && ownerFlight.task === taskId;
-                    const otherOffer = lastTurn?.hotelReview || lastTurn?.catalogHandle || lastTurn?.tripPlan;
+                    const otherOffer = lastTurn?.hotelReview || lastTurn?.catalogHandle || lastTurn?.tripPlan || lastTurn?.personalPlan;
                     typedCommerceReview.current = !pendingLiveFare && !otherOffer && commerce.tracked.current === conversationId.current
                       ? typedReviewRef(commerce.rows, commerce.hasShortlist.current)
                       : undefined;

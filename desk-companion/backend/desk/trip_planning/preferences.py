@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 
 from ..flight_booking.nuitee_travellers import FIXTURES
+from ..personal_plans.preferences import defaults as personal_defaults
 from .availability import DAY
 from .brief import TripRequest, explicit_mode, normalized
 from .places import locate
@@ -54,6 +55,8 @@ def saved_values(facts):
         elif pref in DEFAULTS:
             key, value = DEFAULTS[pref]
             values[key].add(value)
+    for key, value in personal_defaults(facts, "travel").items():
+        values[key].add(value)
     return {k: next(iter(v)) for k, v in values.items() if len(v) == 1}
 
 
@@ -125,7 +128,11 @@ def resolve(request, prior, words, facts, timezone, production):
     else:
         query, defaults = merge(request, prior)
     if request.action == "plan":
-        saved = saved_values(facts)
+        saved = {} if re.search(r"不用偏好|忽略.{0,6}偏好|ignore my preferences", words, re.I) else saved_values(facts)
+        if query.return_date and query.departure:
+            saved.pop("nights", None)
+        if query.hotel_name:
+            saved.pop("hotel_brand", None)
         updates = {key: value for key, value in saved.items() if getattr(query, key) is None}
         if updates:
             defaults.update("memory_" + key for key in updates)
@@ -148,7 +155,7 @@ def resolve(request, prior, words, facts, timezone, production):
             query = query.model_copy(update={key: val})
             defaults.add(key)
     if not query.nights:
-        query = query.model_copy(update={"nights": 3})
+        query = query.model_copy(update={"nights": 4 if query.pace == "relaxed" else 3})
         defaults.add("nights")
     if query.return_date:
         if not query.departure:

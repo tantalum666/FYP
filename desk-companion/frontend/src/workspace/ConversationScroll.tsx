@@ -22,7 +22,10 @@ export function ConversationScroll({
         const boundary = node.getBoundingClientRect().top;
         // Read a long comparison from its heading, not half-way through the
         // last item. A selected offer or payment result still follows the end.
-        const start = Math.max(latest.getBoundingClientRect().top, list.getBoundingClientRect().top - 96);
+        const plan = latest.querySelector<HTMLElement>(".agenda-plan");
+        const start = plan && plan.offsetHeight <= node.clientHeight - 12
+          ? Math.max(latest.getBoundingClientRect().top,plan.getBoundingClientRect().bottom-node.clientHeight+12)
+          : Math.max(latest.getBoundingClientRect().top, list.getBoundingClientRect().top - 96);
         top = Math.min(top, node.scrollTop + start - boundary - 6);
       }
       node.scrollTo({ top, behavior: "instant" });

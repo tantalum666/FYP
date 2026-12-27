@@ -91,9 +91,16 @@ class CatalogQuery(StrictModel):
         if value is None:
             return None
         text = " ".join(value.split())
+        # The street-address guard also sees "128 GB USB flash drive" as
+        # a house number on a street called GB USB Flash Drive. Join only
+        # storage units immediately followed by a specific device description.
+        screening = re.sub(
+            r"\b(\d{1,4}) (GB|TB)(?= (?:(?:USB|flash|thumb|hard|solid[- ]state|SSD|external|[23]\.[012]) ){1,5}drive\b)",
+            r"\1\2", text, flags=re.I,
+        )
         if (
             not text
-            or DENIED.search(text)
+            or DENIED.search(screening)
             or any(unicodedata.category(c).startswith("C") for c in text)
         ):
             raise ValueError("Use product keywords and leave out personal or payment details.")

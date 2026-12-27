@@ -17,6 +17,7 @@ LIVE_WAIT_SECONDS = 60
 
 # Public, coarse labels only. Tool arguments and supplier text stay on the desk.
 OFFER_ACTIVITY = {
+    "prepare_personal_plan": "plan",
     "plan_trip": "trip",
     "hotel_rate_search": "hotel",
     "live_flight_search": "flight",

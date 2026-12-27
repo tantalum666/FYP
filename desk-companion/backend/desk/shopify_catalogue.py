@@ -10,6 +10,7 @@ import time
 import unicodedata
 
 from .calendar import iso
+from .personal_plans.preferences import matches_brand, shopping_defaults
 from .conversation import Conversations
 from .shop_guest_checkout import CheckoutChoice, GuestReference, ShopGuestCheckout
 from .shopify_test_orders import ShopifyTestOrders, TestCheckoutChoice
@@ -135,7 +136,7 @@ class ShopCatalogue:
             **({"checked_offer": record.checked_offer} if record.checked_offer else {}),
         }
 
-    def search(self, principal, chat, query, operation, language):
+    def search(self, principal, chat, query, operation, language, *, brand=None):
         scope = self._scope(principal, chat)
         token = hashlib.sha256(encode(["public-shop", scope, operation]).encode()).hexdigest()[:32]
         with self.lock:
@@ -146,7 +147,13 @@ class ShopCatalogue:
         started = self.clock()
         now = self.runtime.store.clock()
         page = self.api.search_page(query, language)
-        rows = first_page(page.rows, query)
+        rows = page.rows
+        if brand:
+            rows = sorted(rows, key=lambda r: not (
+                matches_brand(r["offer"], brand) and r["offer"].get("available") is True
+                and r["offer"].get("currency") == query.currency and query.within_budget(r["offer"])
+            ))
+        rows = first_page(rows, query)
         if self._scope(principal, chat) != scope:
             raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
         entry = Search(
@@ -572,7 +579,7 @@ def dev_unavailable(zh):
             "The Shopify dev store isn't connected for test payments yet. No order was placed.")
 
 
-def present(runtime, principal, chat, key, query, language, *, voice_turn=None):
+def present(runtime, principal, chat, key, query, language, *, voice_turn=None, words=""):
     query = CatalogQuery.model_validate(query)
     # A delegated change of payment mode may arrive as the same search with
     # test_checkout set. Keep the exact variant and numbering on the desk.
@@ -588,7 +595,11 @@ def present(runtime, principal, chat, key, query, language, *, voice_turn=None):
                 switch = offer_review.OfferChoice(category="product", action="test_checkout")
                 return review_option(runtime, principal, chat, ref[1], switch, language == "zh")
     try:
-        view = runtime.shop_catalogue.search(principal, chat, query, key, language)
+        applied = {}
+        if chat and not chat.attachment_ids and runtime.personal_context.visible(principal):
+            query, applied = shopping_defaults(runtime.memory.active_facts(), query, words)
+        view = runtime.shop_catalogue.search(principal, chat, query, key, language,
+                **({"brand": applied["brand"]} if applied.get("brand") else {}))
     except DomainError as error:
         if error.code not in {
             "SHOPIFY_CATALOG_UNAVAILABLE",
@@ -627,6 +638,10 @@ def present(runtime, principal, chat, key, query, language, *, voice_turn=None):
         elif count:
             message += ("选好后可以在开发店测试付款。" if language == "zh" else
                         " Choose one to try payment in the dev store.")
+    if applied:
+        summary = " · ".join(str(x) for x in applied.values())
+        message = (f"已参考你的偏好（{summary}）。" if language == "zh" else
+                   f"Using your saved preferences ({summary}). ") + message
     return catalogue_reply(view, message)
 
 

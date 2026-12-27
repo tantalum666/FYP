@@ -97,7 +97,9 @@ def remember(chat, result, *, operation=None, voice_turn=None):
     """Tag only the originating utterance. References stay in the login-scoped chat."""
     if not chat:
         return
-    if trip := result.get("trip_plan"):
+    if personal := result.get("personal_plan"):
+        reference = ("personal", personal["id"])
+    elif trip := result.get("trip_plan"):
         reference = ("trip", trip["id"])
     elif hotel := result.get("hotel_checkout"):
         reference = ("hotel", hotel["id"])

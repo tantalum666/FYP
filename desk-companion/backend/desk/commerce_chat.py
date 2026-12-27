@@ -1,5 +1,7 @@
 """Bind merchant-specific review services to the existing ordinary chat lifecycle."""
 
+import re
+
 from . import commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
 from .trip_planning.brief import TripRequest
@@ -63,7 +65,7 @@ def can_resume(runtime, principal, payload):
 
 def form_input(payload):
     return any(getattr(payload, field, None) is not None for field in (
-        "trip_control",
+        "trip_control", "personal_control",
         "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query", "price_watch_review"
     ))
 
@@ -72,7 +74,7 @@ def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review, payload.trip_control)
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review, payload.trip_control, payload.personal_control)
     if (sum(value is not None for value in selections) != 1
         or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
@@ -92,6 +94,24 @@ def validate_form(runtime, payload, principal):
 
 
 def turn(runtime, payload, principal, chat, *, key=None):
+    from .personal_plans.brief import Brief
+    personal = getattr(payload, "personal_control", None)
+    if personal and (not chat or chat.id != payload.conversation_id or chat.attachment_ids):
+        raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+    if (chat and principal and principal.get("kind") == "owner"
+            and (personal or not form_input(payload)) and not payload.attachment_ids
+            and not chat.attachment_ids and not payload.selected_commerce_card
+            and not payload.flight_calendar_requested and not payload.calendar_flight_choice):
+        if personal:
+            action = {"refresh": "revise", "reschedule": "revise", "item": "shopping",
+                      "habit": "preferences","alternatives":"resume"}.get(personal.action, personal.action)
+            brief = Brief(kind=action, number=personal.number, watch=True if action == "trip" else None)
+        else:
+            brief = runtime.personal_plans.intent(payload.message, chat)
+        if brief:
+            runtime.personal_context.require_visible(principal)
+            return {"kind":"personal_request","mode":"local","saved":False,
+                    "personal_request": brief.model_dump(mode="json", exclude_none=True)}
     control = getattr(payload, "trip_control", None)
     if control and (not chat or chat.id != payload.conversation_id or chat.attachment_ids):
         raise DomainError("CONVERSATION_SCOPE_CHANGED",409)
@@ -133,6 +153,7 @@ def turn(runtime, payload, principal, chat, *, key=None):
         return live_chat.reply(result,chat,payload.message,payload.language)
     if (principal and principal.get("kind")=="owner" and chat and not payload.attachment_ids
         and not payload.selected_commerce_card and not payload.shopping_review and not payload.flight_review
+        and not re.search(r"机酒|機酒|机票.{0,5}酒店|酒店.{0,5}机票|去.{2,8}(?:玩|旅行|旅游)|flights? and hotels?",payload.message,re.I)
         and (price_watches.wants_panel(payload.message) or price_watches.requested_target(payload.message))):
         runtime.personal_context.require_visible(principal)
         if price_watches.asks_status(payload.message):
@@ -272,6 +293,11 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
+    if chat and (reply.get("personal_plan") or reply.get("personal_request")):
+        # A retry during preparation must not repeat lookups or persist private arguments.
+        return {"kind":"personal_plan","mode":"local","saved":False,
+                "personal_id":(reply.get("personal_plan") or {}).get("id","pending"),
+                "personal_scope":{"login":chat.owner,"chat":chat.id,"task":chat.task_id}}
     if chat and (trip := reply.get("trip_plan")):
         return {"kind":"trip_plan","mode":"local","saved":False,"trip_id":trip["id"],
                 "trip_scope":{"login":chat.owner,"chat":chat.id,"task":chat.task_id}}
@@ -298,7 +324,7 @@ def receipt(reply, chat):
 
 
 def replay_scope(runtime, cached, principal, payload):
-    if cached and (scope := cached.get("trip_scope")):
+    if cached and (scope := cached.get("trip_scope") or cached.get("personal_scope")):
         runtime.personal_context.require_visible(principal)
         if (scope["login"]!=runtime.voice.conversations.owner(principal)
                 or scope["task"]!=payload.task_id or payload.conversation_id not in (None,scope["chat"])):
@@ -334,6 +360,17 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_event=None):
+    if reply.get("personal_request") or reply.get("personal_scope"):
+        from .personal_plans.brief import Brief
+        if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
+            raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+        result = runtime.personal_plans.reply(
+            principal, chat, None if cached else Brief.model_validate(reply["personal_request"]),
+            payload.message, language_for(payload.message, payload.language), key,
+            control=payload.personal_control, replay=reply.get("personal_id"), on_event=on_event)
+        if on_event:
+            on_event({"type":"preview", "text":result["message"], "final":True})
+        return result
     if reply.get("trip_request") or reply.get("trip_scope"):
         lang = language_for(payload.message,payload.language)
         if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
@@ -366,7 +403,8 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_e
     if query := reply.get("shopify_query"):
         from .turn_activity import note_tool
         result = shopify_catalogue.present(
-            runtime, principal, chat, key, query, language_for(payload.message, payload.language)
+            runtime, principal, chat, key, query, language_for(payload.message, payload.language),
+            words=payload.message,
         )
         note_tool("public_shop_search","ok" if result["kind"]=="real_shop_catalog" else "unavailable")
         return result
@@ -534,7 +572,7 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_e
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
-    if name == "plan_trip":
+    if name in {"plan_trip", "prepare_personal_plan"}:
         return bool(scoped and principal and principal.get("kind") == "owner" and chat
                     and runtime.personal_context.visible(principal))
     if name == "price_alert_status":
@@ -628,6 +666,16 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
+    if "prepare_personal_plan" in tools:
+        instructions.append(
+            "Use prepare_personal_plan FIRST for scheduling work before a deadline, planning a meal, "
+            "a list of multiple purchases, ongoing trip preparation/price alerts, saved plan status, "
+            "or category-specific personal defaults. Include a short practical checklist in the user's language. "
+            "For a meal or project that includes purchase requests, put the named products in items of that same call. "
+            "No additional tool in the same turn. This previews only. A standalone single purchase uses public_shop_search. "
+            "For a new travel wish, use plan_trip first, even when no dates are known.")
+        if (last := offer_review.previous(chat)) and last[0] == "personal":
+            instructions.append("For changes to the current plan preview use prepare_personal_plan kind revise. Omit unchanged facts.")
     if "plan_trip" in tools:
         instructions.append(
             "For a general trip wish such as 想去东京玩 or coordinated travel, call plan_trip first. "

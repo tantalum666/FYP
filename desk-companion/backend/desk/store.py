@@ -325,6 +325,8 @@ class Store:
 
     def logout(self, token):
         with self.connection(write=True) as conn:
+            if getattr(self,"on_owner_signout",None) and self.session_valid(token,conn):
+                self.on_owner_signout(conn,hashlib.sha256(token.encode()).hexdigest())
             conn.execute(
                 "DELETE FROM sessions WHERE token_hash=?",
                 (hashlib.sha256(token.encode()).hexdigest(),),

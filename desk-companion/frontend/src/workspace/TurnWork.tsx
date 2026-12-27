@@ -20,6 +20,10 @@ export interface TurnWork {
 }
 
 const names: Record<string, [string, string]> = {
+  prepare_personal_plan: ["Prepare plan for review","准备安排，等你核对"],
+  plan_calendar: ["Check calendar availability","核对日历空档"],
+  plan_shopping: ["Compare shopping list on Shopify","分项比较 Shopify 商品"],
+  plan_receipts: ["Check original receipts","核实原订单回执"],
   public_shop_search: ["Search Shopify Global Catalog", "查询 Shopify 商品目录"],
   shopify_variant: ["Check seller and variant", "核对商家与款式"],
   review_current_offer: ["Review the selected offer", "核对当前报价"],

@@ -800,10 +800,12 @@ class TextFunctions:
                 self.local_reply["conversation_id"] = self.chat.id
             if self.plan:
                 self.local_reply["plan"] = self.plan
+            safe_reply = (commerce_chat.receipt(self.local_reply,self.chat)
+                          if self.local_reply.get("personal_request") else self.local_reply)
             with self.sessions.store.connection(write=True) as db:
                 db.execute(
                     "UPDATE assistant_replies SET result=? WHERE id=?",
-                    (encode(self.local_reply), self.key),
+                    (encode(safe_reply), self.key),
                 )
         if self.local_reply:
             # Alice displays the original review card locally. Recipients, files and draft

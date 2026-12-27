@@ -329,6 +329,9 @@ def present(plan, zh):
         "return_by": q.return_by,
         "budget_hkd": q.budget_hkd,
         "preference": q.preference,
+        "hotel_brand": q.hotel_brand,
+        "pace": q.pace,
+        "refundable": q.refundable,
         "nonstop": q.nonstop,
         "area": q.area,
         "problem": plan.problem,
@@ -336,6 +339,7 @@ def present(plan, zh):
         "stats": stats,
         "periods": [[str(a), str(b)] for a, b in plan.windows],
         "selected": selected,
+        "watch_target": plan.watch_target,
         "focused": plan.focused,
         "options": [trip.view(i + 1, tag) for i, (trip, tag) in enumerate(choices)],
     }

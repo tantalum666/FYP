@@ -177,6 +177,8 @@ class Runtime:
         self.trip_plans = TripPlans(self)
         from .price_watches import PriceWatches
         self.price_watches=PriceWatches(self)
+        from .personal_plans.service import PersonalPlans
+        self.personal_plans = PersonalPlans(self)
         self.posture.on_prompt = self.on_posture_prompt
 
     def on_posture_prompt(self, event):

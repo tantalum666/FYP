@@ -62,6 +62,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.silent_samples = 0
         self.withheld_group = None
         self.trip_readback = None
+        self.personal_readback = False
         self.trip_readback_requests = 0
         self.last_input = None
         self.backend_finished_at = 0
@@ -125,6 +126,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
+            prompt += (" Delegate multi-step project preparation, dinner plans, shopping lists, ongoing "
+                       "trip monitoring, saved plans and reusable personal preferences to prepare_personal_plan. "
+                       "It prepares a review only. Speak just the returned summary.")
             prompt += (" If someone wants to go on a trip, even just '我想去东京玩', delegate plan_trip "
                        "immediately with just the city and stated facts. Do not ask for dates first. "
                        "Use it also to adjust or select a combined trip. Once the result arrives, "
@@ -234,6 +238,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
 
     def result(self, call, value):
         self.trip_readback = None
+        self.personal_readback = False
         spoken = speech_result(value)
         price = None
         review = None
@@ -258,6 +263,23 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
+        if (call.get("name") == "prepare_personal_plan" and self.confirmed_model
+                and value.get("state") == "personal_plan" and value.get("spoken_summary")):
+            if self.input_group is not None and call.get("_quote_group") == self.input_group:
+                self.personal_readback = True
+                self.trip_readback = (call.get("_turn_id"), self.input_sequence,
+                                      self.clock(), value["spoken_summary"])
+            # A summary appended while the old phrase is still flowing can be
+            # joined to its suppressed tail. The function output above already
+            # carries the full answer for the guarded continuation.
+            if self.drop_tail:
+                return responses
+            responses.append({
+                "type": "session.thinking.append", "event_id": uuid4().hex, "delegation_id": None,
+                "content": "This is a preview. Say this latest sentence once, keeping its day and time exactly. "
+                "Do not convert relative dates to numbers or repeat an older schedule. "
+                + value["spoken_summary"],
+            })
         if (
             call.get("name") == "plan_trip"
             and (trip := value.get("current_trip"))
@@ -311,17 +333,21 @@ class OpenAILiveProtocol(RealtimeProtocol):
             return None
         turn_id, sequence, at, line = self.trip_readback
         now = self.clock()
+        # A short acknowledgement before the personal plan result is not the
+        # result. Never replay if any of this result was already audible.
+        suppressed_intro = (self.personal_readback and self.withheld_group == self.input_group
+                            and turn is not None and turn.post_tool_played_ms is None
+                            and not any(turn.issued.values()) and (self.last_output or 0) <= at)
         if (
             turn is None
             or turn.id != turn_id
             or sequence != self.input_sequence
-            or turn.first_received_ms is not None
-            or turn.assistant_words_received
+            or (not suppressed_intro and (turn.first_received_ms is not None or turn.assistant_words_received))
             or self.closing
             or self.cancel_requested
             or self.provider_paused
             or self.fare_speech.expected
-            or self.withheld_group != self.input_group
+            or (not self.personal_readback and self.withheld_group != self.input_group)
             or (turn.wait_until is not None and now >= turn.wait_until)
         ):
             self.trip_readback = None

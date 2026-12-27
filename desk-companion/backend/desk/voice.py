@@ -364,7 +364,11 @@ class VoiceService:
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
-                instructions += (" Use plan_trip as the only tool for travel wishes and combined trips. "
+                instructions += (" Use prepare_personal_plan first for work blocks, group meals, shopping lists, "
+                                 "preferences and saved trip follow-up. The returned plan is already on screen for "
+                                 "confirmation. Do not ask for more work, seek a separate proposal or make claims "
+                                 "about what can be confirmed. Say ONLY its returned spoken_summary once. "
+                                 "Use plan_trip as the only tool for new travel wishes and combined trips. "
                                  "A destination is enough to begin. Dates, duration and party are optional. "
                                  "Use revise or select for a plan follow-up. Do not invent missing details. "
                                  "For a plan_trip result return only its spoken_summary. All comparisons are "
@@ -1183,6 +1187,7 @@ class VoiceService:
                                             session_id,
                                             image_count > 0,
                                             turns.current,
+                                            personal_intent=self.runtime.personal_plans.intent,
                                         ):
                                             turns.current.needs_tool = True
                                             turns.current.progress_at = None
@@ -1254,6 +1259,19 @@ class VoiceService:
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
                                 if (
+                                    not image_count and "prepare_personal_plan" in (dispatcher.classroom_quotes or ())
+                                    and event["name"] in {
+                                        "prepare_personal_plan", "plan_trip", "calendar_query", "propose_plan",
+                                        "calendar_create_draft", "task_create_draft", "memory_save_draft",
+                                        "memory_replace_draft", "memory_delete_draft", "price_alert_status",
+                                    }
+                                    and (personal := self.runtime.personal_plans.intent(
+                                        words, conversation, (session_id, caption)
+                                    ))
+                                ):
+                                    event = {**event, "name":"prepare_personal_plan",
+                                             "arguments":personal.model_dump_json(exclude_none=True)}
+                                elif (
                                     "plan_trip" in (dispatcher.classroom_quotes or ())
                                     and event["name"]
                                     in {
@@ -1427,9 +1445,10 @@ class VoiceService:
                             if grounded is not None:
                                 result.clear()
                                 result.update(grounded)
+                        plan_request = result.get("trip_request") or result.get("personal_request")
                         shared_trip = (
-                            spoken_trip.shared(event, protocol, turns, result["trip_request"])
-                            if result.get("trip_request")
+                            spoken_trip.shared(event, protocol, turns, plan_request)
+                            if plan_request
                             else None
                         )
                         if shared_trip:
@@ -1445,7 +1464,7 @@ class VoiceService:
                                 ):
                                     raise DomainError("TOOL_CANCELLED", 409)
                                 requested_words = event.get("_quote_words", "")
-                                if ((result.get("market_flight_request") or result.get("trip_request")
+                                if ((result.get("market_flight_request") or result.get("trip_request") or result.get("personal_request")
                                         or (result.get("offer_choice") or {}).get("action") == "price_alert")
                                         and caption_group is not None
                                         and caption_group == getattr(protocol, "input_group", None)
@@ -1479,9 +1498,9 @@ class VoiceService:
                                 )
                                 if not same_comparison:
                                     await send_client(review)
-                                    if review.get("trip_plan"):
+                                    if review.get("trip_plan") or review.get("personal_plan"):
                                         spoken_trip.remember(
-                                            event, result.get("trip_request"), grounded, protocol.input_sequence
+                                            event, plan_request, grounded, protocol.input_sequence
                                         )
                                     offer_review.remember(conversation, review, voice_turn=group)
                                     if spoken_history is not None and not image_count:
@@ -1534,7 +1553,7 @@ class VoiceService:
                                     if waiting := turns.response_wait():
                                         await deliver_provider(waiting)
                                     if spoken_trip.applies(local, protocol, turns):
-                                        turns.tool(local["id"], "plan_trip")
+                                        turns.tool(local["id"], local["name"])
                                         dispatcher.submit(local)
                                         if waiting := turns.work_wait(local["_turn_id"]):
                                             await send_client(waiting)
@@ -1889,6 +1908,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.shop_catalogue.forget(who, conversation_id)
             runtime.price_watches.forget(db,who,conversation_id)
             runtime.trip_plans.forget(conversation_id)
+            runtime.personal_plans.forget(db, who, conversation_id)
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)

@@ -30,13 +30,20 @@ class Busy:
         return self.overlaps(outbound[0] - BEFORE, inbound[1] + AFTER)
 
 
-def desk_busy(runtime, principal, begin, end, db=None):
+def desk_busy(runtime, principal, begin, end, db=None, *, replacing=()):
     if db is None:
         with runtime.store.connection() as connection:
-            return desk_busy(runtime, principal, begin, end, connection)
+            return desk_busy(runtime, principal, begin, end, connection, replacing=replacing)
     runtime.personal_context.require_owner_transaction(db, principal)
+    return local_spans(runtime, begin, end, db, replacing=replacing)
+
+
+def local_spans(runtime, begin, end, db, *, replacing=()):
+    """Busy time only. Caller holds owner authorization or a scoped follow-up lease."""
     settings = runtime.store.settings(db)
     events, exceptions = runtime.store.data(db)
+    if replacing:
+        events = [e for e in events if e["id"] not in replacing or e["version"] != 1]
     rows = expand_all(events, exceptions, begin, end, settings["timezone"], include_conflicts=False)
     return tuple(
         (datetime.fromisoformat(row["start"]), datetime.fromisoformat(row["end"]))
@@ -67,6 +74,15 @@ def remote_busy(runtime, principal, begin, end):
             return (), "not_connected"
         fence = account.check_fence(db, session)
         zone = runtime.store.settings(db)["timezone"]
+
+    return protected_spans(runtime, begin, end, zone, lambda db: account.check_fence(db, session, fence))
+
+
+def protected_spans(runtime, begin, end, zone, guard):
+    """Verify the request's original authority before token access, every page and delivery."""
+    account = runtime.google
+    with runtime.store.connection() as db:
+        guard(db)
     deadline = monotonic() + 15
     try:
         token = account.access_token()
@@ -74,7 +90,7 @@ def remote_busy(runtime, principal, begin, end):
         def get(url, params):
             nonlocal zone
             with runtime.store.connection() as db:
-                account.check_fence(db, session, fence)
+                guard(db)
             response = account._request(
                 "GET",
                 url,
@@ -115,13 +131,13 @@ def remote_busy(runtime, principal, begin, end):
     else:
         result = tuple(intervals), "checked"
     with runtime.store.connection() as db:
-        account.check_fence(db, session, fence)
+        guard(db)
     return result
 
 
-def read_calendar(runtime, principal, begin, end):
+def read_calendar(runtime, principal, begin, end, *, replacing=()):
     remote, state = remote_busy(runtime, principal, begin, end)
-    local = desk_busy(runtime, principal, begin, end)
+    local = desk_busy(runtime, principal, begin, end, replacing=replacing)
     return Busy(tuple(sorted(set(remote + local))), state, runtime.store.clock())
 
 
@@ -218,7 +234,7 @@ def screen(runtime, principal, query, defaults, origin_zone, dest_zone):
     flexible_duration = "nights" in defaults and "dates" in defaults
     if flexible_duration:
         first, last = dates_for(query.model_copy(update={"nights": 1}), today)
-        length = min(3, (last - first).days)
+        length = min(4 if query.pace == "relaxed" else 3, (last - first).days)
         query = query.model_copy(update={"nights": length})
         defaults.discard("shorter")
     else:
@@ -242,7 +258,7 @@ def screen(runtime, principal, query, defaults, origin_zone, dest_zone):
             if clear:
                 query, windows, skipped = trial, clear, count
                 break
-        if query.nights < 3:
+        if query.nights < (4 if query.pace == "relaxed" else 3):
             defaults.add("shorter")
     excluded = []
     if skipped:

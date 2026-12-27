@@ -101,6 +101,10 @@ class TripRequest(StrictModel):
         None, pattern=r"^[A-Z]{2}$", description="Only if supplied by the traveller. Never infer."
     )
     environment: Environment | None = None
+    pace: Literal["relaxed", "full"] | None = None
+    hotel_brand: str | None = Field(None, min_length=1, max_length=32,
+        description="A preferred hotel chain, not a single required property.")
+    refundable: bool | None = Field(None, strict=True, description="Require a refundable room.")
     number: int | None = Field(None, strict=True, ge=1, le=3)
     clear_budget: bool = Field(default=False, strict=True)
     flexible_dates: bool = Field(default=False, strict=True)
@@ -351,6 +355,10 @@ def local_request(words, prior=False, today=None):
             )
             break
     for pattern, field, v in (
+        (r"慢慢玩|轻松一点|别太赶|不要太赶|放松一点|节奏慢一点|relaxed pace", "pace", "relaxed"),
+        (r"行程紧凑|尽量玩满|多玩几个地方|full days", "pace", "full"),
+        (r"只看可退款(?:的)?(?:酒店|房型)?|酒店要能退|只住可取消的酒店|refundable only", "refundable", True),
+        (r"不可退也行|退订不限|non[- ]?refundable is fine", "refundable", False),
         (
             r"只在周末|只能周末|只要周末|限周末|只看周末|不想请假|不用请假|周末限定|weekends? only|no time off",
             "max_weekdays",
