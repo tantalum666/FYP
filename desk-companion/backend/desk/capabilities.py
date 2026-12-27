@@ -91,7 +91,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("review_current_offer", "read", OfferChoice),
         Capability("price_alert_status", "read", AlertStatus),
         Capability("plan_trip", "read", TripRequest),
-        Capability("prepare_personal_plan", "read", Brief),
+        Capability("prepare_owner_plan", "read", Brief),
         Capability("sandbox_flight_quote", "draft", FlightQuery, timeout=SEARCH_WINDOW_SECONDS+4),
         Capability("revisit_flight_shortlist", "draft", ShortlistQuery),
         Capability("browser_research_draft", "draft", BrowserResearchDraft),

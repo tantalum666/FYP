@@ -298,9 +298,24 @@ def open_item(runtime, principal, chat, item, zh):
     return catalogue_reply(
         view,
         (
-            f"清单中选的是当前第 {number} 款，请核对规格和商家。还没下单。"
+            f"清单中选的是当前第 {number} 款，请核对规格和商家。还没下单。可以说「回到购物清单」。"
             if zh
-            else f"The list uses option {number}. Check the variant and seller before ordering."
+            else f"The list uses option {number}. Check the variant and seller. Say “back to my shopping list” to return."
         ),
         start_at=number,
     )
+
+
+def inspect_line(runtime, principal, chat, item, line, zh):
+    from ..offer_review import OfferChoice
+    from ..shopify_catalogue import review_option
+
+    if not item.get("token") or not item.get("number"):
+        raise Missing("No current quote for this line.", "这项没有可用的报价，请先重新比价。")
+    selected = OfferChoice(category="product", action="inspect", number=item["number"])
+    result = review_option(runtime, principal, chat, item["token"], selected, zh)
+    if result.get("catalog_handle"):
+        result["message"] = (f"清单第 {line} 项。" if zh else f"List item {line}. ") + result[
+            "message"
+        ]
+    return result

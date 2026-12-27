@@ -82,7 +82,7 @@ def test_resume_by_city_after_reload_and_an_unrelated_topic(w):
 def test_presentation_deadline_differs_from_last_preparation_slot(w):
     w.model.next_calls = [
         (
-            "prepare_personal_plan",
+            "prepare_owner_plan",
             dict(
                 kind="project",
                 day="2030-04-25",
@@ -117,7 +117,7 @@ def test_refused_and_stale_controls_never_change_a_plan(w):
 def test_total_alert_honors_strict_inequality(w):
     w.plan()
     w.model.next_calls = [
-        ("prepare_personal_plan", {"kind": "trip", "watch": True, "budget_hkd": 3000})
+        ("prepare_owner_plan", {"kind": "trip", "watch": True, "budget_hkd": 3000})
     ]
     p = card(w, "机酒小计低于三千港币再通知我，先别买")
     assert p["target_minor"] == 299999
@@ -127,7 +127,7 @@ def test_total_alert_honors_strict_inequality(w):
 def test_recent_relative_date_cannot_drift_when_model_guesses_wrong_day(w):
     w.model.next_calls = [
         (
-            "prepare_personal_plan",
+            "prepare_owner_plan",
             {"kind": "meal", "day": "2030-04-24", "at": "19:00", "venue": "测试餐厅"},
         )
     ]
@@ -331,7 +331,7 @@ def test_voice_plan_is_the_same_approved_object(w):
             w.owner,
             None,
             PROJECT,
-            [("prepare_personal_plan", {"kind": "project", "day": "2030-04-26", "sessions": 3})],
+            [("prepare_owner_plan", {"kind": "project", "day": "2030-04-26", "sessions": 3})],
         )
     )
     w.chat = review["conversation_id"]
@@ -632,14 +632,14 @@ def test_one_grounded_voice_recovery_if_only_an_intro_played():
     p.events(audio(b"\x32\x01"))
     v.audio()
     t.assistant_words_received = True
-    v.tool("p", "prepare_personal_plan")
+    v.tool("p", "prepare_owner_plan")
     p.withhold_phrase()
     now[0] += 0.25
     value = {"state": "personal_plan", "spoken_summary": "第一次在今天下午一点。等你确认。"}
     responses = p.result(
         {
             "id": "p",
-            "name": "prepare_personal_plan",
+            "name": "prepare_owner_plan",
             "_turn_id": t.id,
             "_quote_group": p.input_group,
         },

@@ -663,7 +663,7 @@ class AssistantService:
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
             if name == "public_shop_search":
                 return {"shopify_query": CatalogQuery.model_validate(arguments).model_dump(exclude_none=True), "saved": False}
-            if name == "prepare_personal_plan":
+            if name == "prepare_owner_plan":
                 brief = Brief.model_validate(arguments)
                 return {"personal_request": brief.model_dump(mode="json", exclude_none=True), "saved": False}
             if name == "plan_trip":

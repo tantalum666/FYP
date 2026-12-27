@@ -23,6 +23,8 @@ Kind = Literal[
     "resume",
     "revise",
     "orders",
+    "item",
+    "return_to_list",
 ]
 
 
@@ -168,12 +170,14 @@ class Decision(StrictModel):
 
 
 TOOL = {
-    "name": "prepare_personal_plan",
+    "name": "prepare_owner_plan",
     "description": (
         "Use first to PREVIEW a concrete plan for a project/deadline (project), group meal/gathering (meal), "
         "or shopping list (shopping, 1-4 named products, HKD only). It checks calendars and/or actual Shopify "
         "products. For a project or meal plus a shopping request use ONE project or meal call with items. "
         "Translate product labels to English. Create a short practical checklist for this specific goal. "
+        "Use item with number to recheck one line of the immediately preceding shopping list. "
+        "Use return_to_list to go back from that seller to the list. "
         "Use trip only to keep, watch or prepare for a travel option already shown. Use list for saved plans, "
         "resume to revisit one, orders to verify an original order, revise to change only stated fields of a draft. "
         "Use preferences with a typed category to remember regular travel, clothes, product, study or meal habits. "

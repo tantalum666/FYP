@@ -572,7 +572,7 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_e
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
-    if name in {"plan_trip", "prepare_personal_plan"}:
+    if name in {"plan_trip", "prepare_owner_plan"}:
         return bool(scoped and principal and principal.get("kind") == "owner" and chat
                     and runtime.personal_context.visible(principal))
     if name == "price_alert_status":
@@ -666,16 +666,16 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
         for field in context.keys() - {"user_message", "language", "tools", "now", "timezone"}:
             del context[field]
     instructions = []
-    if "prepare_personal_plan" in tools:
+    if "prepare_owner_plan" in tools:
         instructions.append(
-            "Use prepare_personal_plan FIRST for scheduling work before a deadline, planning a meal, "
+            "Use prepare_owner_plan FIRST for scheduling work before a deadline, planning a meal, "
             "a list of multiple purchases, ongoing trip preparation/price alerts, saved plan status, "
             "or category-specific personal defaults. Include a short practical checklist in the user's language. "
             "For a meal or project that includes purchase requests, put the named products in items of that same call. "
             "No additional tool in the same turn. This previews only. A standalone single purchase uses public_shop_search. "
             "For a new travel wish, use plan_trip first, even when no dates are known.")
         if (last := offer_review.previous(chat)) and last[0] == "personal":
-            instructions.append("For changes to the current plan preview use prepare_personal_plan kind revise. Omit unchanged facts.")
+            instructions.append("For changes to the current plan preview use prepare_owner_plan kind revise. Omit unchanged facts.")
     if "plan_trip" in tools:
         instructions.append(
             "For a general trip wish such as 想去东京玩 or coordinated travel, call plan_trip first. "

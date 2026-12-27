@@ -127,7 +127,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
             prompt += (" Delegate multi-step project preparation, dinner plans, shopping lists, ongoing "
-                       "trip monitoring, saved plans and reusable personal preferences to prepare_personal_plan. "
+                       "trip monitoring, saved plans and reusable personal preferences to prepare_owner_plan. "
                        "It prepares a review only. Speak just the returned summary.")
             prompt += (" If someone wants to go on a trip, even just '我想去东京玩', delegate plan_trip "
                        "immediately with just the city and stated facts. Do not ask for dates first. "
@@ -263,7 +263,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
-        if (call.get("name") == "prepare_personal_plan" and self.confirmed_model
+        if (call.get("name") == "prepare_owner_plan" and self.confirmed_model
                 and value.get("state") == "personal_plan" and value.get("spoken_summary")):
             if self.input_group is not None and call.get("_quote_group") == self.input_group:
                 self.personal_readback = True

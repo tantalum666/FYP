@@ -12,7 +12,7 @@ from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
-    "personal_request": "prepare_personal_plan",
+    "personal_request": "prepare_owner_plan",
     "trip_request": "plan_trip",
     "watch_status_request": "price_alert_status",
     "hotel_rate_query": "hotel_rate_search",
@@ -28,7 +28,7 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip", "prepare_personal_plan"}
+    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip", "prepare_owner_plan"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
     if runtime.shop_orders.accepts_new_baskets:
@@ -138,7 +138,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "prepare_personal_plan":
+    if tool == "prepare_owner_plan":
         from .personal_plans.speech import spoken_line
         reply = runtime.personal_plans.reply(
             principal, chat, runtime.personal_plans.intent(words, chat, voice_turn)
@@ -150,6 +150,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         if card := reply.get("personal_plan"):
             row["preview_ready"] = card["stage"] == "draft"
         event = {"type": "personal_plan", "personal_plan": reply.get("personal_plan")}
+        if reply.get("catalog_handle"):
+            event = {"type": "catalogue_review", "catalog_handle": reply["catalog_handle"]}
         if reply.get("trip_plan"):
             event = {"type": "trip_plan", "trip_plan": reply["trip_plan"]}
     elif tool == "plan_trip":

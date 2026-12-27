@@ -364,7 +364,7 @@ class VoiceService:
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
-                instructions += (" Use prepare_personal_plan first for work blocks, group meals, shopping lists, "
+                instructions += (" Use prepare_owner_plan first for work blocks, group meals, shopping lists, "
                                  "preferences and saved trip follow-up. The returned plan is already on screen for "
                                  "confirmation. Do not ask for more work, seek a separate proposal or make claims "
                                  "about what can be confirmed. Say ONLY its returned spoken_summary once. "
@@ -1259,17 +1259,18 @@ class VoiceService:
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
                                 if (
-                                    not image_count and "prepare_personal_plan" in (dispatcher.classroom_quotes or ())
+                                    not image_count and "prepare_owner_plan" in (dispatcher.classroom_quotes or ())
                                     and event["name"] in {
-                                        "prepare_personal_plan", "plan_trip", "calendar_query", "propose_plan",
+                                        "prepare_owner_plan", "plan_trip", "calendar_query", "propose_plan",
                                         "calendar_create_draft", "task_create_draft", "memory_save_draft",
                                         "memory_replace_draft", "memory_delete_draft", "price_alert_status",
+                                        "review_current_offer", "public_shop_search",
                                     }
                                     and (personal := self.runtime.personal_plans.intent(
                                         words, conversation, (session_id, caption)
                                     ))
                                 ):
-                                    event = {**event, "name":"prepare_personal_plan",
+                                    event = {**event, "name":"prepare_owner_plan",
                                              "arguments":personal.model_dump_json(exclude_none=True)}
                                 elif (
                                     "plan_trip" in (dispatcher.classroom_quotes or ())

@@ -15,6 +15,56 @@ from test_shopify_development import dev, HEADERS  # noqa: F401
 w = planning.w
 
 
+@pytest.mark.parametrize("by_voice", [False, True])
+def test_list_item_number_rechecks_original_and_can_go_back(catalog, by_voice):  # noqa: F811
+    import asyncio
+    from desk.app import COOKIE
+    from test_voice_offer_continuity import spoken
+
+    c, runtime, supplier, model = catalog
+    model.next_calls = [
+        (
+            "prepare_owner_plan",
+            {
+                "kind": "shopping",
+                "items": [{"query": "A5 notebook", "quantity": 2}, {"query": "pencil case"}],
+            },
+        )
+    ]
+    result = chat(c, "list", "列出要采购的笔记本和笔袋，只走测试").json()
+    p = result["personal_plan"]
+    cid = result["conversation_id"]
+    assert len(p["items"]) == 2
+    model.next_calls = []
+    if by_voice:
+        active = asyncio.run(
+            spoken(
+                runtime,
+                {"kind": "owner", "session": c.cookies[COOKIE]},
+                cid,
+                "先看看第二项",
+                [("prepare_owner_plan", {"kind": "item", "number": 2})],
+            )
+        )
+        assert active["type"] == "catalogue_review"
+    else:
+        active = chat(c, "check", "帮我买第二件", conversation_id=cid).json()
+    assert active["catalog_handle"]["token"] == p["items"][1]["token"]
+    assert active["catalog_handle"]["query"]["test_checkout"]
+    assert [name for name, _ in supplier.calls].count("get_product") == 1
+    restored = chat(c, "back", "回到刚才的购物清单", conversation_id=cid).json()
+    assert restored["personal_plan"]["id"] == p["id"]
+    assert restored["personal_plan"]["expires"] == p["expires"]
+    assert len(supplier.calls) == 3
+    supplier.amount += 600
+    changed = chat(c, "first", "核对第一项", conversation_id=cid).json()
+    assert "价格" in changed["message"]
+    stale = chat(c, "stale", "回到购物清单", conversation_id=cid).json()
+    assert "重新比价" in stale["message"] and "personal_plan" not in stale
+    with runtime.store.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM shopify_test_checkouts").fetchone()[0] == 0
+
+
 def offer(name, price, **values):
     return {
         "offer": dict(
@@ -50,7 +100,7 @@ def test_one_goal_schedules_and_prices_materials_without_sharing_event_data(w, m
     monkeypatch.setattr(w.rt.shop_catalogue.api, "search_page", lookup)
     w.model.next_calls = [
         (
-            "prepare_personal_plan",
+            "prepare_owner_plan",
             dict(
                 kind="project",
                 title="私人项目演示",
@@ -89,7 +139,7 @@ def test_invented_purchase_cannot_accompany_meal(w, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(w.rt.shop_catalogue.api, "search_page", forbidden)
     w.model.next_calls = [
-        ("prepare_personal_plan", dict(kind="meal", day="2030-04-25", items=[{"query": "cake"}]))
+        ("prepare_owner_plan", dict(kind="meal", day="2030-04-25", items=[{"query": "cake"}]))
     ]
     p = card(w, "下周四晚上，跟几位朋友吃饭，帮忙看看有哪些时间段合适。")
     assert p["kind"] == "meal" and not p["items"]
@@ -105,7 +155,7 @@ def test_repricing_after_display_expiry_does_not_reuse_a_seller(w, monkeypatch):
 
     monkeypatch.setattr(w.rt.shop_catalogue.api, "search_page", lookup)
     w.model.next_calls = [
-        ("prepare_personal_plan", dict(kind="shopping", items=[{"query": "notebook"}]))
+        ("prepare_owner_plan", dict(kind="shopping", items=[{"query": "notebook"}]))
     ]
     p = card(w, "列一份购买笔记本的清单")
     assert p["items"][0]["seller"] == "original"
@@ -143,7 +193,7 @@ def test_single_budget_for_approved_variants_and_cheaper_fallback(
     monkeypatch.setattr(w.rt.shop_catalogue.api, "search_page", lookup)
     w.model.next_calls = [
         (
-            "prepare_personal_plan",
+            "prepare_owner_plan",
             dict(
                 kind="shopping",
                 budget_hkd=budget,
@@ -182,7 +232,7 @@ def test_unavailable_or_different_currency_never_counted_as_free(w, monkeypatch)
 
     monkeypatch.setattr(w.rt.shop_catalogue.api, "search_page", lookup)
     w.model.next_calls = [
-        ("prepare_personal_plan", dict(kind="shopping", items=[{"query": "Pen"}, {"query": "Bag"}]))
+        ("prepare_owner_plan", dict(kind="shopping", items=[{"query": "Pen"}, {"query": "Bag"}]))
     ]
     r = send(w, "书包和文具一起列购物清单")
     assert not r["personal_plan"]["complete"]

@@ -72,7 +72,7 @@ export function ListQuotes({
           <li key={i}>
             <div>
               <strong>
-                {row.label} × {row.quantity}
+                {i + 1}. {row.label} × {row.quantity}
               </strong>
               {row.status === "found" ? (
                 <>

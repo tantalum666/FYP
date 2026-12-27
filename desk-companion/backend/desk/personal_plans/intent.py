@@ -83,6 +83,19 @@ def parse(text, prior, today):
         text,
     ) and (prior == "trip" or re.search(r"机酒|行程|这趟|旅行|trip|itinerary", text)):
         return Brief(kind="trip", watch=bool(re.search("跟进|盯|留意|变化|降价|track|watch", text)))
+    if prior == "product" and re.fullmatch(
+        r"(?:帮我|再|回到|返回|回去看|看看|打开|刚才|那份|原来|的| )*(?:购物清单|采购清单)|back to (?:my |the )?shopping list",
+        text,
+    ):
+        return Brief(kind="return_to_list")
+    if prior == "shopping_lines":
+        if m := re.fullmatch(
+            r"(?:请|帮我|我想|我要|那就|就|看看|先|核实|核对|核价|选|检查|买|查看|清单|里面|的| )*"
+            r"第\s*([一二三四1-4])\s*(?:个|种|项|件|样|款)(?:的价格|商品|吧)?",
+            text,
+        ):
+            return Brief(kind="item", number=read_count(m[1]))
+        prior = "personal"
     if prior == "personal":
         if re.fullmatch(
             r"(?:请|帮我|再|给|这份|清单|商品|一起|的| )*(?:重新比价|重查价格|重新选商品|compare again)",

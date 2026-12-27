@@ -75,9 +75,14 @@ class PersonalPlans:
 
         # Date arithmetic is only needed for a complete meal or work request.
         # Avoid a SQLite read for every incremental speech fragment.
+        topic, ref = before(chat, voice_turn)
+        if topic == "personal" and "第" in words:
+            current = self._entry(ref)
+            if current and current.draft.items:
+                topic = "shopping_lines"
         return intent.direct(
             words,
-            before(chat, voice_turn)[0],
+            topic,
             lambda: self.store.clock().astimezone(zone_of(self.runtime)).date(),
         )
 
@@ -259,6 +264,49 @@ class PersonalPlans:
         previous, ref = before(chat, voice_turn)
         reload_preview = bool(control and control.action == "refresh")
         entry = self._entry(ref, scope, refresh=reload_preview) if previous == "personal" else None
+        if request.kind == "return_to_list":
+            if previous == "product":
+                for turn in reversed(chat.items):
+                    linked = turn.get("shown_offer")
+                    if not linked or linked[0] != "personal":
+                        continue
+                    origin = self._entry(linked[1], scope)
+                    if origin and any(i.get("token") == ref for i in origin.draft.items):
+                        # A seller change invalidates the old subtotal. Do not
+                        # silently return stale prices or extend the lease.
+                        pricing = shopping.unchanged(
+                            runtime, principal, chat, origin, origin.brief, (), zh
+                        )
+                        if not pricing.summary.get("complete"):
+                            raise Missing(
+                                "Prices changed. Please compare again.",
+                                "原商品或价格已变化，请重新比价。",
+                            )
+                        guard()
+                        previous_card = self.card(origin, principal, zh)
+                        if previous_card["stage"] == "saved":
+                            previous_card = {
+                                **previous_card,
+                                "items": pricing.items,
+                                **pricing.summary,
+                            }
+                        return answer(previous_card, zh)
+                    break
+            raise Missing(
+                "I can't verify an active list for this seller.", "没找到和当前商家对应的有效清单。"
+            )
+        if request.kind == "item":
+            n = request.number
+            if not entry or not n or n > len(entry.draft.items):
+                raise Missing(
+                    "Which line of the current shopping list?", "想核对当前购物清单的第几项？"
+                )
+            guard()
+            result = shopping.inspect_line(
+                runtime, principal, chat, entry.draft.items[n - 1], n, zh
+            )
+            guard()
+            return result
         if control:
             if (
                 control.action not in {"list", "resume", "reschedule", "alternatives"}
