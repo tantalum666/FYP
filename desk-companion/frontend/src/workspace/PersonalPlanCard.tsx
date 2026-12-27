@@ -25,6 +25,7 @@ import {
   TripStatus,
 } from "./PlanDetails";
 import "./personal-plan.css";
+import { useSharedDesk } from "./SharedAccess";
 
 type Props = {
   card: PersonalPlan;
@@ -99,6 +100,7 @@ function PlanReview({
   inspect,
   changed,
 }: Props) {
+  const shared = useSharedDesk();
   const [card, setCard] = useState(source);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
@@ -318,7 +320,7 @@ function PlanReview({
                 checked={calendar}
                 onChange={(e) => setCalendar(e.currentTarget.checked)}
               />
-              {t("Add to private desk calendar", "写入桌面私人日历")}
+              {shared ? t("Add to my Alice service calendar", "写入我的 Alice 服务日历") : t("Add to private desk calendar", "写入桌面私人日历")}
             </label>
           )}
           {(!!card.check_in || showTime) && card.reminders && (

@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 from .calendar import iso
+from . import checkout_handoff
 from .conversation import Conversations, task_context
 from .flight_booking import agency_checkout, nuitee_checkout
 from .flight_booking.nuitee_sandbox import AGENCY_SETTLEMENT
@@ -92,13 +93,19 @@ def owner_scope(runtime, principal, task_id):
     return Conversations.owner(principal)
 
 
-def source_select(source):
+def source_select(source, *, shared=False):
     table, approval, clock, rank = SOURCES[source]
+    scope = "owner=?"
+    pending = ""
+    if shared and source in {"air", "hotel", "shopify"}:
+        scope = f"(owner=? OR {checkout_handoff.SHARED})"
+        if source in {"air", "hotel"}:
+            pending = f" OR ({checkout_handoff.SHARED} AND json_extract(data,'$.state')='card_pending')"
     return (
-        f"SELECT '{source}' AS kind, {rank} AS rank, id, chat, serial, data, COALESCE({clock},0) AS stamp "
-        f"FROM {table} WHERE owner=? AND chat<>'' AND json_extract(data,'$.task_id') IS ? "
+        f"SELECT '{source}' AS kind, {rank} AS rank, id, owner, chat, serial, data, COALESCE({clock},0) AS stamp "
+        f"FROM {table} WHERE {scope} AND chat<>'' AND json_extract(data,'$.task_id') IS ? "
         f"AND json_type(data,'{approval}')='integer' AND json_extract(data,'{approval}')>0 "
-        "AND json_extract(data,'$.state') IN (" + ",".join("?" for _ in SUBMITTED) + ")"
+        "AND (json_extract(data,'$.state') IN (" + ",".join("?" for _ in SUBMITTED) + ")" + pending + ")"
     )
 
 
@@ -285,6 +292,8 @@ def describe(source, row, stamp, *, detail=False):
         if detail:
             result["airline_cancel_stage"]=cancelled.get("stage")
             result["airline_cancel_final"]=cancelled.get("final")
+    elif row["state"] == "card_pending" and row.get("shared_epoch"):
+        result.update(status="payment_unconfirmed", can_verify=False)
     elif receipt.get("last_verified") or row.get("receipt_stale") or row["state"] == "unverified":
         result["status"] = "last_verified"
     elif row["state"] == "needs_attention" and result["status"] == "checking":
@@ -298,7 +307,7 @@ def listing(runtime, principal, task_id=None, kind="all", cursor=None, limit=12)
         raise DomainError("INVALID_PURCHASE_FILTER", 422)
     parts, args = [], []
     for source in FILTERS[kind]:
-        parts.append(source_select(source))
+        parts.append(source_select(source, shared=checkout_handoff.enabled(runtime)))
         args.extend([owner, task_id, *SUBMITTED])
     query = "SELECT * FROM (" + " UNION ALL ".join(parts) + ")"
     if cursor:
@@ -314,6 +323,8 @@ def listing(runtime, principal, task_id=None, kind="all", cursor=None, limit=12)
         page = rows[:limit]
         return {
             "purchases": [describe(r["kind"], json.loads(r["data"]), r["stamp"]) for r in page],
+            **({"reviews": checkout_handoff.pending(runtime, db, task_id, FILTERS[kind])}
+               if not cursor and checkout_handoff.enabled(runtime) else {}),
             "next": f"{page[-1]['stamp']}.{page[-1]['rank']}.{page[-1]['id']}"
             if len(rows) > limit
             else None,
@@ -327,12 +338,13 @@ def read_row(runtime, principal, task_id, source, ident):
     with runtime.store.connection() as db:
         runtime.personal_context.require_owner_transaction(db, principal)
         row = db.execute(
-            source_select(source) + " AND id=?", (owner, task_id, *SUBMITTED, ident)
+            source_select(source, shared=checkout_handoff.enabled(runtime)) + " AND id=?",
+            (owner, task_id, *SUBMITTED, ident)
         ).fetchone()
         if not row:
             raise DomainError("PURCHASE_NOT_FOUND", 404)
         data=json.loads(row["data"])
-        if source=="air" and data.get("active") and data.get("settlement")==AGENCY_SETTLEMENT and (
+        if row["owner"] == owner and source=="air" and data.get("active") and data.get("settlement")==AGENCY_SETTLEMENT and (
             data["state"]=="completed" or data.get("cancellation")
         ):
             data["_review_conversation"]=row["chat"]

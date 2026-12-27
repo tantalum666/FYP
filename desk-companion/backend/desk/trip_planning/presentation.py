@@ -134,6 +134,9 @@ def present(plan, zh):
         if plan.google == "checked"
         else ("桌面日历" if zh else "desktop calendar")
     )
+    if getattr(plan, "shared_calendar", False):
+        checked = ((" Alice 服务日历和 Google 主日历" if zh else "Alice and primary Google calendars")
+                   if plan.google == "checked" else (" Alice 服务日历" if zh else "Alice service calendar"))
     subject = f"已查{checked}" if zh else f"Checked the {checked}"
     if plan.google == "reconnect":
         subject += (

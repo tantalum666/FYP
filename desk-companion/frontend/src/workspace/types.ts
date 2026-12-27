@@ -51,6 +51,8 @@ export interface PostureSnapshot {
 export interface WorkspaceSnapshot {
   classroom_commerce?: boolean;
   test_purchases?: { shop: boolean; flights: boolean };
+  checkout_change?: string;
+  chat_instance?: string;
   home_history?: { enabled: boolean; generation: number };
   initiative?: {
     revision?: number;
@@ -145,7 +147,7 @@ export interface WorkspaceSnapshot {
     supports_images?: boolean;
     supports_webrtc?: boolean;
     supports_text?: boolean;
-    wake_word?: { available: boolean; word?: string; active?: boolean };
+    wake_word?: { available: boolean; word?: string; active?: boolean; shared?: boolean };
     config_revision?: string;
     configuration_error?: string;
   };

@@ -74,7 +74,7 @@ export function HotelSandboxCheckout({
           { signal: controller.signal });
         if (!controller.signal.aborted) accept(next);
       } catch (error) {
-        if (!controller.signal.aborted && manual)
+        if (!controller.signal.aborted && (manual || (error instanceof ApiError && error.code==="HOTEL_NOT_FOUND")))
           setIssue({ code: error instanceof ApiError ? error.code : "CONNECTION_LOST", action: "load" });
       } finally {
         loading = false;
@@ -87,11 +87,13 @@ export function HotelSandboxCheckout({
     if (pending) interval = window.setInterval(refresh, 5000);
     const stop = pending ? window.setTimeout(() => window.clearInterval(interval), 180000) : undefined;
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("desk:checkout-change", refresh);
     return () => {
       controller.abort();
       window.clearInterval(interval);
       window.clearTimeout(stop);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("desk:checkout-change", refresh);
     };
   }, [path, chat, readVersion, pending, accept]);
 
@@ -150,6 +152,9 @@ export function HotelSandboxCheckout({
       <ChevronRight size={16} aria-hidden="true" />
     </button>
   ))}</div>;
+  if (issue?.code === "HOTEL_NOT_FOUND") return <p role="status">{t(
+    "This review has moved or closed. Check purchase history for its current status.",
+    "这张确认页已转移或关闭，请在购买记录里查看最新状态。")}</p>;
   const retryNeedsNationality = issue?.code === "HOTEL_REFRESH_NATIONALITY_REQUIRED";
   const reload = issue?.action === "load";
   const issueText = retryNeedsNationality

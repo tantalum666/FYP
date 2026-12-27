@@ -1,7 +1,7 @@
 """Keep buyer-scoped catalogue offers in memory until their short merchant-data expiry."""
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 import hashlib
 import re
@@ -239,6 +239,25 @@ class ShopCatalogue:
             if expected_number and row.checked_offer and row.checked_offer["number"] != expected_number:
                 row.checked_offer = None
             return self._snapshot(token, row)
+
+    def resize_test(self, principal, chat, token, number, count):
+        """Keep the displayed order and original expiry, then recheck the exact SKU."""
+        scope = self._scope(principal, chat)
+        with self.lock:
+            row = self.rows.get(token)
+            if (not row or row.scope != scope or row.deadline <= self.clock() or not row.test_only
+                    or not 1 <= number <= len(row.rows) or row.test_checkouts
+                    or type(count) is not int or not 1 <= count <= 20):
+                return None
+            # Clearing old handles blocks stale clicks. A draft or checkout
+            # reference cannot be copied to a different subtotal.
+            query = row.query.model_copy(update={"quantity": count, "test_checkout": True})
+            changed = replace(row, query=query, guests={}, last_guest=None, checked_offer=None,
+                              test_checkouts={}, verified={})
+            new = hashlib.sha256(encode(["shop-resize", token, number, count]).encode()).hexdigest()[:32]
+            self.rows.pop(token)
+            self.rows[new] = changed
+            return new
 
     def inspect(self, principal, chat, token, number):
         scope = self._scope(principal, chat)

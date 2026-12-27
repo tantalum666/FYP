@@ -49,6 +49,7 @@ class Plan:
     problem: str | None = None
     focused: int | None = None
     watch_target: int | None = None
+    shared_calendar: bool = False
 
 
 def previous_id(chat, voice_turn=None):
@@ -479,6 +480,7 @@ class TripPlans:
             iso(expires),
             options,
             problem=reason,
+            shared_calendar=bool(getattr(self.runtime, "shared_desk", None)),
         )
         from ..price_watches import requested_target
         target = requested_target(words)

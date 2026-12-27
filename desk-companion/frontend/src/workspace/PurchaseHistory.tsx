@@ -3,12 +3,13 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
 import { ShopifyTestGuide } from "./ShopifyTestCheckout";
+import { ContinuedCheckout, PendingCheckout, type Continued, type ReviewOffer } from "./CheckoutHandoff";
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
 type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel";
-export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean};
+export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean; continuation?:Continued};
 interface Purchase {
   id: string;
   source: PurchaseSource;
@@ -64,6 +65,7 @@ interface Detail extends Purchase {
   airline_cancel_final?: Cancellation["final"];
 }
 interface Page {
+  reviews?: ReviewOffer[];
   purchases: Purchase[];
   next: string | null;
 }
@@ -79,6 +81,7 @@ const statuses: Record<string, [string, string]> = {
   ticketed_authorization_only: ["Test ticket issued · Authorization only", "测试票已出票 · 仅预授权"],
   hotel_confirmed: ["Room confirmed · Checking payment", "已订房 · 付款待核实"],
   hotel_paid: ["Room and test payment confirmed", "测试订房与付款已确认"],
+  payment_unconfirmed: ["Test payment not confirmed", "测试付款结果待核实"],
   shopify_test_paid: ["Test payment verified", "测试付款已核实"],
   shopify_test_pending: ["Test payment not verified", "测试付款尚未核实"],
   held: ["Card authorized", "银行卡预授权"],
@@ -97,8 +100,8 @@ const providers: Record<string, [string, string]> = {
   woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
   shopify_dev: ["Shopify dev store", "Shopify 开发店"],
   nuitee_agency: [
-    "Nuitée Air · FYP test merchant",
-    "Nuitée Air · FYP 测试商户",
+    "Nuitée Air · Test merchant",
+    "Nuitée Air · 测试商户",
   ],
   nuitee_sandbox: ["Nuitée hosted sandbox", "Nuitée 托管沙盒"],
   nuitee_hotel: ["Nuitée hotel sandbox", "Nuitée 酒店沙盒"],
@@ -224,6 +227,10 @@ function Receipt({
       aria-label={t("Purchase receipt", "购买收据")}
     >
       <h4>{title(p, t)}</h4>
+      {p.status === "payment_unconfirmed" && (
+        <p role="status">{t("Check the original payment on the device where you started it. Avoid placing another order.",
+          "请先在发起付款的设备上核对原订单，暂时不要重新下单。")}</p>
+      )}
       <p>{p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}</p>
       {p.items?.length ? (
         <ul>
@@ -323,9 +330,13 @@ export function PurchaseHistory({
   onRepeat: (id:string) => void;
   focus:RefObject<PurchaseFocus|null>;
 }) {
-  const [filter, setFilter] = useState(initial);
+  const [filter, setFilter] = useState(() => {
+    const saved = focus.current;
+    return saved && saved.task === task ? saved.filter : initial;
+  });
   const [page, setPage] = useState<Page>({ purchases: [], next: null });
   const [selected, setSelected] = useState<Detail | null>(null);
+  const [continued, setContinued] = useState<Continued | null>(null);
   const [busy, setBusy] = useState(true),
     [error, setError] = useState("");
   const [reload, setReload] = useState(0);
@@ -364,6 +375,7 @@ export function PurchaseHistory({
         setPage((old) =>
           cursor
             ? {
+                reviews: old.reviews,
                 next: next.next,
                 purchases: [
                   ...old.purchases,
@@ -392,9 +404,14 @@ export function PurchaseHistory({
     setPage({ purchases: [], next: null });
     const saved=focus.current;
     void load().then(()=>{
-      if(active && saved && saved===focus.current && saved.task===task && saved.filter===filter)void open(saved,false,true);
+      if (active && saved && saved === focus.current && saved.task === task && saved.filter === filter) {
+        // Only read the existing claim after a transport interruption.
+        if (saved.continuation) setContinued(saved.continuation);
+        else void open(saved,false,true);
+      }
     });
     const invalidate = (event:Event) => {
+      setContinued(null);
       if(event.type!=="desk:session" || (event as CustomEvent).detail?.reason!=="connected") focus.current=null;
       last.current?.abort();
       setSelected(null);
@@ -458,13 +475,37 @@ export function PurchaseHistory({
       if (!ctl.signal.aborted) setBusy(false);
     }
   }
+  async function resume(review:ReviewOffer) {
+    if (busy) return;
+    const ctl=start();
+    focus.current=null;
+    try {
+      const next=await request<Continued>("/assistant/purchases/resume",{
+        method:"POST",signal:ctl.signal,
+        body:JSON.stringify({id:review.id,source:review.source,version:review.version,task_id:task})
+      });
+      if (!ctl.signal.aborted && next.id===review.id && next.source===review.source) {
+        focus.current={source:next.source,id:next.id,task,filter,manage:false,continuation:next};
+        setContinued(next);
+      }
+    } catch {
+      if (!ctl.signal.aborted) setError(t("This review changed. Check the list before proceeding.",
+        "这份报价已变化或已在其他设备接续，请先刷新订单。"));
+    } finally {
+      if (!ctl.signal.aborted) setBusy(false);
+    }
+  }
   return (
     <section
       className="purchase-history"
       aria-label={t("Purchase history", "购买记录")}
     >
       <h3>{t("Purchase history", "购买记录")}</h3>
-      {selected ? (
+      {continued ? <ContinuedCheckout item={continued} t={t} onReturn={()=>{
+        focus.current=null;
+        setContinued(null);
+        setReload(n=>n+1);
+      }}/> : selected ? (
         <>
           <button
             type="button"
@@ -518,6 +559,7 @@ export function PurchaseHistory({
               </button>
             ))}
           </div>
+          {!!page.reviews?.length && <PendingCheckout reviews={page.reviews} onResume={review=>void resume(review)} t={t} busy={busy}/>}
           <ul className="purchase-list">
             {page.purchases.map((item) => {
               const date = orderDate(item);
@@ -532,7 +574,7 @@ export function PurchaseHistory({
                     <strong>{title(item, t)}</strong>
                     <span>
                       {summary(item, t)}
-                      {date && " · " + date}
+                      {date && <> · <time dateTime={date} style={{ whiteSpace: "nowrap" }}>{date}</time></>}
                     </span>
                     <b>{money(paid, item.currency)}</b>
                   </button>
@@ -550,7 +592,7 @@ export function PurchaseHistory({
               {t("Earlier purchases", "更早的订单")}
             </button>
           )}
-          {!busy && !error && !page.purchases.length && (
+          {!busy && !error && !page.purchases.length && !page.reviews?.length && (
             <p>
               {t(
                 "No submitted purchases in this view.",

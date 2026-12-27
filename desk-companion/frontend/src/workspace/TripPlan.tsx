@@ -11,6 +11,7 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import "./trip-plan.css";
+import { useCalendarLabel } from "./SharedAccess";
 
 export type TripControl = {
   id: string;
@@ -174,12 +175,7 @@ export function TripPlan({
   const sandbox = plan.environment === "sandbox";
   const missingCalendar =
     plan.google === "unavailable" || plan.google === "reconnect";
-  const status =
-    plan.google === "checked"
-      ? t("Desk + Google", "桌面与 Google 日历")
-      : missingCalendar
-        ? t("Google not verified", "Google 未核实")
-        : t("Desk calendar", "桌面日历");
+  const status = useCalendarLabel(t, plan.google);
   const price = (n: number) => formatCurrencyMinor(n, "HKD", t);
   useEffect(() => {
     const check = () => setExpired(Date.parse(plan.expires_at) <= Date.now());

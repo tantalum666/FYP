@@ -1,7 +1,7 @@
 """Owner-only checkout from an original Kiwi research receipt. Models can open a review only."""
 
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -77,6 +77,10 @@ class LiveFlightCheckouts(ChatReviews):
         self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
         merchant = runtime.shop_orders.classroom_provider
         self.agency_card = AgencyTestCard(merchant) if merchant else None
+        # Temporary CLI test merchants expire. Stop advertising their capture
+        # path for new requests, but retain the original account for lookups.
+        expiry = os.getenv("DESK_TEST_MERCHANT_EXPIRES")
+        self.test_merchant_expires = date.fromisoformat(expiry) if expiry else None
         self.lookups = None
 
     def start_lookups(self):
@@ -96,7 +100,13 @@ class LiveFlightCheckouts(ChatReviews):
 
     @property
     def test_purchase_available(self):
-        return self.agency_card is not None and bool(self.nuitee.account().get("connected"))
+        return self.agency_card is not None and not self.test_merchant_expired and bool(self.nuitee.account().get("connected"))
+
+    @property
+    def test_merchant_expired(self):
+        return self.test_merchant_expires is not None and (
+            self.store.clock().astimezone(timezone.utc).date() >= self.test_merchant_expires
+        )
 
     @property
     def live_supplier(self):
@@ -313,6 +323,8 @@ class LiveFlightCheckouts(ChatReviews):
             if price_watch_origin:
                 data["price_watch_origin"]=price_watch_origin
             if self.classroom or agency:
+                if self.test_merchant_expired:
+                    raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 409)
                 if not self.agency_card:
                     raise DomainError("FLIGHT_CLASSROOM_NOT_CONNECTED", 409)
                 provider = NUITEE

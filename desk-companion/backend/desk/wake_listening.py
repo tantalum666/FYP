@@ -1,9 +1,10 @@
-"""Ephemeral owner-authorized PCM channel for local Alice keyword detection.
+"""Ephemeral owner-authorized PCM channel for Alice keyword detection on the service.
 
 No provider access, transcript, recording or business action exists here.
 """
 
 import asyncio
+import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -16,7 +17,7 @@ import time
 from array import array
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request, WebSocket
+from fastapi import APIRouter, Depends, Header, Request, WebSocket
 from starlette.websockets import WebSocketDisconnect
 
 from .agents.wake import WakeDetector
@@ -35,6 +36,9 @@ class WakeListening:
         self.lock = getattr(runtime.voice, "lock", None) or threading.Lock()
         self.tickets = {}
         self.active = None
+        # In a shared service only Live claims the global call slot. Each
+        # authenticated device has its own detector stream and session lease.
+        self.listeners = {}
         self.detector_factory = WakeDetector.factory(self.directory, phrase="alice")
         self._engine_lock = threading.Lock()
 
@@ -57,20 +61,36 @@ class WakeListening:
         return {
             "available": available,
             "word": "Alice",
-            "active": self.active is not None,
+            "active": self.active is not None or bool(self.listeners),
+            **({"shared": True} if self.shared else {}),
             "reason": None if available else "not_configured",
         }
 
-    def ticket(self, principal):
+    @property
+    def shared(self):
+        return bool(getattr(self.runtime, "shared_desk", None))
+
+    def _occupied(self, principal):
+        if not self.shared:
+            return self.active is not None
+        session = hashlib.sha256(principal["session"].encode()).digest()
+        return len(self.listeners) >= 3 or session in self.listeners.values()
+
+    def ticket(self, principal, *, share_audio=False):
         if principal.get("kind") != "owner":
             raise DomainError("OWNER_REQUIRED", 403)
+        if self.shared and (
+            share_audio is not True
+            or not self.runtime.store.session_valid(principal.get("session"))
+        ):
+            raise DomainError("WAKE_SHARING_REQUIRED", 403)
         if not self.available():
             raise DomainError("WAKE_NOT_CONFIGURED", 409)
         with self.lock:
             self.tickets = {
                 key: value for key, value in self.tickets.items() if value[0] > time.monotonic()
             }
-            if self.active or self.runtime.voice.active or len(self.tickets) >= 10:
+            if self._occupied(principal) or self.runtime.voice.active or len(self.tickets) >= 10:
                 raise DomainError("VOICE_BUSY", 409)
             value = secrets.token_urlsafe(32)
             self.tickets[hashlib.sha256(value.encode()).hexdigest()] = (
@@ -85,17 +105,43 @@ class WakeListening:
             if (
                 not saved
                 or saved[0] <= time.monotonic()
-                or self.active
+                or self._occupied(saved[1])
                 or self.runtime.voice.active
             ):
                 raise DomainError("VOICE_TICKET_EXPIRED", 403)
             if not self.runtime.store.session_valid(saved[1].get("session")):
                 raise DomainError("VOICE_TICKET_EXPIRED", 403)
             lease = secrets.token_hex(12)
-            self.active = lease
+            if self.shared:
+                self.listeners[lease] = hashlib.sha256(saved[1]["session"].encode()).digest()
+            else:
+                self.active = lease
             return lease, saved[1]
 
-    async def listen(self, socket, lease, principal):
+    def _handoff(self, principal, language):
+        """Reuse the authenticated wake socket after detection, never during idle."""
+        voice = self.runtime.voice
+        if (
+            not self.shared
+            or language not in ("en", "zh")
+            or voice.config.provider != "openai_live"
+        ):
+            return {}
+        if not self.runtime.store.session_valid(principal.get("session")):
+            return {}
+        settings = voice.settings.current(voice.config.voice)
+        cue = voice.settings.wake_audio(settings, language, voice.config.model)
+        # Same single-use ticket, session checks, expiry and call lock as
+        # POST /voice/tickets. Only the normal voice handshake can spend it.
+        with contextlib.suppress(DomainError):
+            ticket = voice.ticket(principal)["ticket"]
+            return {
+                "voice_ticket": ticket,
+                **({"cue": base64.b64encode(cue).decode()} if cue else {}),
+            }
+        return {}
+
+    async def listen(self, socket, lease, principal, *, language=None):
         started = time.monotonic()
         total = 0
         try:
@@ -120,21 +166,28 @@ class WakeListening:
                 total += len(chunk)
                 if total > PREROLL_MS * 32 + (time.monotonic() - started + 1) * 32000 * 1.3:
                     raise DomainError("AUDIO_RATE_LIMIT", 429)
+                if self.shared and self.runtime.voice.active:
+                    detector = None
+                    continue
+                if detector is None:
+                    detector = await asyncio.to_thread(self._local, self.detector_factory)
                 values = array("h", chunk)
                 if sys.byteorder != "little":
                     values.byteswap()
                 word = await asyncio.to_thread(
                     self._local, detector.accept, [value / 32768 for value in values]
                 )
-                if word:
+                if word and not self.runtime.voice.active:
+                    handoff = await asyncio.to_thread(self._handoff, principal, language)
                     if self.runtime.store.session_valid(principal.get("session")):
-                        await socket.send_json({"type": "wake", "word": "Alice"})
+                        await socket.send_json({"type": "wake", "word": "Alice", **handoff})
                     break
         except (DomainError, ValueError, OSError, RuntimeError, ImportError, WebSocketDisconnect):
             with contextlib.suppress(Exception):
                 await socket.send_json({"type": "error", "code": "WAKE_UNAVAILABLE"})
         finally:
             with self.lock:
+                self.listeners.pop(lease, None)
                 if self.active == lease:
                     self.active = None
             with contextlib.suppress(Exception):
@@ -145,9 +198,12 @@ def wake_routes(runtime, owner, allowed_origins):
     router = APIRouter(prefix="/api")
 
     @router.post("/wake/tickets")
-    def ticket(request: Request, principal=Depends(owner)):
+    def ticket(
+        request: Request, principal=Depends(owner), x_desk_wake_audio: str = Header(default="")
+    ):
         return runtime.wake.ticket(
-            {**principal, "session": request.cookies.get("desk_companion_session")}
+            {**principal, "session": request.cookies.get("desk_companion_session")},
+            share_audio=x_desk_wake_audio == "this-page",
         )
 
     @router.websocket("/wake/ws")
@@ -168,6 +224,6 @@ def wake_routes(runtime, owner, allowed_origins):
             with contextlib.suppress(Exception):
                 await ws.close(code=1008)
             return
-        await runtime.wake.listen(ws, lease, principal)
+        await runtime.wake.listen(ws, lease, principal, language=first.get("handoff_language"))
 
     return router

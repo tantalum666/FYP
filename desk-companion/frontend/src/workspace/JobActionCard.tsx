@@ -21,6 +21,7 @@ import { ComputerScreen } from "./ComputerScreen";
 import { OwnerPageControls } from "./OwnerPageControls";
 import { ManagedBrowserSignIn } from "./ManagedBrowserSignIn";
 import { CommerceQuote } from "./CommerceQuote";
+import { OpenOnDevice } from "./OpenOnDevice";
 
 export function JobActionCard({
   job,
@@ -145,6 +146,11 @@ export function JobActionCard({
               : t("Browsing and preparation", "浏览与准备")}
         </p>
       )}
+      {computer && !connector && job.request.engine === "managed" &&
+        !job.result?.readback?.quote && !job.cancel_requested &&
+        (job.state === "failed" || job.state === "unknown" ||
+          (job.state === "succeeded" && job.result?.verified)) &&
+        <OpenOnDevice request={job.request} t={t} />}
       {signingIn && (
         <ManagedBrowserSignIn job={job} refreshToken={refreshToken} t={t} />
       )}

@@ -81,7 +81,8 @@ TOOL = {
         "use price_alert on a product or flight list or a selected hotel room. It opens a review only. "
         "A product alert covers matching results across shops, excluding delivery and taxes. "
         "Use test_checkout for a Shopify test payment on the current list. "
-        "Omit number or repeat the checked position. It never selects another item. "
+        "When the buyer specifies an option and test payment in one sentence, pass its number. "
+        "Otherwise omit number to keep the checked item. This only inspects the variant. "
         "Use lowest_price, fastest, highest_rating or most_reviewed only for an explicit preference. "
         "For flights compare verified total and travel time. Set nonstop_only only for direct flights. "
         "Use reopen when the owner wants to see the current test hotel review or continue its payment. "
@@ -159,6 +160,25 @@ def quantity_change(runtime, principal, chat, words, voice_turn=None):
     return None
 
 
+def test_item(words):
+    """Extract an explicit position, never infer it from a count or payment alone."""
+    text = command_words(words).casefold()
+    if not re.search(r"(?:[测測][试試]|模[拟擬])(?:卡|付款|支付|结账|結帳)|\btest (?:card|payment|checkout)\b", text):
+        return None
+    if re.search(r"不|[别別换換改]|唔|取消|[还還]是|[对對]比|[颜顏]色|[尺码碼]|机票|酒店|\b(?:don't|instead|not|or|change|cancel|size)\b", text):
+        return None
+    count = r"[一二三四五六七八九十两兩百零〇0-9]{1,6}"
+    positions = re.findall(rf"第\s*({count})\s*(?:款|件|项|項|个|個)?|\b(?:option|item|number)\s*#?(\d+)\b", text)
+    if len(positions) != 1:
+        return None
+    number = read_count("".join(positions[0]))
+    if not number or number > MAX_OFFERS:
+        return None
+    rest = re.sub(rf"第\s*{count}\s*(?:款|件|项|項|个|個)?", "", text)
+    counts = re.findall(rf"({count})\s*(?:件|个|個|pieces?\b|units?\b)", rest)
+    return number, {read_count(n) for n in counts}
+
+
 def direct_choice(chat, words, voice_turn=None):
     """Handle plain selectors locally. Leave qualified requests to the existing model."""
     from .price_watches import requested_target
@@ -174,6 +194,8 @@ def direct_choice(chat, words, voice_turn=None):
     if category == "hotel" and test_mode_continuation(text):
         return OfferChoice(category="hotel", action="reopen")
     if category == "product":
+        if picked := test_item(text):
+            return OfferChoice(category=category, action="test_checkout", number=picked[0])
         if re.fullmatch(
             r"(?:[帮幫]我|我想|那就|就|请|請)?(?:用|走)?(?:shopify\s*)?(?:[测測][试試]|模[拟擬])"
             r"(?:卡|付款|支付|结账|結帳)(?:[买買](?:这|這)[个個件款]?)?(?:吧)?"
@@ -269,6 +291,24 @@ def review(runtime, principal, chat, choice, language, *, voice_turn=None, words
         return live_chat.reply(view, chat, "", language)
     if choice.category == "hotel":
         return hotel_rates.review_option(runtime, principal, chat, reference[1], choice, zh)
+    if choice.action in {"test_checkout", "inspect"} and (picked := test_item(words or "")):
+        number, quantities = picked
+        token = reference[1]
+        view = runtime.shop_catalogue.review_test(principal, chat, token, number)
+        if view:
+            if quantities and quantities != {view["query"].get("quantity") or 1}:
+                changed = runtime.shop_catalogue.resize_test(
+                    principal, chat, token, number, next(iter(quantities)) if len(quantities) == 1 else None
+                )
+                if not changed:
+                    return shopify_catalogue.catalogue_reply(
+                        view, "请核对已有草稿和数量。一次测试可选 1 至 20 件。" if zh else
+                        "Check the existing draft and quantity. Test checkout accepts 1 to 20 units."
+                    )
+                token = changed
+            # A compound request can choose and reprice, never submit a draft.
+            choice = OfferChoice(category="product", action="inspect", number=number)
+            return shopify_catalogue.review_option(runtime, principal, chat, token, choice, zh)
     return shopify_catalogue.review_option(runtime, principal, chat, reference[1], choice, zh)
 
 

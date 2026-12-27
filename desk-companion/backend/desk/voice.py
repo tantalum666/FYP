@@ -394,8 +394,9 @@ class VoiceService:
                                  "Purchases use a separate private confirmation.")
                 if self.runtime.shop_orders.shopify_only:
                     instructions += (" For a test payment on an existing Shopify list use review_current_offer "
-                                     "with category product and action test_checkout. Preserve the checked seller "
-                                     "and position. Do not repeat the product search to change payment mode. "
+                                     "with category product and action test_checkout. When the buyer names a "
+                                     "position in this request, include it. Otherwise keep the checked choice. "
+                                     "Do not repeat the product search to change payment mode. "
                                      "For a new test purchase use public_shop_search with test_checkout=true. "
                                      "Test checkout uses a separate development store. Stop at the on-screen review.")
                 elif "sandbox_shop_search" in protocol.classroom_quotes:

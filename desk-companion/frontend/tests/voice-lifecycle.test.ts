@@ -690,3 +690,31 @@ test("wake handover reacquires authorized capture before audio resume and cancel
   assert.equal(f.calls.tracksStopped, 1);
   assert.equal(f.calls.tickets, 0);
 });
+
+test("authorized wake cue plays before connection, never twice and never as a completed response",async(t)=>{
+  const f=setup(t);
+  const context=new AudioContext();
+  const input=context.createMediaStreamSource(f.stream);
+  const capture=new AudioWorkletNode(context,"desk-capture");
+  const cue=Buffer.from(new Int16Array(9600).fill(400).buffer).toString("base64");
+  let issued=0;
+  await f.audio.start(async()=>{issued++;return "unused";},"zh","wss://fixture.invalid",{
+    mode:"voice",wakeTriggered:true,
+    takeWakeInput:()=>({context,stream:f.stream,detectedAt:context.currentTime,
+      capture,input,mute:context.createGain(),cue,voiceTicket:"short-lived-ticket"}),
+  });
+  assert.equal(issued,0);
+  assert.equal(f.sources.length,1);
+  assert.equal(f.events.some(e=>e.type==="ready"),false);
+  const socket=f.sockets[0];
+  socket.onopen?.();
+  const first=socket.sent[0] as {ticket:string;wake_triggered:boolean;wake_cue:boolean};
+  assert.equal(first.ticket,"short-lived-ticket");
+  assert.equal(first.wake_triggered,true);
+  assert.equal(first.wake_cue,true);
+  socket.emit({type:"wake_cue",sample_rate:24000,audio:cue});
+  assert.equal(f.sources.length,1);
+  assert.equal(socket.sent.length,1);
+  socket.emit({type:"ready",mode:"voice"});
+  assert.equal(f.events.filter(e=>e.type==="ready").length,1);
+});

@@ -164,6 +164,8 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
             if row["expires"] <= iso(service.store.clock()):
                 return {"view": _restart(service, principal, row, "review_expired")}
             if agency:
+                if service.test_merchant_expired:
+                    raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 409)
                 card = service.agency_card
                 if card.enrolment() != row.get("merchant_enrolment"):
                     service._write(principal, row, merchant_enrolment=card.enrolment(),

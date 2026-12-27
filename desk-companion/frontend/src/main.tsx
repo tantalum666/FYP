@@ -17,6 +17,7 @@ import "./workspace/workspace-pages.css";
 import "./workspace/workspace-secondary.css";
 import { SharedCalendar } from "./workspace/SharedCalendar";
 import { NativeSetup } from "./workspace/NativeSetup";
+import { SharedAccess } from "./workspace/SharedAccess";
 import { PhoneSync } from "./workspace/PhoneFeatures";
 import { PostureCaptureProvider } from "./workspace/posture/PostureCaptureContext";
 
@@ -99,7 +100,7 @@ root.render(
       ) : new URLSearchParams(location.search).get("surface") === "share" ? (
         <SharedCalendar />
       ) : (
-        <DraftGuardProvider>
+        <SharedAccess><DraftGuardProvider>
           <WorkspaceProvider>
             <PostureCaptureProvider>
               <PhoneSync />
@@ -135,7 +136,7 @@ root.render(
               )}
             </PostureCaptureProvider>
           </WorkspaceProvider>
-        </DraftGuardProvider>
+        </DraftGuardProvider></SharedAccess>
       )}
     </NativeSetup>
   </React.StrictMode>,

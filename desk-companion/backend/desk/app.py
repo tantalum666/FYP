@@ -194,6 +194,9 @@ def create_app(
     app.state.runtime = services
     app.state.scheduled = tuple((name, interval) for name, _action, interval in schedule)
     public_origin = os.environ.get("DESK_PUBLIC_ORIGIN", "").rstrip("/")
+    from .shared_desk import SharedBoundary, SharedDesk
+
+    shared = services.shared_desk = SharedDesk.configured()
     allowed_origins = {
         f"http://{host}{port}"
         for host in ("localhost", "127.0.0.1", "testserver")
@@ -235,6 +238,7 @@ def create_app(
                 "X-Desk-Request",
                 "X-Operation-Id",
                 "X-Desk-Native",
+                "X-Desk-Wake-Audio",
             ],
         )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
@@ -377,6 +381,8 @@ def create_app(
     @app.get("/api/session-mode")
     def session_mode(request: Request):
         return {
+            **({"shared_service": True, "test_card_origin": shared.card,
+                "signed_in": store.session_valid(request.cookies.get(COOKIE))} if shared else {}),
             "local_preview": local_preview(request),
             "automatic_owner": automatic_owner(request),
         }
@@ -631,6 +637,8 @@ def create_app(
     app.include_router(offline_calendar_routes(services, owner, operation_id))
     app.include_router(trip_routes(services, owner, operation_id))
     static_root = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if shared:
+        app.add_middleware(SharedBoundary, desk=shared, dist=static_root)
 
     @app.get("/{path:path}", include_in_schema=False)
     def static(path: str, request: Request):
@@ -651,7 +659,9 @@ def create_app(
             raise HTTPException(
                 503, "Frontend not built. Run npm ci and npm run build in frontend/."
             )
-        payment_origin = card_frame.frame_origin(request) if services.live_flight_checkouts.nuitee.account()["connected"] else None
+        payment_origin = None
+        if services.live_flight_checkouts.nuitee.account()["connected"]:
+            payment_origin = shared.card if shared else card_frame.frame_origin(request)
         frame_policy = f"; frame-src 'self' {payment_origin}" if payment_origin else ""
         pictures = f" {SHOPIFY_IMAGE_ROOT}" if candidate == static_root / "index.html" else ""
         return FileResponse(

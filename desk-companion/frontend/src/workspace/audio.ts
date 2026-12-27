@@ -142,6 +142,7 @@ export class VoiceAudio {
     this.rtc = options.rtc;
     this.mode = options.mode ?? "voice";
     if (options.wakeTriggered && this.mode === "voice") this.wakeCue = "requested";
+    let directTicket: string | undefined;
     try {
       if (this.mode === "voice") {
         const handoff = options.wakeTriggered ? options.takeWakeInput?.() : undefined;
@@ -150,7 +151,12 @@ export class VoiceAudio {
           this.wakeBoundary = handoff.detectedAt;
           this.inputNode = handoff.input; this.capture = handoff.capture; this.muteNode = handoff.mute;
           this.bindCapture();
-          acknowledgeWake(this.context);
+          directTicket = handoff.voiceTicket;
+          // The exact selected greeting can arrive with the authenticated
+          // keyword event. This is audio feedback only. Never mark Live ready.
+          if (directTicket && handoff.cue) {
+            this.receive({ type: "wake_cue", sample_rate: 24000, audio: handoff.cue });
+          } else acknowledgeWake(this.context);
         } else await this.prepareCapture(options.wakeTriggered === true);
         if (!this.stopped && this.stream) this.onEvent({ type: "capture_ready" });
       }
@@ -162,7 +168,7 @@ export class VoiceAudio {
         () => this.fail("VOICE_CONNECT_TIMEOUT"),
         10000,
       );
-      const ticket = await getTicket();
+      const ticket = directTicket ?? await getTicket();
       if (this.stopped) {
         this.close();
         return;
@@ -181,7 +187,7 @@ export class VoiceAudio {
               prebuffer_ms: 5000,
               ...(this.rtc?.token ? { rtc: this.rtc.token } : {}),
               ...(options.cloudStandby ? { cloud_standby: true } : {}),
-              ...(this.wakeCue === "requested"
+              ...(this.wakeCue !== "off"
                 ? { wake_triggered: true, wake_cue: true }
                 : {}),
             }),

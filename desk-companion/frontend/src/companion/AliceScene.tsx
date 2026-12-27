@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSharedDesk } from "../workspace/SharedAccess";
 import { CalendarDays, MoreHorizontal } from "lucide-react";
 import { A1Canvas } from "./A1Canvas";
 import type { Translate } from "../types";
@@ -30,6 +31,7 @@ export function AliceScene({
   onMore: () => void;
   onReconnect?: () => void;
 }) {
+  const shared = useSharedDesk();
   const [failed, setFailed] = useState(false);
   const [hello, setHello] = useState(0);
   return (
@@ -67,7 +69,7 @@ export function AliceScene({
             {connection === "online"
               ? listening
                 ? t("Listening for Alice", "等待你叫 Alice")
-                : t("Desk connected", "已连接桌面")
+                : shared ? t("Shared service connected", "已连接常在线服务") : t("Desk connected", "已连接桌面")
               : connection === "offline"
                 ? t("Desk offline", "桌面离线")
                 : t("Connecting…", "正在连接…")}

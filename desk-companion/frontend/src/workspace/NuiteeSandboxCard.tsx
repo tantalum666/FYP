@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { request } from "../api";
 import { apiOrigin } from "../native";
+import { useSharedDesk } from "./SharedAccess";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 
@@ -9,6 +10,7 @@ type CardSession = { publishable_key: string; client_secret: string };
 function useTestCard() {
   const frame = useRef<HTMLIFrameElement>(null);
   const appOrigin = new URL(apiOrigin() || location.origin);
+  const remote = useSharedDesk()?.test_card_origin;
   const supported =
     ["localhost", "127.0.0.1", "[::1]"].includes(appOrigin.hostname) &&
     ["http:", "https:"].includes(appOrigin.protocol);
@@ -16,7 +18,9 @@ function useTestCard() {
     ? appOrigin.protocol +
       "//nuitee-card.localhost" +
       (appOrigin.port ? ":" + appOrigin.port : "")
-    : "";
+    : remote && remote.startsWith("https://") && remote !== appOrigin.origin
+      ? remote
+      : "";
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => () => pending.current?.(), []);
 
@@ -43,7 +47,9 @@ function useTestCard() {
   return { frame, origin, confirm };
 }
 
-export function NuiteeSandboxCard<View extends { id?: string; version?: number; state: string }>({
+export function NuiteeSandboxCard<
+  View extends { id?: string; version?: number; state: string },
+>({
   view,
   chat,
   amount,
@@ -64,16 +70,47 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
 }) {
   const { frame, origin, confirm } = useTestCard();
   const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    if (loaded || !origin) return;
+    const wait = window.setTimeout(() => setUnavailable(true), 12000);
+    return () => clearTimeout(wait);
+  }, [loaded, origin, attempt]);
+  function checkFrame() {
+    const element = frame.current;
+    if (!origin || !element?.contentWindow) return;
+    const pair = new MessageChannel();
+    const timer = window.setTimeout(() => pair.port1.close(), 10000);
+    pair.port1.onmessage = ({ data }) => {
+      if (data === "ready" && frame.current === element) {
+        setLoaded(true);
+        setUnavailable(false);
+      }
+      clearTimeout(timer);
+      pair.port1.close();
+    };
+    element.contentWindow.postMessage({ type: "alice-card-ready" }, origin, [
+      pair.port2,
+    ]);
+  }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const sending = useRef(false);
   const alive = useRef(true);
   const price = formatCurrencyMinor(amount, currency);
-  const confirmation = kind === "hotel"
-    ? t("Confirm test payment and book " + price, "确认测试付款并订房 " + price)
-    : view.state === "reconfirm_original"
-    ? t("Reconfirm original fare " + price, "再次确认原票价 " + price)
-    : t("Confirm test Visa payment " + price, "确认测试 Visa 付款 " + price);
+  const confirmation =
+    kind === "hotel"
+      ? t(
+          "Confirm test payment and book " + price,
+          "确认测试付款并订房 " + price,
+        )
+      : view.state === "reconfirm_original"
+        ? t("Reconfirm original fare " + price, "再次确认原票价 " + price)
+        : t(
+            "Confirm test Visa payment " + price,
+            "确认测试 Visa 付款 " + price,
+          );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -149,13 +186,14 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
     <>
       {origin && (
         <iframe
+          key={attempt}
           ref={frame}
           sandbox="allow-scripts allow-same-origin allow-forms"
           allow="payment"
           title={t("Test Visa processor", "测试 Visa 支付组件")}
           src={origin + "/nuitee-sandbox-card.html"}
           hidden
-          onLoad={() => setLoaded(true)}
+          onLoad={checkFrame}
         />
       )}
       <button
@@ -166,6 +204,17 @@ export function NuiteeSandboxCard<View extends { id?: string; version?: number; 
       >
         {busy ? t("Checking payment…", "正在核对付款…") : confirmation}
       </button>
+      {unavailable && !loaded && (
+        <button
+          type="button"
+          onClick={() => {
+            setUnavailable(false);
+            setAttempt((n) => n + 1);
+          }}
+        >
+          {t("Reload test payment form", "重新加载测试付款组件")}
+        </button>
+      )}
       {!origin && (
         <p role="status">
           {t(

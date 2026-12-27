@@ -1,5 +1,7 @@
 import { LiveFlightCheckout, startsFlightCheckout } from "./LiveFlightCheckout";
 import { useLiveFlightReview } from "./useLiveFlightReview";
+import { SharedSignOut } from "./SharedAccess";
+import { Modal } from "../components/Dialogs";
 import { FlightChoices, OrderCard, OtherOrders } from "./CommerceConversation";
 import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef, type CalendarFlightChoice, type CommerceReview } from "./commercePresentation";
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
@@ -392,6 +394,25 @@ export function AssistantPanel({
   }
 
   const contextTouched = useRef(0);
+  const priorInstance = useRef(data?.chat_instance);
+  useEffect(() => {
+    const instance = data?.chat_instance;
+    if (!instance) return;
+    const changed = priorInstance.current && priorInstance.current !== instance;
+    priorInstance.current = instance;
+    if (!changed) return;
+    // Drop volatile handles before the next turn. Leave pending operations
+    // alone. Persistent reviews and receipts use their own read-only recovery.
+    conversationId.current = undefined;
+    contextTouched.current = 0;
+    typedCommerceReview.current = undefined;
+    forgetCatalogue();
+    if (fileContext.current) {
+      fileContext.current = false;
+      setNotice(t("Alice reconnected. Attach earlier files again to discuss them.",
+        "Alice 已重新连接。要继续讨论之前的附件，请重新添加。"));
+    }
+  }, [data?.chat_instance, t]);
   const voiceRevision = useRef<string | undefined>(undefined);
   const pendingSubmission = useRef<string | null>(null);
   const submissionGeneration = useRef(0);
@@ -568,20 +589,26 @@ export function AssistantPanel({
     (data.voice.supports_text ?? data.voice.provider === "qwen_omni") &&
     owner.current;
   const unavailable = !data || reconnecting;
+  const sharedWake = data?.voice.wake_word?.shared === true;
+  const [askRemoteWake, setAskRemoteWake] = useState(false);
+  const otherMic = !!(data?.voice.active || (!sharedWake && data?.voice.wake_word?.active));
   const wake = useAliceWake({
+    shared: sharedWake,
+    language,
     available:
       owner.current &&
       !!data?.voice.configured &&
       !!data.voice.wake_word?.available,
-    paused: suspended || reconnecting || mediaOpen !== null || view !== "chat",
+    paused: suspended || reconnecting || mediaOpen !== null || view !== "chat" ||
+      (sharedWake && !!data?.voice.active && !voiceActive),
     engaged: voiceState !== "idle" || busy || microphone,
     onWake: (input) => startVoice(true, input),
     ownerKey: owner.current ? data?.principal.id : undefined,
-    occupied: !!(data?.voice.active || data?.voice.wake_word?.active),
+    occupied: otherMic,
   });
   useEffect(()=>{ onWakeListeningChange?.(wake.state === "waiting" || wake.state === "quiet"); return ()=>onWakeListeningChange?.(false); },[wake.state,onWakeListeningChange]);
   const voiceElsewhere =
-    !!(data?.voice.active || data?.voice.wake_word?.active) &&
+    otherMic &&
     !wake.enabled &&
     !voiceActive;
   useEffect(() => {
@@ -2054,6 +2081,7 @@ export function AssistantPanel({
               void send(null,{message:t("My saved plans","我的安排")});
             }}>{t("My plans","我的安排")}</button>}
             {privateOrdersVisible&&<button type="button" onClick={()=>openPriceWatches()}>{t("Price alerts","价格提醒")}</button>}
+            <SharedSignOut t={t} />
             {canReviewFindings && <button onClick={() => {
               onExpandedChange?.(true);
               setView("followups");
@@ -2675,7 +2703,9 @@ export function AssistantPanel({
                           "另一个窗口正在监听或交谈",
                         )
                       : !data.voice.wake_word?.available
-                        ? t("Local wake is not ready", "本地唤醒暂未就绪")
+                        ? t("Wake is not ready", "唤醒暂未就绪")
+                        : sharedWake ? t("Send microphone audio to your Alice server for name detection",
+                            "将麦克风声音发送到你的 Alice 服务器识别唤醒词")
                         : t(
                             "Listen locally for Alice; start cloud voice only when called",
                             "本地等待 Alice，叫到名字才连接云端语音",
@@ -2683,6 +2713,10 @@ export function AssistantPanel({
                   }
                   onChange={(event) => {
                     if (event.target.checked) {
+                      if (sharedWake) {
+                        setAskRemoteWake(true);
+                        return;
+                      }
                       setNotice("");
                       endVoice();
                       wake.enable();
@@ -2696,27 +2730,41 @@ export function AssistantPanel({
               </label>
             )}
           </div>
+          {askRemoteWake && sharedWake && !suspended && ownerView && (
+            <Modal title={t("Enable wake on this page?", "在当前页面开启语音唤醒？")}
+              closeLabel={t("Close", "关闭")} onClose={()=>setAskRemoteWake(false)}>
+              <p>{t("While listening, this page streams microphone audio to your Alice server to detect the name, including when another tab is active. The detector does not record it. Calling Alice starts an OpenAI voice session.",
+                "开启后，包括切换到其他标签页时，麦克风声音会持续传到你的 Alice 服务器识别唤醒词。识别过程不录音保存。叫到 Alice 后会开启 OpenAI 语音对话。")}</p>
+              <div className="workspace-inline-actions">
+                <button className="primary" type="button" disabled={unavailable || voiceElsewhere}
+                  onClick={()=>{setAskRemoteWake(false);setNotice("");endVoice();wake.enable();}}>
+                  {t("Enable for this page", "仅本页开启")}
+                </button>
+                <button className="secondary" type="button" onClick={()=>setAskRemoteWake(false)}>{t("Cancel","取消")}</button>
+              </div>
+            </Modal>
+          )}
           {((immersive && !expanded && ownerView && data?.voice.configured) ||
             (wake.enabled && wake.state !== "active") || wake.state === "error") && (
             <p className="alice-wake-status" role="status">
               {(!wake.enabled && wake.state !== "error") || wake.state === "active" ? null
                 : wake.state === "waiting"
-                ? t(
+                ? sharedWake ? t("Your Alice server is listening for the name","Alice 服务器正接收麦克风声音，等待唤醒") : t(
                     "Listening on this microphone for Alice",
                     "正用此页面的麦克风等待你叫 Alice",
                   )
                 : wake.state === "quiet"
-                  ? t("Listening locally · microphone is quiet", "本地监听中 · 麦克风当前安静")
+                  ? sharedWake ? t("Listening on the server · microphone is quiet","服务端监听中 · 麦克风当前安静") : t("Listening locally · microphone is quiet", "本地监听中 · 麦克风当前安静")
                 : wake.state === "no_input"
                   ? t("No sound from this microphone. Check your input in Camera & microphone.", "未收到麦克风输入，可在「摄像头与麦克风」检查输入。")
                 : wake.state === "starting"
-                  ? t("Preparing local listening…", "正在准备本地监听…")
+                  ? sharedWake ? t("Preparing server listening…", "正在连接唤醒服务…") : t("Preparing local listening…", "正在准备本地监听…")
                   : wake.state === "error"
                     ? t(
                         "Wake listening stopped. You can use the microphone button.",
                         "唤醒监听已停止，可用麦克风按钮交谈。",
                       )
-                    : t("Local listening paused", "本地监听已暂停")}
+                    : t("Listening paused", "唤醒监听已暂停")}
             </p>
           )}
           {editedOrder?.kind === "shop" && basketEdit && !voiceActive && (!immersive || expanded) &&

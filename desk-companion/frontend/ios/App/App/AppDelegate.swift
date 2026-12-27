@@ -147,7 +147,7 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         request.setValue("1", forHTTPHeaderField: "X-Desk-Native")
         if let token = token(server) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         for (name, value) in call.getObject("headers") ?? [:] {
-            if ["x-operation-id", "x-desk-share"].contains(name.lowercased()), let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
+            if ["x-operation-id", "x-desk-share", "x-desk-wake-audio"].contains(name.lowercased()), let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
             if name.lowercased() == "prefer", (value as? String)?.lowercased() == "respond-async" {
                 request.setValue("respond-async", forHTTPHeaderField: "Prefer")
             }
@@ -161,7 +161,8 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
             "/browser/observations", "/google/preview", "/google/refresh"
         ]
         let ownerControl = path.hasPrefix("/computer/jobs/") && ["page","return","takeover"].contains(String(path.split(separator:"/").last ?? ""))
-        let extended = extendedPaths.contains(path) || path.hasPrefix("/assistant/flight-checkouts/") || path == "/apps/letsfg/connect"
+        let extended = extendedPaths.contains(path) || path.hasPrefix("/assistant/flight-checkouts/")
+            || path.hasPrefix("/assistant/hotel-checkouts/") || path == "/apps/letsfg/connect"
         let receiptRead = method == "GET" && path.hasPrefix("/assistant/purchases/") &&
             URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "verify", value: "true")) == true
         let merchantQuote = path.hasPrefix("/assistant/shopify-catalog/") && path.contains("/choices/") &&

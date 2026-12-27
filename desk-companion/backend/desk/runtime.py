@@ -226,6 +226,11 @@ class Runtime:
             "output_history": self.outputs.history(),
         }
         if principal["kind"] == "owner":
+            if private and getattr(self, "shared_desk", None):
+                result["checkout_change"] = getattr(self, "checkout_change", "initial")
+                # A restart retires the in-memory chat handles, not the owner's
+                # durable plans or checkout receipts. Never expose a session id.
+                result["chat_instance"] = self.text_ai.sessions.sessions.instance
             result["home_history"] = self.home_history.status()
             result["pairing"] = self.access.listing()
             result["permissions"] = self.permissions.snapshot()

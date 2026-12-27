@@ -262,6 +262,14 @@ export function errorText(
 ) {
   const code = error instanceof ApiError ? error.code : "REQUEST_FAILED";
   const messages: Record<string, [string, string]> = {
+    CONVERSATION_NOT_FOUND: [
+      "The previous conversation expired. Your draft is here. For an existing order, open Purchases first.",
+      "上一段临时对话已失效，草稿已保留。已有订单请先到购买记录核对。",
+    ],
+    CONVERSATION_SCOPE_CHANGED: [
+      "The task or sign-in changed. Reopen the current task before continuing.",
+      "任务或登录状态有变化，请在当前任务里继续。",
+    ],
     EMAIL_REPLY_UNAVAILABLE: ["The original message does not provide a clear reply target. Select another message or prepare a new email.", "原邮件无法确定回复对象，请重新选择邮件，或另行准备新邮件。"],
     EMAIL_REPLY_CHANGED: ["The reply target changed. Prepare the reply again so you can review its current recipient and subject.", "回复对象已变化，请重新准备草稿并核对收件人与主题。"],
     MAIL_THREAD_INVALID: ["This email thread could not be read. Select the message again.", "无法读取这段邮件对话，请重新选择邮件。"],
