@@ -1,5 +1,7 @@
 # Desk Companion · FYP Group 2
 
+**2026 年 12 月 27 日**　日常 Alice 支持本人核对后保存的偏好、跨对话旅行跟进、项目排期、聚餐准备、购物清单和原订单核实。可以一次说清演示日期、准备时长和要采购的物品。改时间会保留有效的原商品，更新价格与实际付款分开处理。[我的安排](desk-companion/docs/personal-plans.md) · [本轮验收](output/qa/2026-12-27-personal-agent/verification.md)。
+
 **2026 年 12 月 26 日**　日常 Mac 和 iPhone 17 Pro 模拟器使用 GPT-Live 1.2、A3 v9 和 GPT‑6.2 Sol。说「我想去东京玩」即可核对日历、查机酒并比较价格与可玩时间。[旅行说明](desk-companion/docs/trip-planning.md)。支持提前准备 WebRTC、单次云端待机、实时视频和确认后的价格跟进。Pi 离线安装包已验证，设备仍待连接核对。[机酒验收](output/qa/2026-12-26-personal-trips/verification.md) · [语音验收](output/qa/2026-12-26-alice-webrtc/verification.md) · [音色与时机](output/qa/2026-12-26-live12/verification.md) · [当前交接](handoff.md) · [11 月三端历史验收](output/qa/2026-11-23-owner-flow-hotfix/verification.md)。
 
 **11 月 18 日软件进度**　开发分支已将普通 OpenAI 文字接入官方 Sessions 和 Functions，并将静音期积累的主动发现合并提醒。[迁移契约](desk-companion/docs/official-text-sessions.md) · [Claude 文章与 FYP 对照](research/2026-11-18-always-on-personal-agent.md) · [本地验收](output/qa/2026-11-18-official-text-sessions/verification.md)。 [GPT‑6.2 Sol 真实时区查询、同会话追问与删除回执](output/qa/2026-11-18-live-text-clock/verification.md)。

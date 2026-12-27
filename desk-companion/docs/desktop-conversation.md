@@ -1,5 +1,9 @@
 # Group 2 · Desktop conversation and local media
 
+## 27 December · Review a plan in its own turn
+
+The composer, voice transcripts and reopened conversation use the same plan card. A past plan collapses when the owner changes topic. Use **My plans** for current progress. An explicit reference can reopen an approved itinerary by city after restart. An ordinal alone cannot reach into unrelated history. Review the proposed calendar entries, tasks and monitoring period before confirming. [Examples and limits](personal-plans.md).
+
 ## 26 December · Trip cards
 
 In the normal conversation, a broad trip request opens one comparison. A tab changes the preview and tells this owner's active conversation which option is on screen. Selecting an option rechecks the calendar. Earlier comparisons collapse after the topic changes. A failed sync indicates that the number must be specified. A new price search supersedes earlier positions. [Examples and defaults](trip-planning.md).

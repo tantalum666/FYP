@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 27 December · Preparing an owner plan
+
+The read-only `prepare_owner_plan` function runs through the ordinary session adapter. It can return verified time blocks, checklist items, approved preference suggestions and product quotes to the current conversation. Only a compact result marker is needed by the remote tool transcript. The owner reviews each proposed effect in the app. [Plan lifecycle](personal-plans.md).
+
 ## 12 December · Reachability and scope
 
 Before sending a new input, a lost session read or a transient gateway error can retry once with authority checked again. A POST can retry only when HTTPX reports that connection setup failed before any request bytes were written. A lost response still uses the same session marker or previous turn. Two failed connections return a specific unsent-message outcome. A read or write timeout with uncertain delivery keeps its existing recovery record.

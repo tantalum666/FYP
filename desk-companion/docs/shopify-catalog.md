@@ -1,5 +1,11 @@
 # Shopify shopping in Alice
 
+## 27 December · Shopping lists
+
+“先核对第二项” checks the shortlisted seller for the second line of the active list. Its seller ranking can be different from its position on the list. “回到购物清单” only reopens an eligible list from the same current seller and conversation. A changed price requires a new comparison. This step does not create a draft order.
+
+Ask for up to four named items in one HKD list, including supplies for a project or group meal. Each search uses product constraints. The event title, calendar and itinerary are not part of a catalog request. Alice compares equivalent quantities in stock, totals the lines and labels any missing prices or excluded costs. A saved brand may affect local ordering. An explicit color and size win over saved defaults. A time-only correction keeps the valid offers and their original expiration. Repricing uses fresh merchant reads. The dev store accepts a separate test draft per reviewed item. [Plan workflow](personal-plans.md).
+
 ## Follow a shopping request after leaving the page
 
 On an HKD result, ask Alice to let you know when matching products reach a target. Review the original search, market, size, colour, quantity, subtotal, check interval and duration. A strict ceiling below HK$200 becomes HK$199.99. A per-item ceiling applies to the selected quantity. Shipping and taxes require a separate merchant check. Changing a source clears its previous amount. Ambiguous targets require the owner to supply an amount or choose a search.

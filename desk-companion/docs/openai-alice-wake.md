@@ -1,5 +1,9 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 27 December · Spoken planning
+
+Explicit plan requests share the existing spoken-turn timing, cancellation and deduplication checks with itinerary requests. Only an unambiguous read can be prepared while waiting for a missing model call. A withheld opening phrase and a heard post-tool reply are tracked separately. A one-time voice recovery may read a desk-generated summary. It cannot repeat a purchase, publish a calendar entry or approve a proposal. [Evidence](../../output/qa/2026-12-27-personal-agent/verification.md).
+
 ## 27 December 2026 · Trip routing and voice during a slow lookup
 
 An unambiguous travel wish can reach the same owner-scoped read if the voice model gives general advice without calling a tool. A later provider request for the same caption shares the result. A locally started read cannot submit a provider function-call ID, change an order or open a checkout. New speech invalidates the pending spoken result. The desk may request one short readback after an entire travel reply was withheld. Speech and camera permissions remain unchanged.

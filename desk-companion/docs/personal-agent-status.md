@@ -1,5 +1,9 @@
 # Group 2 · Personal agent delivery status
 
+## 27 December · Approved plans and continuity
+
+The [ordinary conversation](personal-plans.md) now supports owner-reviewed preferences, a shared checklist and calendar, activities with material purchases, and checks on approved itineraries across sessions. Planning and order verification use separate permissions. Original test orders have payment evidence. No new production booking or charge is part of this work. See [calendar, model, supplier and device checks](../../output/qa/2026-12-27-personal-agent/verification.md).
+
 ## 26 December · From one travel wish to an itinerary
 
 “我想去东京玩” starts a calendar read and a combined return flight and hotel comparison. The daily conversation supports changed dates, party, price, baggage, preferred area, weekday restrictions, landing time and spoken selection. This is a bounded search of priced options. [How Alice selects a trip](trip-planning.md) · [Travel evidence and limits](../../output/qa/2026-12-26-personal-trips/verification.md)
