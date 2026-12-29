@@ -880,8 +880,8 @@ class MailboxService:
             )
             return cursor
 
-    def export(self) -> dict:
-        return self.backup.export()
+    def export(self, conn=None) -> dict:
+        return self.backup.export(conn)
 
     def validate_backup(self, bundle, *, task_ids: set[str]) -> dict:
         return self.backup.validate_backup(bundle, task_ids=task_ids)

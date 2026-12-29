@@ -69,8 +69,26 @@ class ExchangeService:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS calendar_shares(id TEXT PRIMARY KEY,token_hash TEXT UNIQUE NOT NULL,data TEXT NOT NULL,expires_at TEXT NOT NULL,revoked INTEGER NOT NULL DEFAULT 0)"
             )
+        self._last_cleanup = None
 
-    def save_preview(self, conn, kind, rows, warnings, metadata, *, google=None):
+    def expire_files(self):
+        now = self.store.clock()
+        if self._last_cleanup and timedelta() <= now - self._last_cleanup < timedelta(minutes=1):
+            return
+        # File contents are held only by a short-lived review. Clean up even
+        # when the owner never opens the import page again.
+        with self.store.connection(write=True) as conn:
+            conn.execute(
+                """DELETE FROM import_previews WHERE kind IN ('backup','ics')
+                   AND (expires_at <= ? OR NOT EXISTS (
+                     SELECT 1 FROM sessions WHERE token_hash=json_extract(import_previews.data,'$.file_owner')
+                     AND expires > ?
+                   ) AND json_extract(data,'$.file_owner') IS NOT NULL)""",
+                (iso(now), iso(now)),
+            )
+        self._last_cleanup = now
+
+    def save_preview(self, conn, kind, rows, warnings, metadata, *, google=None, file_owner=None):
         conn.execute("DELETE FROM import_previews WHERE expires_at<=?", (iso(self.store.clock()),))
         preview_id = uuid4().hex
         expires = iso(self.store.clock() + timedelta(minutes=15))
@@ -80,7 +98,7 @@ class ExchangeService:
             (
                 preview_id,
                 kind,
-                encode({**document, **({"google": google} if google else {})}),
+                encode({**document, "file_owner": file_owner, **({"google": google} if google else {})}),
                 expires,
             ),
         )
@@ -105,7 +123,14 @@ class ExchangeService:
             "metadata": document["metadata"],
         }
 
-    def _preview(self, kind, rows, warnings, key, metadata=None):
+    def _file_owner(self, conn, session):
+        # Only direct, in-process imports have no login. HTTP requires an owner cookie.
+        if session is None:
+            return None
+        self.runtime.personal_context.require_owner_transaction(conn, {"kind": "owner", "session": session})
+        return digest(session)
+
+    def _preview(self, kind, rows, warnings, key, metadata=None, *, owner_session=None):
         def apply(conn):
             documents, _ = self.store.data(conn)
             existing = {e.get("external_id"): e for e in documents if e.get("external_id")}
@@ -122,19 +147,28 @@ class ExchangeService:
                 )
                 same = match and all(match.get(k) == v for k, v in row["event"].items())
                 row["status"] = "unchanged" if same else "changed" if match else "new"
-            return self.save_preview(conn, kind, rows, warnings, metadata)
+            preview = self.save_preview(
+                conn, kind, rows, warnings, metadata, file_owner=request.get("file_owner")
+            )
+            # Keep only the identifier in the permanent operation log.
+            return {"preview_id": preview["preview_id"]}
 
-        return self.store.operation(
-            key,
-            {
-                "type": "preview",
-                "kind": kind,
-                "data_hash": digest(encode([rows, warnings, metadata])),
-            },
-            apply,
-        )
+        request = {
+            "type": "preview",
+            "kind": kind,
+            "data_hash": digest(encode([rows, warnings, metadata])),
+        }
 
-    def preview_ics(self, payload, key):
+        def authorize(conn):
+            if owner_session is not None:
+                request["file_owner"] = self._file_owner(conn, owner_session)
+
+        receipt = self.store.operation(key, request, apply, authorize=authorize)
+        with self.store.connection() as conn:
+            authorize(conn)
+            return self.pending_preview(conn, receipt)
+
+    def preview_ics(self, payload, key, *, owner_session=None):
         with self.store.connection() as conn:
             zone = self.store.settings(conn)["timezone"]
         try:
@@ -241,6 +275,7 @@ class ExchangeService:
                 "recurrence_mode": "individual_occurrences_in_selected_range",
                 "reminders": "disabled_for_imports",
             },
+            owner_session=owner_session,
         )
 
     def save_event(self, conn, item, kind):
@@ -289,7 +324,8 @@ class ExchangeService:
     def authorize_review(self, conn, key, request, owner_session, *, owner, google_only=False):
         preview_id = request["preview_id"]
         source = conn.execute(
-            "SELECT kind,json_extract(data,'$.google.fence') AS fence FROM import_previews WHERE id=?",
+            """SELECT kind, json_extract(data,'$.google.fence') AS fence,
+                      json_extract(data,'$.file_owner') AS file_owner FROM import_previews WHERE id=?""",
             (preview_id,),
         ).fetchone()
         if not source:
@@ -300,15 +336,44 @@ class ExchangeService:
                    AND json_type(request,'$.google_fence')='object'""",
                 (key, preview_id),
             ).fetchone()
-        if source and source["kind"] in {"backup", "google", "google_refresh"} and not owner:
+        if not owner:
             raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
         if source and source["kind"] in {"google", "google_refresh"}:
+            if request["type"] == "file_discard":
+                raise DomainError("IMPORT_EXPIRED", 410)
             if not source["fence"]:  # The old preview lacks an account or session binding.
                 raise DomainError("IMPORT_EXPIRED", 410)
             request["google_fence"] = json.loads(source["fence"])
             self.runtime.google.check_fence(conn, owner_session, request["google_fence"])
         elif google_only:
             raise DomainError("IMPORT_EXPIRED", 410)
+        else:
+            # The binding is required both before a write and on receipt replay.
+            # An old unbound preview must be reopened in the signed-in client.
+            file_owner = self._file_owner(conn, owner_session)
+            if source and source["file_owner"] != file_owner:
+                raise DomainError("IMPORT_EXPIRED", 410)
+            if file_owner is not None:
+                request["file_owner"] = file_owner
+
+    def discard_file(self, preview_id, key, session):
+        request = {"type": "file_discard", "preview_id": preview_id}
+
+        def discard(conn):
+            row = conn.execute(
+                """UPDATE import_previews SET state='discarded',
+                       data=json_object('file_owner',json_extract(data,'$.file_owner'))
+                   WHERE id=? AND kind IN ('ics','backup') AND state='pending'""",
+                (preview_id,),
+            )
+            if row.rowcount != 1:
+                raise DomainError("IMPORT_EXPIRED", 410)
+            return {"discarded": True}
+
+        return self.store.operation(
+            key, request, discard,
+            authorize=lambda conn: self.authorize_review(conn, key, request, session, owner=True),
+        )
 
     def apply(self, preview_id, payload, key, *, allow_backup=True, owner_session=None):
         request = {
@@ -417,7 +482,13 @@ class ExchangeService:
                 if row["kind"] == "backup"
                 else {"created": 0, "kept": 0}
             )
-            conn.execute("UPDATE import_previews SET state='applied' WHERE id=?", (preview_id,))
+            conn.execute(
+                """UPDATE import_previews SET state='applied',
+                       data=CASE WHEN kind IN ('ics','backup')
+                            THEN json_object('file_owner',json_extract(data,'$.file_owner'))
+                            ELSE data END
+                   WHERE id=?""", (preview_id,)
+            )
             self.store.record(
                 conn,
                 "calendar_imported",
@@ -444,7 +515,7 @@ class ExchangeService:
 
         return self.store.operation(key, request, apply, authorize=authorize)
 
-    def export_ics(self):
+    def export_ics(self, *, owner_session=None):
         calendar = icalendar.Calendar()
         calendar.add("prodid", "-//Group 2//Desk Companion//EN")
         calendar.add("version", "2.0")
@@ -496,6 +567,7 @@ class ExchangeService:
             return entry
 
         with self.store.connection() as conn:
+            self._file_owner(conn, owner_session)
             events, exceptions = self.store.data(conn)
         for event in events:
             calendar.add_component(component(event))
@@ -503,8 +575,11 @@ class ExchangeService:
                 calendar.add_component(component(event, key, exception))
         return calendar.to_ical()
 
-    def backup(self):
-        with self.store.connection() as conn:
+    def backup(self, *, owner_session=None, source=None):
+        with self.store.read_snapshot(source) as conn:
+            self._file_owner(conn, owner_session)
+            # A plan and its tasks, mail and shopping links can change in one commit.
+            # Read every bundle from the calendar's WAL snapshot, even during a save.
             events, exceptions = self.store.data(conn)
             # Allowlist business data. Never include sessions, credentials, pairing,
             # provider secrets, the vault key, recordings or raw camera landmarks.
@@ -512,14 +587,14 @@ class ExchangeService:
                 "events": google_imports.backup_events(conn, events),
                 "exceptions": exceptions,
                 "calendar_settings": self.store.settings(conn),
-                "workspace_preferences": self.runtime.data.preferences(),
-                "task_bundle": self.runtime.tasks.export(),
-                "memory_bundle": self.runtime.memory.export(),
-                "persona_bundle": self.runtime.persona.export(),
-                "job_bundle": self.runtime.jobs.export(),
-                "mailbox_bundle": self.runtime.mailbox.export(),
-                "offline_calendar_bundle": self.runtime.offline_calendar.export(),
-                "shopping_bundle": self.runtime.shopping.export(),
+                "workspace_preferences": self.runtime.data.preferences(conn),
+                "task_bundle": self.runtime.tasks.export(conn),
+                "memory_bundle": self.runtime.memory.export(conn),
+                "persona_bundle": self.runtime.persona.export(conn),
+                "job_bundle": self.runtime.jobs.export(conn),
+                "mailbox_bundle": self.runtime.mailbox.export(conn),
+                "offline_calendar_bundle": self.runtime.offline_calendar.export(conn),
+                "shopping_bundle": self.runtime.shopping.export(conn),
             }
         return {
             "format": "desk-companion-backup",
@@ -529,7 +604,7 @@ class ExchangeService:
             "sha256": digest(encode(payload)),
         }
 
-    def preview_backup(self, payload, key):
+    def preview_backup(self, payload, key, *, owner_session=None):
         try:
             document = json.loads(payload.content)
             if document.get("format") != "desk-companion-backup" or document.get("version") != 1:
@@ -625,6 +700,7 @@ class ExchangeService:
                 "memories_count": len(memory_bundle["memories"]),
                 "memory_restore": "merge_keep_existing",
                 "persona_bundle": persona_bundle,
+                "persona_count": int(persona_bundle["persona"] is not None),
                 "persona_restore": "merge_keep_existing",
                 "job_bundle": job_bundle,
                 "jobs_count": len(job_bundle["jobs"]),
@@ -639,6 +715,7 @@ class ExchangeService:
                 "shopping_connections": len(shopping_bundle["connections"]),
                 "shopping_restore": "merge_keep_existing",
             },
+            owner_session=owner_session,
         )
 
     def create_share(self, payload, key):

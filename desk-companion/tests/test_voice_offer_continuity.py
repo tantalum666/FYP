@@ -135,6 +135,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
                 "price_alert_review",
                 "price_alert_status",
                 "trip_plan",
+                "personal_plan",
             }:
                 if not expect_review and rejected_review is None:
                     self.queue.put_nowait({"type": "stop"})
@@ -159,6 +160,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
             "price_alert_review",
             "price_alert_status",
             "trip_plan",
+            "personal_plan",
         }
     ]
     assert len(cards) == 1, browser.messages
@@ -179,6 +181,8 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
 def test_voice_uses_real_catalogue_then_rechecks_the_same_selection(catalog):  # noqa: F811
     client, runtime, shop, _ = catalog
     runtime.shop_orders.enabled = True
+    runtime.shop_orders.shopify_only = False  # Keep both catalogs available for this routing test.
+    shop.shirts()
     shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
     owner = {"kind": "owner", "session": client.cookies[COOKIE]}
     result = asyncio.run(
@@ -236,6 +240,7 @@ def test_spoken_switch_to_shopify_test_uses_the_checked_offer(catalog, call):  #
     test_store = Shopify()
     runtime.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(test_store.handle))
     principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    shop.shirts()
     shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
     query = {"query": "plain short sleeve T-shirt", "quantity": 1, "country": "HK",
              "currency": "HKD", "color": "Pure White", "size": "XL"}
@@ -322,7 +327,8 @@ def test_voice_switches_only_the_previous_stay_then_reopens_without_searching(
             ],
         )
     )
-    assert "生产密钥" in actual["message"] and not requests
+    assert actual["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED" and not requests
+    assert "实时房价还没接通" in actual["message"] and "生产密钥" not in actual["message"]
     chat = actual["conversation_id"]
     # A delegate picking the flight tool cannot change a hotel request.
     tested = asyncio.run(

@@ -1,5 +1,7 @@
+import { interfaceLanguage } from "../interfaceLanguage";
 import { useDeskInbox } from "../workspace/useDeskInbox";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { citedCalendarOccurrence } from "../workspace/calendarCitation";
 import { DateTime } from "luxon";
 import {
   Bell,
@@ -68,7 +70,7 @@ type Panel =
 
 export function DeviceApp() {
   const [language, setLanguageState] = useState<Language>(() =>
-    localStorage.getItem("desk.device.language.v1") === "zh" ? "zh" : "en",
+    interfaceLanguage(),
   );
   const t: Translate = useCallback(
     (en, zh) => (language === "en" ? en : zh),
@@ -93,6 +95,11 @@ export function DeviceApp() {
   const clock = useDisplayClock();
   const now = clock.setZone(zone);
   const [panel, setPanel] = useState<Panel>(null);
+  const [taskToOpen, setTaskToOpen] = useState<string>();
+  function showTasks(id?: string) {
+    setTaskToOpen(id);
+    setPanel("tasks");
+  }
   const [date, setDate] = useState(() => dayISO(now));
   const [view, setView] = useState<View>("day");
   const [scrollHour, setScrollHour] = useState(8);
@@ -123,6 +130,31 @@ export function DeviceApp() {
     language,
   );
   const presentation = useWorkspace();
+  const citation = useRef(0);
+  const canOpenCitation = !!session && !!presentation.data?.personal_context_visible &&
+    !presentation.reconnecting && !panel && !editor && !reminders && !detail;
+  useEffect(() => {
+    const stop = () => { citation.current++; };
+    window.addEventListener("desk:session", stop);
+    window.addEventListener("desk:personal-context", stop);
+    return () => {
+      stop();
+      window.removeEventListener("desk:session", stop);
+      window.removeEventListener("desk:personal-context", stop);
+    };
+  }, [session, canOpenCitation, zone]);
+  async function openCalendarCitation(ref: string, hint?: string) {
+    if (!canOpenCitation) return;
+    const token = ++citation.current;
+    try {
+      const current = await citedCalendarOccurrence(ref, zone, hint, true);
+      if (token !== citation.current) return;
+      if (current) setDetail(current.event);
+      else setNotice(t("This event is unavailable on this display.", "当前屏幕无法查看这条日程。"));
+    } catch (error) {
+      if (token === citation.current) setNotice(errorText(error, t));
+    }
+  }
   const wake = useScreenAwake();
   const sound = useDeskSound(t);
   const theme = appearanceAt(appearance, now.hour);
@@ -284,7 +316,9 @@ export function DeviceApp() {
         now={now}
         zone={zone}
         events={data?.occurrences ?? null}
-        onTasks={() => setPanel("tasks")}
+        onTasks={() => showTasks()}
+        onOpenTask={showTasks}
+        onOpenCalendar={openCalendarCitation}
         onEvent={setDetail}
         connection={
           session === undefined
@@ -308,7 +342,7 @@ export function DeviceApp() {
           t={t}
         >
           <div className="device-actions">
-            <button onClick={() => setPanel("tasks")}>
+            <button onClick={() => showTasks()}>
               <ListTodo />
               <span>{t("Tasks", "事务")}</span>
             </button>
@@ -587,6 +621,7 @@ export function DeviceApp() {
           >
             {panel === "tasks" ? (
               <TaskPanel
+                initialTaskId={taskToOpen}
                 t={t}
                 displayMode
                 zone={zone}

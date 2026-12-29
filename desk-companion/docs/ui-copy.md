@@ -1,5 +1,11 @@
 # Group 2 · Interface copy and disclosure
 
+## 29 December · What the user needs to know
+
+Name the action that actually completed, the source that was checked and what the owner can do next. Show one current action where possible. Keep past messages with their original result. A failed lookup or a source that refused access must say so in the conversation. Offer a test search only when that source is available. Keep provider codes and credential names in diagnostics.
+
+Distinguish a price, a subtotal, an authorized amount, a confirmed booking, an issued ticket and a verified charge. Mark previous values as historical during a failed readback. Delivery and taxes may be unknown. Use the event's time zone and the displayed local date when they differ. Place input errors where a person can act on them above the keyboard and bottom toolbar. [Checks and counterexamples](../../output/qa/2026-12-29-alice-daily/verification.md#u2)
+
 ## 2 December evening · User controls
 
 On the compact Home, captions and recoverable errors appear above the controls. The toolbar, wake preference and microphone actions hold their positions during a call. A timed-out reply can coexist with a local listening status once the microphone has returned to standby. [Web and narrow-screen checks](../../output/qa/2026-12-02-voice-stability/verification.md).

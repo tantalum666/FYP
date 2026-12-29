@@ -26,7 +26,7 @@ export class WakeAudio {
   constructor(emit: (event: WakeEvent) => void) {
     this.emit = emit;
   }
-  async start(ticket: () => Promise<string>, endpoint: string) {
+  async start(ticket: () => Promise<string>, endpoint: string, handoffLanguage?: string) {
     if (this.started || this.stopped) return;
     this.started = true;
     try {
@@ -142,7 +142,7 @@ export class WakeAudio {
           for (const pcm of preroll) forward(pcm);
           preroll.length = 0;
           prerollBytes = 0;
-        });
+        }, handoffLanguage);
       };
       await connect();
     } catch {
@@ -154,12 +154,13 @@ export class WakeAudio {
     value: string,
     recover: () => void,
     flush: (ms: number) => void,
+    handoffLanguage?: string,
   ) {
     const socket = new WebSocket(endpoint);
     this.socket = socket;
     socket.onopen = () => {
       if (this.socket === socket)
-        socket.send(JSON.stringify({ ticket: value }));
+        socket.send(JSON.stringify({ ticket: value, handoff_language: handoffLanguage }));
     };
     socket.onmessage = (message) => {
       if (this.socket !== socket) return;
@@ -176,7 +177,11 @@ export class WakeAudio {
           // The receiver can take this exact live graph synchronously. Everything
           // else, including the local recognition socket, is released either way.
           try {
-            this.emit({ type: "wake", takeInput: () => this.takeInput() });
+            const ticket = handoffLanguage && typeof event.voice_ticket === "string"
+              && /^[a-zA-Z0-9_-]{32,96}$/.test(event.voice_ticket) ? event.voice_ticket : undefined;
+            const cue = ticket && typeof event.cue === "string" && event.cue.length <= 128000
+              ? event.cue : undefined;
+            this.emit({ type: "wake", takeInput: () => this.takeInput(ticket, cue) });
           } finally {
             this.stop();
           }
@@ -211,7 +216,7 @@ export class WakeAudio {
       }
     }, 1000);
   }
-  private takeInput(): WakeInput | undefined {
+  private takeInput(voiceTicket?: string, cue?: string): WakeInput | undefined {
     if (
       this.stopped ||
       !this.ready ||
@@ -225,6 +230,7 @@ export class WakeAudio {
     const stream = this.capture.takeStream();
     if (!stream) return;
     const input = {
+      voiceTicket, cue,
       context: this.context,
       detectedAt: this.context.currentTime,
       stream,

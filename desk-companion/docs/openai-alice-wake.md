@@ -1,5 +1,21 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 29 December · Wake, voice turn and return to listening
+
+The keyword detector aligns the name with the onset of speech. It can finish local analysis of a drawn-out name after a quiet ending. This processing grants no permission to send standby audio. The fixed acknowledgement can play without the streaming buffer, while the first request waits for the existing connection. Measure detection, the first audible cue, Live readiness, first response and return to listening separately.
+
+During a tool call, Alice distinguishes a withheld introduction from the new answer. A deliberate interruption can opt to keep listening on the same call, flush playback and retire late output from the interrupted turn. Ending a call still releases it. The existing 60-second interval and usage accounting remain. A new voice session offers flight search only when the service has an eligible source. Test payment requires separate enrolment.
+
+[Wake measurements](../../output/qa/2026-12-29-alice-daily/verification.md#v1) · [Playback and interruptions](../../output/qa/2026-12-29-alice-daily/verification.md#v2) · [Multiple listeners](../../output/qa/2026-12-29-alice-daily/verification.md#x2). Recorded samples and simulated handshakes cannot establish live room performance or a production connection time.
+
+## 28 December · Wake listening on a shared service
+
+On a [shared desk](shared-desk.md) microphone audio for wake detection leaves the device for the private service only after this page's explicit opt-in. The local desktop preference cannot enable it. Each valid owner session can have one listener, up to three at once. During an active Live call other detection pauses. After detection the authenticated wake connection may return a single-use ticket and a short existing greeting clip. The regular handshake still checks the call slot. A scheduled cue is distinct from audible output, speech recognition and Live readiness. [Replay measurements and limitations](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
+## 27 December · Spoken planning
+
+Explicit plan requests share the existing spoken-turn timing, cancellation and deduplication checks with itinerary requests. Only an unambiguous read can be prepared while waiting for a missing model call. A withheld opening phrase and a heard post-tool reply are tracked separately. A one-time voice recovery may read a desk-generated summary. It cannot repeat a purchase, publish a calendar entry or approve a proposal. [Evidence](../../output/qa/2026-12-27-personal-agent/verification.md).
+
 ## 27 December 2026 · Trip routing and voice during a slow lookup
 
 An unambiguous travel wish can reach the same owner-scoped read if the voice model gives general advice without calling a tool. A later provider request for the same caption shares the result. A locally started read cannot submit a provider function-call ID, change an order or open a checkout. New speech invalidates the pending spoken result. The desk may request one short readback after an entire travel reply was withheld. Speech and camera permissions remain unchanged.

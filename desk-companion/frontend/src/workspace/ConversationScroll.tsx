@@ -17,12 +17,21 @@ export function ConversationScroll({
       if (!followLatest.current || !node.clientHeight) return;
       const latest = content.current?.lastElementChild;
       const list = latest?.querySelector<HTMLElement>('[data-quote-list="true"]');
+      const heading = latest?.querySelector<HTMLElement>("[data-read-start]");
+      const longReply = latest?.querySelector<HTMLElement>(":scope.assistant-turn.assistant > p:last-child");
       let top = node.scrollHeight;
-      if (latest && list) {
+      if (heading) {
+        top = node.scrollTop + heading.getBoundingClientRect().top - node.getBoundingClientRect().top - 8;
+      } else if (longReply && longReply.offsetHeight > node.clientHeight - 16 && !list) {
+        top = node.scrollTop + longReply.getBoundingClientRect().top - node.getBoundingClientRect().top - 8;
+      } else if (latest && list) {
         const boundary = node.getBoundingClientRect().top;
         // Read a long comparison from its heading, not half-way through the
         // last item. A selected offer or payment result still follows the end.
-        const start = Math.max(latest.getBoundingClientRect().top, list.getBoundingClientRect().top - 96);
+        const plan = latest.querySelector<HTMLElement>(".agenda-plan");
+        const start = plan && plan.offsetHeight <= node.clientHeight - 12
+          ? Math.max(latest.getBoundingClientRect().top,plan.getBoundingClientRect().bottom-node.clientHeight+12)
+          : Math.max(latest.getBoundingClientRect().top, list.getBoundingClientRect().top - 96);
         top = Math.min(top, node.scrollTop + start - boundary - 6);
       }
       node.scrollTo({ top, behavior: "instant" });

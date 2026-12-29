@@ -18,7 +18,7 @@ export function AssistantRefreshStatus({
           : t("Actions could not refresh", "操作状态暂未更新")}
       </span>
       <button type="button" className="text-button" onClick={onRetry}>
-        {t("Retry", "重试")}
+        {t("Refresh status", "刷新状态")}
       </button>
     </div>
   );

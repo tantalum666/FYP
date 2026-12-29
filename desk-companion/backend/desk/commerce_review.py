@@ -11,7 +11,7 @@ from pydantic import Field
 
 from .calendar import iso
 from .conversation import Conversations
-from . import quiet_changes
+from . import checkout_handoff, quiet_changes
 from .schemas import StrictModel
 from .store import DomainError, encode
 
@@ -75,6 +75,7 @@ class ChatReviews:
             self.runtime.personal_context.require_owner_transaction(db, principal)
             if validate_source:
                 validate_source(db)
+            checkout_handoff.stamp(self.runtime, db, self.kind, row)
             db.execute(
                 f"INSERT OR IGNORE INTO {self.table}(id,owner,chat,data) VALUES(?,?,?,?)",
                 (ident, owner, chat.id, encode(row)),

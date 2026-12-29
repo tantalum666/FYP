@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from ..flight_booking.timetable import _zone, flight_window, travel_summary
 from .availability import AFTER, BEFORE, DAY
 from .places import TRANSIT_MINUTES
+from ..personal_plans.preferences import matches_brand
 
 
 def usable_minutes(arrival, departure, airport):
@@ -213,6 +214,8 @@ def compare(batches, request, busy, now):
             if busy.overlaps(data[1][1] + AFTER, data[1][1] + timedelta(hours=9)):
                 data = (*data[:-1], data[-1] + 2)
             for hotel in batch.hotels:
+                if request.refundable and hotel.get("refundable_tag") != "RFN":
+                    continue
                 if type(hotel.get("amount_minor")) is not int or hotel["amount_minor"] <= 0:
                     continue
                 option = Trip(batch, fare, hotel, *data)
@@ -229,7 +232,7 @@ def compare(batches, request, busy, now):
         trips = [t for t in trips if t.total <= request.budget_hkd * 100]
         if not trips:
             return [], stats
-    return ranked(trips, request.preference), stats
+    return ranked(trips, request.preference, pace=request.pace, brand=request.hotel_brand), stats
 
 
 def next_tradeoff(batches, request, busy, now):
@@ -249,12 +252,17 @@ def next_tradeoff(batches, request, busy, now):
     return None
 
 
-def ranked(trips, preference):
+def ranked(trips, preference, *, pace=None, brand=None):
     lowest = min(t.total for t in trips)
     longest = max(t.free for t in trips)
     shortest = min(t.travel for t in trips)
 
     def schedule(t):
+        if pace == "relaxed":
+            return (0.28 * t.free / longest + 0.30 * shortest / t.travel
+                    + 0.18 / (1 + t.stops) + 0.24 / (1 + t.awkward))
+        if pace == "full":
+            return 0.80 * t.free / longest + 0.20 * shortest / t.travel
         return (
             0.54 * t.free / longest
             + 0.23 * shortest / t.travel
@@ -271,6 +279,8 @@ def ranked(trips, preference):
             score = 0.15 * price + 0.77 * schedule(t) + 0.08 * t.hotel_score
         if preference == "comfort":
             score = 0.20 * price + 0.22 * schedule(t) + 0.58 * t.hotel_score
+        if matches_brand({"title": t.hotel.get("name")}, brand):
+            score += 0.08
         return -score, t.total, t.travel, t.signature
 
     items = sorted(trips, key=rank)

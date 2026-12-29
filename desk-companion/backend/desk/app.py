@@ -122,6 +122,7 @@ def create_app(
         ("public_data", lambda: services.data.poll_weather(), 10),
         ("commerce_receipts", lambda: follow_orders(services), 15),
         ("commerce_price_watches", services.price_watches.advance, 15),
+        ("personal_plans", services.personal_plans.tick, 30),
         ("text_session_cleanup", lambda: services.text_ai.sessions.reap(), 15),
         ("mail_sources", lambda: services.mail_followups.poll_source_once(), 15),
         ("initiative", lambda: services.initiative.advance(), 15),
@@ -154,7 +155,7 @@ def create_app(
         workers = [
             asyncio.create_task(worker(name, action, interval))
             for name, action, interval in schedule
-            if scheduler or (commerce_worker and name in {"commerce_receipts", "commerce_price_watches", "text_session_cleanup"})
+            if scheduler or (commerce_worker and name in {"commerce_receipts", "commerce_price_watches", "personal_plans", "text_session_cleanup"})
         ]
         if scheduler and services.notify.locked:
             workers.append(asyncio.create_task(worker("locked_reminders", services.notify.locked.tick, 10)))
@@ -193,6 +194,9 @@ def create_app(
     app.state.runtime = services
     app.state.scheduled = tuple((name, interval) for name, _action, interval in schedule)
     public_origin = os.environ.get("DESK_PUBLIC_ORIGIN", "").rstrip("/")
+    from .shared_desk import SharedBoundary, SharedDesk
+
+    shared = services.shared_desk = SharedDesk.configured()
     allowed_origins = {
         f"http://{host}{port}"
         for host in ("localhost", "127.0.0.1", "testserver")
@@ -234,6 +238,8 @@ def create_app(
                 "X-Desk-Request",
                 "X-Operation-Id",
                 "X-Desk-Native",
+                "X-Desk-Wake-Audio",
+                "X-Desk-Login",
             ],
         )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
@@ -256,6 +262,15 @@ def create_app(
             )
 
         origin = request.headers.get("origin")
+        if shared and request.url.path.startswith("/api/") and "x-desk-login" in request.headers:
+            from .shared_desk import login_tag
+
+            # This is a stale-client guard only. All authentication and the
+            # operation's own authorization checks are still required below.
+            token = request.cookies.get(COOKIE)
+            if not token or request.headers.getlist("x-desk-login") != [login_tag(token)]:
+                return JSONResponse({"error": {"code": "AUTH_REQUIRED"}}, status_code=401,
+                                    headers={"Cache-Control": "no-store"})
         if origin:
             if origin not in allowed_origins:
                 access_log(403)
@@ -350,9 +365,13 @@ def create_app(
         )
 
     def session_payload(request, principal):
+        from .shared_desk import login_tag
+
         with store.connection() as conn:
             return {
                 "username": "owner",
+                **({"login_tag": login_tag(request.cookies[COOKIE])}
+                   if shared and principal["kind"] == "owner" else {}),
                 "settings": store.settings(conn),
                 "principal": principal,
                 "local_preview": local_preview(request),
@@ -375,7 +394,14 @@ def create_app(
 
     @app.get("/api/session-mode")
     def session_mode(request: Request):
+        from .shared_desk import login_tag
+
+        token = request.cookies.get(COOKIE)
+        signed_in = bool(shared and store.session_valid(token))
         return {
+            **({"shared_service": True, "test_card_origin": shared.card,
+                "signed_in": signed_in} if shared else {}),
+            **({"login_tag": login_tag(token)} if signed_in else {}),
             "local_preview": local_preview(request),
             "automatic_owner": automatic_owner(request),
         }
@@ -475,7 +501,7 @@ def create_app(
         )
         with store.connection() as conn:
             snapshot = store.snapshot(start, end, conn=conn)
-            if hide_when_away:
+            if hide_when_away or principal["kind"] != "owner":
                 from .calendar import redact
 
                 snapshot["occurrences"] = [redact(o, True) for o in snapshot["occurrences"]]
@@ -486,31 +512,34 @@ def create_app(
         snapshot["device"] = services.device_status()
         return snapshot
 
-    @app.post("/api/events", dependencies=[Depends(authenticated)])
+    @app.post("/api/events", dependencies=[Depends(authenticated), Depends(owner)])
     def create_events(payload: CreateEvents, key=Depends(operation_id)):
         return store.create(payload, key)
 
-    @app.get("/api/events/{event_id}", dependencies=[Depends(authenticated)])
-    def read_event(event_id: str):
+    @app.get("/api/events/{event_id}")
+    def read_event(event_id: str, principal=Depends(authenticated)):
         with store.connection() as conn:
-            return store.event(conn, event_id)
+            event = store.event(conn, event_id)
+            if event["visibility"] == "private" and principal["kind"] != "owner":
+                raise DomainError("EVENT_NOT_FOUND", 404)
+            return event
 
-    @app.post("/api/events/{event_id}/actions", dependencies=[Depends(authenticated)])
+    @app.post("/api/events/{event_id}/actions", dependencies=[Depends(authenticated), Depends(owner)])
     def event_action(event_id: str, payload: EventAction, key=Depends(operation_id)):
         return store.event_action(event_id, payload, key)
 
-    @app.post("/api/reminders/{reminder_id}/actions", dependencies=[Depends(authenticated)])
+    @app.post("/api/reminders/{reminder_id}/actions", dependencies=[Depends(authenticated), Depends(owner)])
     def reminder_action(reminder_id: str, payload: ReminderAction, key=Depends(operation_id)):
         return store.reminder_action(reminder_id, payload, key)
 
-    @app.post("/api/settings", dependencies=[Depends(authenticated)])
+    @app.post("/api/settings", dependencies=[Depends(authenticated), Depends(owner)])
     def settings(payload: SettingsInput, key=Depends(operation_id)):
         saved = store.update_settings(payload, key)
         if payload.hide_private:
             services.mail_replies.conceal()
         return saved
 
-    @app.get("/api/records", dependencies=[Depends(authenticated)])
+    @app.get("/api/records", dependencies=[Depends(authenticated), Depends(owner)])
     def records(
         kind: str = "all", source: str = "all", start: date | None = None, end: date | None = None
     ):
@@ -520,7 +549,7 @@ def create_app(
             )
         }
 
-    @app.get("/api/records.csv", dependencies=[Depends(authenticated)])
+    @app.get("/api/records.csv", dependencies=[Depends(authenticated), Depends(owner)])
     def records_csv(
         kind: str = "all", source: str = "all", start: date | None = None, end: date | None = None
     ):
@@ -600,6 +629,8 @@ def create_app(
     app.include_router(shop_catalogue_routes(services, authenticated))
     from .price_watch_routes import routes as price_watch_routes
     app.include_router(price_watch_routes(services,authenticated))
+    from .personal_plans.routes import routes as plan_routes
+    app.include_router(plan_routes(services, owner, operation_id))
     app.include_router(personal_routes(services, owner, operation_id))
     app.include_router(routine_routes(services, owner, operation_id))
     app.include_router(responsibility_routes(services, owner, operation_id))
@@ -628,6 +659,8 @@ def create_app(
     app.include_router(offline_calendar_routes(services, owner, operation_id))
     app.include_router(trip_routes(services, owner, operation_id))
     static_root = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    if shared:
+        app.add_middleware(SharedBoundary, desk=shared, dist=static_root)
 
     @app.get("/{path:path}", include_in_schema=False)
     def static(path: str, request: Request):
@@ -648,7 +681,9 @@ def create_app(
             raise HTTPException(
                 503, "Frontend not built. Run npm ci and npm run build in frontend/."
             )
-        payment_origin = card_frame.frame_origin(request) if services.live_flight_checkouts.nuitee.account()["connected"] else None
+        payment_origin = None
+        if services.live_flight_checkouts.nuitee.account()["connected"]:
+            payment_origin = shared.card if shared else card_frame.frame_origin(request)
         frame_policy = f"; frame-src 'self' {payment_origin}" if payment_origin else ""
         pictures = f" {SHOPIFY_IMAGE_ROOT}" if candidate == static_root / "index.html" else ""
         return FileResponse(

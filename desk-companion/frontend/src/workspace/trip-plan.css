@@ -1,12 +1,16 @@
 /* Leave room for the full comparison without shifting a regular conversation. */
 @media (min-height: 750px) {
   .alice-home
-    .phone-assistant.expanded:has(.assistant-turn:last-child .trip-plan) {
+    .phone-assistant.expanded:has(
+      .assistant-turn:last-child :is(.trip-plan, .agenda-plan)
+    ) {
     height: min(760px, calc(100dvh - 116px));
     max-height: calc(100dvh - 116px);
   }
   .alice-home.alice-home-phone
-    .phone-assistant.expanded:has(.assistant-turn:last-child .trip-plan) {
+    .phone-assistant.expanded:has(
+      .assistant-turn:last-child :is(.trip-plan, .agenda-plan)
+    ) {
     height: min(
       810px,
       calc(

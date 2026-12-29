@@ -80,3 +80,14 @@
   overflow-wrap: anywhere;
   font-size: 0.8rem;
 }
+.mail-reply-reminders[hidden] { display: none; }
+.mail-reply-reminder blockquote {
+  border-inline-start: 3px solid var(--assistant-accent, #6b9483);
+  margin: 0;
+  padding-inline-start: 12px;
+  white-space: pre-wrap;
+  max-height: min(36dvh, 22rem);
+  overflow: auto;
+}
+.mail-reply-reminder h3 { margin: 0; }
+.mail-reply-reminder .workspace-inline-actions button { min-height: 44px; }

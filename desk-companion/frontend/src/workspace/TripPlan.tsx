@@ -11,6 +11,7 @@ import { request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import "./trip-plan.css";
+import { useCalendarLabel } from "./SharedAccess";
 
 export type TripControl = {
   id: string;
@@ -19,6 +20,7 @@ export type TripControl = {
     | "hotel"
     | "flights"
     | "refresh"
+    | "retry"
     | "connections"
     | "late"
     | "overnight";
@@ -75,6 +77,10 @@ export type TravelPlan = {
   budget_hkd?: number;
   checked_bag_kg: number;
   preference: string;
+  watch_target?: number;
+  hotel_brand?: string;
+  pace?: "relaxed" | "full";
+  refundable?: boolean;
   area?: string;
   nonstop: boolean;
   selected?: number;
@@ -149,6 +155,7 @@ export function TripPlan({
   t,
   disabled,
   choose,
+  follow,
   inspect,
   current,
 }: {
@@ -157,6 +164,7 @@ export function TripPlan({
   current: boolean;
   disabled: boolean;
   choose: (words: string, control: TripControl) => void;
+  follow: (number: number) => void;
   inspect: () => void;
 }) {
   const [index, setIndex] = useState((plan.focused ?? plan.selected ?? 1) - 1);
@@ -168,12 +176,7 @@ export function TripPlan({
   const sandbox = plan.environment === "sandbox";
   const missingCalendar =
     plan.google === "unavailable" || plan.google === "reconnect";
-  const status =
-    plan.google === "checked"
-      ? t("Desk + Google", "桌面与 Google 日历")
-      : missingCalendar
-        ? t("Google not verified", "Google 未核实")
-        : t("Desk calendar", "桌面日历");
+  const status = useCalendarLabel(t, plan.google);
   const price = (n: number) => formatCurrencyMinor(n, "HKD", t);
   useEffect(() => {
     const check = () => setExpired(Date.parse(plan.expires_at) <= Date.now());
@@ -212,7 +215,7 @@ export function TripPlan({
     choose(words, {
       id: plan.id,
       action: verb,
-      ...(verb !== "refresh" ? { number } : {}),
+      ...(verb === "select" || verb === "hotel" || verb === "flights" ? { number } : {}),
     });
   const labels = {
     recommended: t("Top pick", "推荐"),
@@ -254,6 +257,7 @@ export function TripPlan({
       : []),
     ...(plan.avoid_red_eye ? [t("No red-eyes", "避开红眼")] : []),
     ...(plan.nonstop ? [t("Nonstop", "只看直飞")] : []),
+    ...(plan.refundable ? [t("Refundable rooms", "只看可退房型")] : []),
     ...(plan.budget_hkd
       ? [t("Budget ", "预算 ") + price(plan.budget_hkd * 100)]
       : []),
@@ -273,6 +277,20 @@ export function TripPlan({
           {sandbox ? t("Sandbox", "沙盒试算") : t("Search prices", "查询报价")}
         </span>
       </div>
+      {!expired && current && (plan.faults.length > 0 || plan.google === "unavailable") && (
+        <div className="trip-actions trip-warning" role="status">
+          <span>{plan.google === "unavailable"
+            ? t("Calendar incomplete. Dates are provisional.", "日历尚未核实，日期仅供参考。")
+            : plan.faults.length > 1 ? t("Some quotes are missing.", "部分机酒报价未返回。")
+            : plan.faults.includes("hotel") ? t("Some room rates are missing.", "部分酒店报价未返回。")
+            : t("Some fares are missing.", "部分航班报价未返回。")}</span>
+          <button type="button" disabled={disabled || sync === "pending"}
+            onClick={() => action(plan.faults.length
+              ? t("Retry missing quotes", "补查缺失报价") : t("Recheck my calendar", "再核对日历"), "retry")}>
+            {plan.faults.length ? t("Retry missing quotes", "补查缺失报价") : t("Recheck my calendar", "再核对日历")}
+          </button>
+        </div>
+      )}
       {expired && (
         <div role="status" className="trip-warning">
           {t("These quotes expired.", "报价已过期。")}
@@ -337,6 +355,14 @@ export function TripPlan({
                     <>
                       <button
                         type="button"
+                        className="trip-primary"
+                        disabled={disabled || sync === "pending"}
+                        onClick={() => follow(number)}
+                      >
+                        {t("Prepare & monitor", "行前准备与跟进")}
+                      </button>
+                      <button
+                        type="button"
                         disabled={disabled || sync === "pending"}
                         onClick={() =>
                           action(
@@ -363,19 +389,31 @@ export function TripPlan({
                       )}
                     </>
                   ) : (
-                    <button
-                      className="trip-primary"
-                      type="button"
-                      disabled={disabled || sync === "pending"}
-                      onClick={() =>
-                        action(
-                          t(`Choose option ${number}`, `选第 ${number} 套`),
-                          "select",
-                        )
-                      }
-                    >
-                      {t(`Choose option ${number}`, `选第 ${number} 套`)}
-                    </button>
+                    <>
+                      <button
+                        className="trip-primary"
+                        type="button"
+                        disabled={disabled || sync === "pending"}
+                        onClick={() =>
+                          action(
+                            t(`Choose option ${number}`, `选第 ${number} 套`),
+                            "select",
+                          )
+                        }
+                      >
+                        {t(`Choose option ${number}`, `选第 ${number} 套`)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={disabled || sync === "pending"}
+                        onClick={() => follow(number)}
+                      >
+                        {plan.watch_target
+                          ? t("Track below ", "跟进至 ") +
+                            price(plan.watch_target)
+                          : t("Prepare this trip", "准备这趟行程")}
+                      </button>
+                    </>
                   ))}
               </div>
             )}
@@ -588,9 +626,23 @@ function TripEvidence({
             {t("Saved preferences", "已参考你保存的偏好")} ·{" "}
             {[
               plan.assumptions.includes("memory_origin") && plan.origin,
+              plan.assumptions.includes("memory_nights") &&
+                t(plan.nights + " nights", plan.nights + " 晚"),
+              plan.assumptions.includes("memory_hotel_brand") &&
+                plan.hotel_brand,
+              plan.assumptions.includes("memory_pace") &&
+                (plan.pace === "relaxed"
+                  ? t("relaxed pace", "宽松行程")
+                  : t("full days", "充实行程")),
+              plan.assumptions.includes("memory_refundable") &&
+                (plan.refundable
+                  ? t("refundable", "可退房型")
+                  : t("flexible terms", "退订不限")),
               plan.assumptions.includes("memory_nonstop") &&
+                plan.nonstop &&
                 t("nonstop only", "只坐直飞"),
               plan.assumptions.includes("memory_avoid_red_eye") &&
+                plan.avoid_red_eye &&
                 t("avoid red-eyes", "避开红眼"),
               plan.assumptions.includes("memory_preference") &&
                 t("trip priorities", "机酒选择侧重"),

@@ -186,6 +186,7 @@ class VoiceService:
         self.config = config or VoiceConfig.environment()
         self.settings = VoiceSettings(self.store)
         self.tickets = {}
+        self.wake_handoff: tuple[str, float] | None = None
         self.lock = threading.Lock()
         self.forget_session = threading.Event()
         self.active = False
@@ -230,11 +231,22 @@ class VoiceService:
             else {"available": False},
         }
 
-    def ticket(self, principal):
+    def ticket(self, principal, *, from_wake=False):
         if not self.config.valid():
             raise DomainError("VOICE_NOT_CONFIGURED", 409)
         with self.lock:
-            self.tickets = {k: v for k, v in self.tickets.items() if v[0] > time.monotonic()}
+            now = time.monotonic()
+            self.tickets = {k: v for k, v in self.tickets.items() if v[0] > now}
+            # Multiple authorized microphones may hear the same name before
+            # either call socket connects. Reserve only the greeting handoff.
+            # An abandoned page must not block another device for 30 seconds.
+            if self.wake_handoff:
+                old, until = self.wake_handoff
+                pending = self.tickets.get(old)
+                if pending and until > now and self.principal_valid(pending[1]):
+                    raise DomainError("VOICE_BUSY", 409)
+                self.tickets.pop(old, None)
+                self.wake_handoff = None
             if (
                 self.active
                 or getattr(getattr(self.runtime, "wake", None), "active", None) is not None
@@ -242,15 +254,18 @@ class VoiceService:
             ):
                 raise DomainError("VOICE_BUSY", 409)
             value = secrets.token_urlsafe(32)
-            self.tickets[hashlib.sha256(value.encode()).hexdigest()] = (
-                time.monotonic() + 30,
-                principal,
-            )
+            key = hashlib.sha256(value.encode()).hexdigest()
+            self.tickets[key] = (now + 30, principal)
+            if from_wake:
+                self.wake_handoff = key, now + 3
             return {"ticket": value, "expires_in": 30}
 
     def consume(self, value):
         with self.lock:
-            item = self.tickets.pop(hashlib.sha256(str(value).encode()).hexdigest(), None)
+            key = hashlib.sha256(str(value).encode()).hexdigest()
+            item = self.tickets.pop(key, None)
+            if self.wake_handoff and self.wake_handoff[0] == key:
+                self.wake_handoff = None
             if (
                 not item
                 or item[0] <= time.monotonic()
@@ -260,6 +275,10 @@ class VoiceService:
                 raise DomainError("VOICE_TICKET_EXPIRED", 403)
             if not self.principal_valid(item[1]):
                 raise DomainError("VOICE_TICKET_EXPIRED", 403)
+            # A manual connection already in flight can win the call slot.
+            # No delayed ticket from before that call may open a second one.
+            self.tickets.clear()
+            self.wake_handoff = None
             self.active, self.state, self.started = True, "connecting", time.monotonic()
             return item[1]
 
@@ -364,7 +383,11 @@ class VoiceService:
         if isinstance(protocol, OpenAILiveProtocol):
             protocol.classroom_quotes = mode == "voice" and voice_commerce.quote_tools(self.runtime, principal)
             if protocol.classroom_quotes:
-                instructions += (" Use plan_trip as the only tool for travel wishes and combined trips. "
+                instructions += (" Use prepare_owner_plan first for work blocks, group meals, shopping lists, "
+                                 "preferences and saved trip follow-up. The returned plan is already on screen for "
+                                 "confirmation. Do not ask for more work, seek a separate proposal or make claims "
+                                 "about what can be confirmed. Say ONLY its returned spoken_summary once. "
+                                 "Use plan_trip as the only tool for new travel wishes and combined trips. "
                                  "A destination is enough to begin. Dates, duration and party are optional. "
                                  "Use revise or select for a plan follow-up. Do not invent missing details. "
                                  "For a plan_trip result return only its spoken_summary. All comparisons are "
@@ -372,7 +395,7 @@ class VoiceService:
                                  "or call a second tool for the same request. A selection refers to the most "
                                  "recent ordering. Once selected, do not ask which one or repeat an old amount. "
                                  "A cheaper proposal may change the dates. Do not claim that dates stayed the same.")
-                instructions += (" The owner can ask for a private shopping or flight quote in this conversation. "
+                instructions += (" Use only the connected sources for private quotes. "
                                  "For ordinary hotel searches, use hotel_rate_search through Nuitée. Keep the "
                                  "same hotel and test or live environment as the traveller supplies stay details. "
                                  "Ask only for missing details, including nationality. Only use a public website "
@@ -384,14 +407,20 @@ class VoiceService:
                                  "Distinguish a whole-order budget from a per-item price limit using currency minor units. "
                                  "For a follow-up about a displayed Shopify product, hotel or flight use review_current_offer. "
                                  "For progress on earlier price alerts use price_alert_status, including after a change of topic. "
-                                 "Use live_flight_search with the owner's exact route, dates, party and checked baggage. "
-                                 "For flights set environment to sandbox for a test or rehearsal, production for actual fares, and retain it during clarifications. Ask when essential details "
-                                 "are missing. Read the grounded spoken_summary once. "
+                                 "Read the grounded spoken_summary once. "
                                  "Purchases use a separate private confirmation.")
+                if "live_flight_search" in protocol.classroom_quotes:
+                    instructions += (" Use live_flight_search with the owner's exact route, dates, party and checked baggage. "
+                                     "For flights set environment to sandbox for a test or rehearsal, production for "
+                                     "actual fares, and retain it during clarifications. Ask for missing details.")
+                else:
+                    instructions += (" Flight search is not connected. Say so for new fares. "
+                                     "Do not claim a lookup, quote a price or switch to a website on your own.")
                 if self.runtime.shop_orders.shopify_only:
                     instructions += (" For a test payment on an existing Shopify list use review_current_offer "
-                                     "with category product and action test_checkout. Preserve the checked seller "
-                                     "and position. Do not repeat the product search to change payment mode. "
+                                     "with category product and action test_checkout. When the buyer names a "
+                                     "position in this request, include it. Otherwise keep the checked choice. "
+                                     "Do not repeat the product search to change payment mode. "
                                      "For a new test purchase use public_shop_search with test_checkout=true. "
                                      "Test checkout uses a separate development store. Stop at the on-screen review.")
                 elif "sandbox_shop_search" in protocol.classroom_quotes:
@@ -909,9 +938,25 @@ class VoiceService:
                             return
                         elif message.get("type") == "interrupt":
                             if isinstance(protocol, OpenAILiveProtocol):
+                                if message.get("continue_listening") is not True:
+                                    await cancel_drafts()
+                                    await send_client({"type": "ended", "reason": "stopped"})
+                                    return
+                                if protocol.awaiting_new_speech:
+                                    await send_client({"type": "interrupted"})
+                                    continue
+                                # An explicit playback interruption leaves the
+                                # existing microphone and cost window unchanged.
+                                # The mic-off control still ends the whole call.
+                                instruction = protocol.interrupt_speech()
+                                spoken_trip.supersede(turns)
+                                assistant_text = ""
+                                turns.finish("interrupted")
+                                self.state = "listening"
                                 await cancel_drafts()
-                                await send_client({"type": "ended", "reason": "stopped"})
-                                return
+                                await send_client({"type": "interrupted"})
+                                await send_provider(instruction)
+                                continue
                             assistant_text = ""
                             turns.finish("interrupted")
                             await cancel_drafts()
@@ -1183,6 +1228,7 @@ class VoiceService:
                                             session_id,
                                             image_count > 0,
                                             turns.current,
+                                            personal_intent=self.runtime.personal_plans.intent,
                                         ):
                                             turns.current.needs_tool = True
                                             turns.current.progress_at = None
@@ -1196,7 +1242,7 @@ class VoiceService:
                                     ):
                                         turns.current.withheld_caption_fragments += 1
                                         if isinstance(protocol, OpenAILiveProtocol):
-                                            protocol.withhold_phrase()
+                                            protocol.withhold_phrase(event.get("end_ms"))
                                         continue
                                     assistant_text = (
                                         event.get("text", "")
@@ -1254,6 +1300,20 @@ class VoiceService:
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
                                 if (
+                                    not image_count and "prepare_owner_plan" in (dispatcher.classroom_quotes or ())
+                                    and event["name"] in {
+                                        "prepare_owner_plan", "plan_trip", "calendar_query", "propose_plan",
+                                        "calendar_create_draft", "task_create_draft", "memory_save_draft",
+                                        "memory_replace_draft", "memory_delete_draft", "price_alert_status",
+                                        "review_current_offer", "public_shop_search",
+                                    }
+                                    and (personal := self.runtime.personal_plans.intent(
+                                        words, conversation, (session_id, caption)
+                                    ))
+                                ):
+                                    event = {**event, "name":"prepare_owner_plan",
+                                             "arguments":personal.model_dump_json(exclude_none=True)}
+                                elif (
                                     "plan_trip" in (dispatcher.classroom_quotes or ())
                                     and event["name"]
                                     in {
@@ -1286,7 +1346,11 @@ class VoiceService:
                                             self.runtime, principal, conversation, words, (session_id, caption)
                                         )
                                     ):
-                                        event = {**event, "name": "public_shop_search", "arguments": json.dumps(query)}
+                                        if isinstance(query, offer_review.OfferChoice):
+                                            event = {**event, "name": "review_current_offer",
+                                                     "arguments": query.model_dump_json(exclude_none=True)}
+                                        else:
+                                            event = {**event, "name": "public_shop_search", "arguments": json.dumps(query)}
                                     elif stay := hotel_rates.same_stay_test(conversation, words, (session_id, caption)):
                                         event = {**event, "name": "hotel_rate_search", "arguments": json.dumps(stay)}
                                 event = {
@@ -1427,9 +1491,10 @@ class VoiceService:
                             if grounded is not None:
                                 result.clear()
                                 result.update(grounded)
+                        plan_request = result.get("trip_request") or result.get("personal_request")
                         shared_trip = (
-                            spoken_trip.shared(event, protocol, turns, result["trip_request"])
-                            if result.get("trip_request")
+                            spoken_trip.shared(event, protocol, turns, plan_request)
+                            if plan_request
                             else None
                         )
                         if shared_trip:
@@ -1445,7 +1510,7 @@ class VoiceService:
                                 ):
                                     raise DomainError("TOOL_CANCELLED", 409)
                                 requested_words = event.get("_quote_words", "")
-                                if ((result.get("market_flight_request") or result.get("trip_request")
+                                if ((result.get("market_flight_request") or result.get("trip_request") or result.get("personal_request")
                                         or (result.get("offer_choice") or {}).get("action") == "price_alert")
                                         and caption_group is not None
                                         and caption_group == getattr(protocol, "input_group", None)
@@ -1479,9 +1544,9 @@ class VoiceService:
                                 )
                                 if not same_comparison:
                                     await send_client(review)
-                                    if review.get("trip_plan"):
+                                    if review.get("trip_plan") or review.get("personal_plan"):
                                         spoken_trip.remember(
-                                            event, result.get("trip_request"), grounded, protocol.input_sequence
+                                            event, plan_request, grounded, protocol.input_sequence
                                         )
                                     offer_review.remember(conversation, review, voice_turn=group)
                                     if spoken_history is not None and not image_count:
@@ -1534,7 +1599,7 @@ class VoiceService:
                                     if waiting := turns.response_wait():
                                         await deliver_provider(waiting)
                                     if spoken_trip.applies(local, protocol, turns):
-                                        turns.tool(local["id"], "plan_trip")
+                                        turns.tool(local["id"], local["name"])
                                         dispatcher.submit(local)
                                         if waiting := turns.work_wait(local["_turn_id"]):
                                             await send_client(waiting)
@@ -1889,6 +1954,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.shop_catalogue.forget(who, conversation_id)
             runtime.price_watches.forget(db,who,conversation_id)
             runtime.trip_plans.forget(conversation_id)
+            runtime.personal_plans.forget(db, who, conversation_id)
             quiet_chat.forget(db, who, conversation_id)
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)

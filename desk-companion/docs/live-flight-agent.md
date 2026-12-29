@@ -1,5 +1,35 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 29 December · Test merchant availability
+
+New test flights can use a separate existing Stripe test profile via
+`DESK_FLIGHT_TEST_MERCHANT_CONFIG`. The previous store profile remains in
+place for its own records. Receipt lookup uses the merchant sealed during
+approval. An unmatched account cannot supply a payment result. The older
+binding cannot authorize a new flight checkout if the selected profile fails.
+
+Set `DESK_TEST_MERCHANT_EXPIRES` to the first excluded UTC day of a temporary
+enrolment. Missing or malformed local configuration, a reached deadline or an
+explicit expired-key response retires the payment action on an untouched
+review, including handoff to another login. The service remembers a provider
+rejection only for that credential in the running process. It rechecks the
+account before prebooking. Transient network failures do not retire a key.
+Querying a flight and confirming payment have separate requirements.
+
+## 29 December · Verified flight and hotel results
+
+Fresh installs use Nuitée Connect for flights. A missing key, an old sandbox flag or a refused query cannot switch to a different seller or to a browser. The service retains a specific diagnostic code. A conversational invitation to try the same itinerary or stay in test mode requires a configured test source. A connected source allows a search attempt. It does not establish availability, an amount or permission to pay.
+
+“就买第一班吧” selects and reprices the first flight in the current list. Check the itinerary, baggage, party, amount and seller before approving. A transfer moves only the right to review. Wait for the original booking and per-passenger ticket evidence. Verify the original test payment separately. An accepted request, provisional hold or ticket number alone cannot prove capture. An expired agency account cannot initiate another capture, including when the ticket arrives late. Keep the original account binding for recovery.
+
+A hotel confirmation and a successful test payment can be verified even when the returned payment view omits a separate amount received. In that case Alice identifies the approved total without claiming a separately verified receipt of funds. A conflicting total removes the current verified status. [Flight readback](../../output/qa/2026-12-29-alice-daily/verification.md#c3) · [Hotel readback](../../output/qa/2026-12-29-alice-daily/verification.md#c4)
+
+## 28 December · Continue an unapproved test booking
+
+A second owner login on the [shared service](shared-desk.md) can take over an eligible, current, selected test fare or hotel rate through Purchases. Moving it invalidates the old confirmation. Check the new screen before any payment. In-flight, uncertain and submitted records keep the original authority and go through status verification. A pending card step does not constitute payment.
+
+For a temporary agency merchant, `DESK_TEST_MERCHANT_EXPIRES` is the first UTC date on which new agency payment decisions stop. A supplier-only test route can still produce an authorization without capture. The cutoff does not confer a new merchant permission or a live fare entitlement. The hotel integration has its own processor reference. The independent service verified actual test capture for both the hotel and agency flight in the [December 27–28 run](../../output/qa/2026-12-27-alice-everywhere/verification.md).
+
 ## 26 December · Combining dated offers
 
 A general travel request goes through `plan_trip`. Single-product queries retain the existing search tools. The planner reads the owner's available time, pairs whole-party return flights with the same stay dates and ranks complete HKD combinations. Only the selected fare or the corresponding sandbox room can enter the ordinary component review. The planner itself cannot prebook, pay or write a calendar entry. Live prices require both production sources and a supplied nationality. [Planning rules](trip-planning.md) · [Verification](../../output/qa/2026-12-26-personal-trips/verification.md).

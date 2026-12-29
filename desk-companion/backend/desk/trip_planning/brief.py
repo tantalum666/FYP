@@ -8,6 +8,7 @@ from pydantic import Field, model_validator
 
 from ..flight_booking import itinerary_text
 from ..hkd import read_count
+from ..preference_scope import no_defaults
 from ..schemas import StrictModel
 from ..weather_city_index import simplified
 from .places import AIRPORT_NAMES, NAMES, NATIONS
@@ -23,7 +24,7 @@ class TripFocus(StrictModel):
 
 class TripControl(StrictModel):
     id: str = Field(pattern=r"^[a-f0-9]{32}$")
-    action: Literal["select", "flights", "hotel", "refresh", "connections", "late", "overnight"]
+    action: Literal["select", "flights", "hotel", "refresh", "retry", "connections", "late", "overnight"]
     number: int | None = Field(None, ge=1, le=3, strict=True)
 
     @model_validator(mode="after")
@@ -43,7 +44,8 @@ class TripControl(StrictModel):
 
 
 class TripRequest(StrictModel):
-    action: Literal["plan", "revise", "show", "select", "refresh", "flights", "hotel"] = "plan"
+    skip_defaults: bool | None = no_defaults()
+    action: Literal["plan", "revise", "show", "select", "refresh", "retry", "flights", "hotel"] = "plan"
     destination: str | None = Field(None, min_length=1, max_length=65)
     origin: str | None = Field(None, min_length=1, max_length=65)
     departure: date | None = Field(None, description="Exact first travel day only, if specified.")
@@ -101,6 +103,10 @@ class TripRequest(StrictModel):
         None, pattern=r"^[A-Z]{2}$", description="Only if supplied by the traveller. Never infer."
     )
     environment: Environment | None = None
+    pace: Literal["relaxed", "full"] | None = None
+    hotel_brand: str | None = Field(None, min_length=1, max_length=32,
+        description="A preferred hotel chain, not a single required property.")
+    refundable: bool | None = Field(None, strict=True, description="Require a refundable room.")
     number: int | None = Field(None, strict=True, ge=1, le=3)
     clear_budget: bool = Field(default=False, strict=True)
     flexible_dates: bool = Field(default=False, strict=True)
@@ -115,7 +121,7 @@ class TripRequest(StrictModel):
             raise ValueError("Choose one arrival limit.")
         if self.number and self.action not in {"select", "flights", "hotel"}:
             raise ValueError("Only select a displayed option.")
-        if self.action in {"show", "select", "refresh", "flights", "hotel"} and (
+        if self.action in {"show", "select", "refresh", "retry", "flights", "hotel"} and (
             self.model_dump(exclude_none=True, exclude_defaults=True, exclude={"action", "number"})
         ):
             raise ValueError("Revise requirements separately from selecting a result.")
@@ -143,6 +149,7 @@ TOOL = {
         "Only impose zero weekdays on an explicit weekends-only or no-leave restriction. "
         "Use return_by for deadlines on the return date, never interpret that as the takeoff time. "
         "Use show for status, select for a displayed package, flights or hotel only to open that component. "
+        "Use retry to recheck the calendar and fill in missing quotes, refresh for all new prices. "
         "Select by action and number alone. Never repeat criteria or the environment when selecting. "
         "Single-flight and hotel-only requests use their own tools. Do not use for sightseeing facts. "
         "No booking, changes to the calendar or payment. Sandbox prices must be identified as examples."
@@ -269,6 +276,11 @@ def local_request(words, prior=False, today=None):
         if resume_reference(text):
             return TripRequest(action="show")
         if re.fullmatch(
+            r"(?:(?:刚刚|刚才)?(?:没查到的|失败的)|那|请|帮我)?(?:重试|再试(?:一次|一下|试)?|补查缺失报价|再核对日历)(?:吧)?"
+            r"|(?:please )?(?:try again|retry(?: missing (?:fares|quotes))?|recheck (?:my |the )?calendar)", text
+        ):
+            return TripRequest(action="retry")
+        if re.fullmatch(
             r"(?>嗯|那|好的|好|就|要|选择|选|用|我选|帮我选|\s)*(?:这套|这个方案|这一套|当前这套)(?:吧|好了|方案)?|(?:choose |pick |go with )?this (?:one|option|plan)",
             text,
         ):
@@ -351,6 +363,10 @@ def local_request(words, prior=False, today=None):
             )
             break
     for pattern, field, v in (
+        (r"慢慢玩|轻松一点|别太赶|不要太赶|放松一点|节奏慢一点|relaxed pace", "pace", "relaxed"),
+        (r"行程紧凑|尽量玩满|多玩几个地方|full days", "pace", "full"),
+        (r"只看可退款(?:的)?(?:酒店|房型)?|酒店要能退|只住可取消的酒店|refundable only", "refundable", True),
+        (r"不可退也行|退订不限|non[- ]?refundable is fine", "refundable", False),
         (
             r"只在周末|只能周末|只要周末|限周末|只看周末|不想请假|不用请假|周末限定|weekends? only|no time off",
             "max_weekdays",

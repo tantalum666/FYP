@@ -28,6 +28,7 @@ from .flight_booking.market_search import FlightSearchInput
 from .hotel_rates import HotelRateQuery
 from .offer_review import AlertStatus, OfferChoice
 from .trip_planning.brief import TripRequest
+from .personal_plans.brief import Brief
 from .shop_checkout.provider import ShopQuery
 from .shop_checkout.terms import ShopBrowse
 from .shopify_catalog_provider import CatalogQuery
@@ -90,6 +91,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("review_current_offer", "read", OfferChoice),
         Capability("price_alert_status", "read", AlertStatus),
         Capability("plan_trip", "read", TripRequest),
+        Capability("prepare_owner_plan", "read", Brief),
         Capability("sandbox_flight_quote", "draft", FlightQuery, timeout=SEARCH_WINDOW_SECONDS+4),
         Capability("revisit_flight_shortlist", "draft", ShortlistQuery),
         Capability("browser_research_draft", "draft", BrowserResearchDraft),
@@ -123,7 +125,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("calendar_change_draft", "draft", ChangeProposal),
         Capability("posture_status", "read", EmptyArgs, text=False),
         Capability("owner_search", "read", OwnerSearch),
-        Capability("plate_summary", "read", PlateQuery),
+        Capability("plate_summary", "read", PlateQuery, timeout=12.0),
         Capability("owner_clock", "read", OwnerClockArgs),
         Capability("propose_plan", "read", ProposePlan),
     ]

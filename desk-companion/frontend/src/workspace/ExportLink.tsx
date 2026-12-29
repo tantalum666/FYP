@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { isNative } from "../native";
+import { useState } from "react";
 import { downloadFile } from "../api";
 
 export function ExportLink({
@@ -15,28 +15,25 @@ export function ExportLink({
   onError: (error: unknown) => void;
   disabled?: boolean;
 }) {
-  if (isNative)
-    return (
-      <button
-        type="button"
-        className="secondary"
-        disabled={disabled}
-        onClick={() => void downloadFile(path, filename).catch(onError)}
-      >
-        {children}
-      </button>
-    );
+  const [saving, setSaving] = useState(false);
   return (
-    <a
+    <button
+      type="button"
       className="secondary export-link"
-      href={"/api" + path}
-      download={filename}
-      aria-disabled={disabled}
-      onClick={(event) => {
-        if (disabled) event.preventDefault();
+      disabled={disabled || saving}
+      aria-busy={saving}
+      onClick={async () => {
+        setSaving(true);
+        try {
+          await downloadFile(path, filename);
+        } catch (error) {
+          onError(error);
+        } finally {
+          setSaving(false);
+        }
       }}
     >
       {children}
-    </a>
+    </button>
   );
 }

@@ -9,9 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-expect = pytest.importorskip("playwright.sync_api").expect
 import uvicorn
-from playwright.sync_api import sync_playwright
 
 from desk.app import create_app
 from desk.text_ai import TextConfig
@@ -22,6 +20,10 @@ from ui_fixture_paths import (
     process_children as _descendants,
     wait_for_fixture,
 )
+
+browser_api = pytest.importorskip("playwright.sync_api")
+expect = browser_api.expect
+sync_playwright = browser_api.sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 API_PORT = 8852

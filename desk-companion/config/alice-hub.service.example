@@ -1,0 +1,40 @@
+[Unit]
+Description=Alice private conversation service
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=alice-hub
+Group=alice-hub
+WorkingDirectory=/opt/alice-hub/current
+EnvironmentFile=/etc/alice-hub/service.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+ExecStart=/opt/alice-hub/py/bin/python -m uvicorn desk.app:create_app --factory --app-dir backend --host 127.0.0.1 --port 18831 --workers 1 --no-access-log --proxy-headers --forwarded-allow-ips 127.0.0.1 --timeout-keep-alive 10
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=50
+UMask=0077
+StateDirectory=alice-hub
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryHigh=440M
+MemoryMax=600M
+TasksMax=128
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-"""Route an explicit spoken travel wish even if Live only gives generic advice.
+"""Route an explicit spoken plan request even if Live only gives generic advice.
 
 One caller caption can have a local read and a delayed Responses delegation.
 They share the rendered result. Only a real provider call has a wire call_id.
@@ -12,6 +12,7 @@ from .brief import local_request
 
 class SpokenTrip:
     def __init__(self):
+        self.local_name = "plan_trip"
         self.candidate = None
         self.local = None
         self.answer = None
@@ -36,7 +37,7 @@ class SpokenTrip:
             turn.seen_calls.discard(self.local_id)
         self.local_id = None
 
-    def observe(self, protocol, chat, session, visual, turn):
+    def observe(self, protocol, chat, session, visual, turn, *, personal_intent=None):
         self.candidate = self.local = self.answer = None
         self.announce = False
         self.latest_request = None
@@ -61,8 +62,18 @@ class SpokenTrip:
         if group is None:
             return False
         previous = preceding_user(chat, (session, group)).get("shown_offer")
-        request = local_request(protocol.input_words, bool(previous and previous[0] == "trip"))
-        if not request or request.action not in {"plan", "revise", "select", "show", "refresh"}:
+        request = None
+        if personal_intent and "prepare_owner_plan" in protocol.classroom_quotes:
+            request = personal_intent(protocol.input_words, chat, (session, group))
+            if request and request.kind not in {"meal", "project", "preferences", "list", "trip", "revise"}:
+                return False
+        self.local_name = "prepare_owner_plan" if request else "plan_trip"
+        request = request or local_request(protocol.input_words, bool(previous and previous[0] in {"trip", "trip_retry"}))
+        if (previous and previous[0] == "trip_retry" and request and self.local_name == "plan_trip"
+                and request.action not in {"retry", "plan"}):
+            return False
+        if not request or (self.local_name == "plan_trip" and
+                request.action not in {"plan", "revise", "select", "show", "refresh", "retry"}):
             return False
         self.latest_request = request.model_dump(mode="json", exclude_none=True)
         self.candidate = (turn.id, group, protocol.input_sequence, request)
@@ -111,7 +122,7 @@ class SpokenTrip:
         self.local_id = call_id
         self.local = (turn.id, group, sequence)
         return {
-            "name": "plan_trip",
+            "name": self.local_name,
             "id": call_id,
             "arguments": request.model_dump(mode="json", exclude_none=True),
             "_turn_id": turn.id,
@@ -124,7 +135,7 @@ class SpokenTrip:
         return (
             self.local is not None
             and turns.current is not None
-            and event.get("name") == "plan_trip"
+            and event.get("name") == self.local_name
             and self.local
             == (event.get("_turn_id"), event.get("_quote_group"), protocol.input_sequence)
             and self.local[0] == turns.current.id
@@ -139,6 +150,7 @@ class SpokenTrip:
                 dict(request),
                 dict(grounded),
                 sequence,
+                event.get("name"),
             )
 
     def shared(self, event, protocol, turns, request):
@@ -147,7 +159,7 @@ class SpokenTrip:
         if (
             self.presented
             and turns.current
-            and event.get("name") == "plan_trip"
+            and event.get("name") == self.presented[5]
             and self.presented[:2] == (turns.current.id, protocol.input_group)
             and self.presented[:3] == (event.get("_turn_id"), event.get("_quote_group"), request)
             and (self.presented[4] == protocol.input_sequence or self.latest_request == request)
@@ -192,7 +204,7 @@ class SpokenTrip:
         # The trip service constructs this short sentence from normalized
         # prices, calendar scope and curated names, excluding provider text.
         return protocol.spoken_instruction(
-            "The desktop completed this trip comparison. Read just the following verified summary "
+            "The desktop prepared a plan. Read just the following verified summary "
             "once now in the caller's language. Do not invoke tools or repeat the search.\n"
             + self.answer["spoken_summary"][:440]
         )

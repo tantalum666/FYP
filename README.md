@@ -1,5 +1,13 @@
 # Desk Companion · FYP Group 2
 
+**接手 FYP**　从[新对话入口](START_HERE_NEXT_CHAT.md)读[项目约定](AGENTS.md)与[当前交接](handoff.md)。[产品入口](product.md)指向现行要求。[任务工作流](workflow.md)和[验收标准](quality-gates.md)规定怎样验证、计数与结项。`python3 -B scripts/check_handoff.py` 可在本机查看当前任务和唯一下一步。
+
+## 历次交付与当时的验证范围
+
+**2026 年 12 月 28 日**　手机和 Pi 可以直连同一个常在线服务，查看已保存的安排，接续未付款的 Shopify 开发店草稿或尚待核对的 Nuitée 机酒测试单。独立服务已核对三类原单，实机验收仍待设备上线。[第一次登录和操作](desk-companion/docs/shared-desk.md) · [验收范围](output/qa/2026-12-27-alice-everywhere/verification.md)。
+
+**2026 年 12 月 27 日**　日常 Alice 支持本人核对后保存的偏好、跨对话旅行跟进、项目排期、聚餐准备、购物清单和原订单核实。可以一次说清演示日期、准备时长和要采购的物品。改时间会保留有效的原商品，更新价格与实际付款分开处理。[我的安排](desk-companion/docs/personal-plans.md) · [本轮验收](output/qa/2026-12-27-personal-agent/verification.md)。
+
 **2026 年 12 月 26 日**　日常 Mac 和 iPhone 17 Pro 模拟器使用 GPT-Live 1.2、A3 v9 和 GPT‑6.2 Sol。说「我想去东京玩」即可核对日历、查机酒并比较价格与可玩时间。[旅行说明](desk-companion/docs/trip-planning.md)。支持提前准备 WebRTC、单次云端待机、实时视频和确认后的价格跟进。Pi 离线安装包已验证，设备仍待连接核对。[机酒验收](output/qa/2026-12-26-personal-trips/verification.md) · [语音验收](output/qa/2026-12-26-alice-webrtc/verification.md) · [音色与时机](output/qa/2026-12-26-live12/verification.md) · [当前交接](handoff.md) · [11 月三端历史验收](output/qa/2026-11-23-owner-flow-hotfix/verification.md)。
 
 **11 月 18 日软件进度**　开发分支已将普通 OpenAI 文字接入官方 Sessions 和 Functions，并将静音期积累的主动发现合并提醒。[迁移契约](desk-companion/docs/official-text-sessions.md) · [Claude 文章与 FYP 对照](research/2026-11-18-always-on-personal-agent.md) · [本地验收](output/qa/2026-11-18-official-text-sessions/verification.md)。 [GPT‑6.2 Sol 真实时区查询、同会话追问与删除回执](output/qa/2026-11-18-live-text-clock/verification.md)。
@@ -12,7 +20,7 @@
 
 **2026-10-28 软件整合：**Grok #20–#59 与 #60 已通过 [PR #61](https://github.com/tantalum666/FYP/pull/61) 合入 main；41个原PR均已读回为merged。当前软件主线、修复及450／89项本地验证见[整合QA](output/qa/2026-10-28-grok-review-merge/verification.md)。Pi仍暂停，软件按用户要求只做本地验证。
 
-**2026-10-29 继续开发：**在PR64记忆修复之上完成事务／文件／手机接续，统一网页与App的对话内操作卡片及Ask first／Full access权限；489／89项本地检查、实际恢复／文件读回及当前原生构建见[本轮QA](output/qa/2026-10-29-assistant-permissions/verification.md)。完整产品尚未通过的流程按[交付门槛](desk-companion/docs/delivery-readiness.md)推进，原生触控／软键盘仍待。分支发布状态见交接。
+**2026-10-29 继续开发：**在PR64记忆修复之上完成事务／文件／手机接续，统一网页与App的对话内操作卡片及Ask first／Full access权限；489／89项本地检查、实际恢复／文件读回及当前原生构建见[本轮QA](output/qa/2026-10-29-assistant-permissions/verification.md)。当时的未验项见[历史交付门槛](desk-companion/docs/delivery-readiness.md)，原生触控／软键盘仍待。分支发布状态见交接。
 
 **2026-10-31 PR5已合并：**持久 Work、来源／产物、事务变化跟踪、定期检查和显式保存会话接入当前核心；旧事实仍能读取，Alice和既有权限／应用执行保持。[兼容与迁移步骤](desk-companion/docs/pr5-integration.md)／[本轮QA](output/qa/2026-10-31-pr5-repair/verification.md)。[合并回执](output/qa/2026-10-31-pr5-repair/publication.json)确认代码合并9b655e1与已测候选完全一致。旧数据库须按明确步骤升级；本轮没有迁移真实运行数据、开启付费模型或恢复Pi。
 
@@ -22,9 +30,9 @@
 | --- | --- |
 | 当前要求、完成边界和下一步 | [product.md](product.md) · [handoff.md](handoff.md) |
 | 软件代码与运行说明 | [desk-companion](desk-companion/README.md) · [操作指南](desk-companion/docs/operator-guide.md) |
-| 硬件成员最新进度 | [ArUco 定位台、纸质牌与相机验证](research/2026-11-24-aruco-localisation/README.md) · [采购与 V3 外壳](research/2026-11-17-hardware-progress/README.md) |
+| 硬件阶段记录 | [ArUco 定位台、纸质牌与相机验证](research/2026-11-24-aruco-localisation/README.md) · [采购与 V3 外壳](research/2026-11-17-hardware-progress/README.md) |
 | 机械臂技术依据 | [RIG-Arm二次开发研究](research/2026-10-05-rig-arm/secondary-development-review.md) |
-| 当前学校提案与团队日志 | [2026-09-28交付目录](output/submission/2026-09-28/) · [制作与审阅记录](planning/2026-09-28/logsheet-and-proposal-review.md) |
+| 9 月学校提案与团队日志 | [2026-09-28交付目录](output/submission/2026-09-28/) · [制作与审阅记录](planning/2026-09-28/logsheet-and-proposal-review.md) |
 | 学校原件、成员与协作 | [inputs](inputs/README.md) · [Group 2资料](planning/2026-09-14/group-2-details.json) · [CONTRIBUTING](CONTRIBUTING.md) |
 | 决定与工作历史 | [decision-log](decision-log.md) · [work-log](work-log.md) |
 | 已退役的Senplate | [统一归档入口](archive/senplate/README.md) · [原路径与校验清单](archive/senplate/archive-manifest.json) |

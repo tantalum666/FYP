@@ -28,10 +28,11 @@ export function TicketCalendar({
   value?: ItineraryCalendar;
   t: Translate;
   busy: boolean;
-  preview: () => void;
-  save: () => void;
+  preview?: () => void;
+  save?: () => void;
   open?: (ref: string, dateHint?: string) => void;
 }) {
+  if (!value && !preview) return null;
   if (!value)
     return (
       <button
@@ -68,7 +69,7 @@ export function TicketCalendar({
               <span>
                 {part.start_local?.slice(0, 16).replace("T", " ")} →{" "}
                 {part.end_local?.slice(0, 16).replace("T", " ")} ·{" "}
-                {part.timezone}
+                {part.timezone === "Asia/Hong_Kong" ? t("Hong Kong time", "香港时间") : part.timezone}
               </span>
               {part.fit && part.fit !== "clear" && (
                 <span role="status">{calendarFitLabel(part.fit, t)}</span>
@@ -90,7 +91,7 @@ export function TicketCalendar({
           )}
         </div>
       ))}
-      {review &&
+      {review && save && preview &&
         (value.expired ? (
           <button
             type="button"
@@ -108,7 +109,7 @@ export function TicketCalendar({
             onClick={save}
           >
             {t(
-              `Save ${value.directions.length} calendar event(s)`,
+              `Save ${value.directions.length} calendar event${value.directions.length === 1 ? "" : "s"}`,
               `确认保存 ${value.directions.length} 项航班日程`,
             )}
           </button>
