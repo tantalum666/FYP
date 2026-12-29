@@ -153,7 +153,7 @@ class SessionAPI:
                 if turn.get("status") in {"completed", "cancelled", "failed"}:
                     if turn.get("usage") is not None:
                         return turn["usage"]
-                elif turn.get("status") not in {"in_progress", "requires_action", "queued"}:
+                elif turn.get("status") not in {"in_progress", "waiting", "queued"}:
                     break
         except (httpx.HTTPError, TimeoutError, ValueError):
             pass

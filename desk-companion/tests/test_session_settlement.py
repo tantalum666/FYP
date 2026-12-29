@@ -47,7 +47,9 @@ def test_late_cost_and_delete_conflict_after_a_local_draft(
                 json={
                     "session_id": "sess_sample1",
                     "id": "turn_1",
-                    "status": "in_progress" if reads[-1] < 5.3 else "cancelled",
+                    "status": ("in_progress" if sent_results else "waiting")
+                    if reads[-1] < 5.3
+                    else "cancelled",
                     "usage": usage if reads[-1] >= 7.57 else None,
                 },
             )
