@@ -1,6 +1,6 @@
 # Group 2 Decision Log
 
-Updated 28 December 2026. See the [handoff](handoff.md) for current status and the [archive](archive/senplate/decision-log.md) for the earlier Senplate project.
+Updated 29 December 2026. See the [handoff](handoff.md) for current status and the [archive](archive/senplate/decision-log.md) for the earlier Senplate project.
 
 ## 2026-09-25 用户推翻 Senplate，研究智能工作台新方向
 
@@ -1367,3 +1367,13 @@ WebRTC 的供应商待机时限从 15 秒改为 60 秒。对话内等查价时�
 **工程选择**　保留按需阅读、本地验证、独立分支和人审约定。采用[工作流](workflow.md)与[结果验收](quality-gates.md)，以[当前交接](handoff.md)中的目标、反例、验收行和唯一下一步接续。新任务单独计数。旧任务未完成的实机部分保留条件，不自动恢复支付、设备操作、部署或学校提交。两处工作树共用规则和验收行，各自保留交付位置与私有历史。未来三项开发工作按记录观察效果。
 
 本次取代旧入口直接指定历史商户测试、默认开发分支和旧下一步的做法。产品行为、模型设置、费用、审批权限与已有版本均不变。[依据与验证](output/qa/2026-12-29-fyp-workflow/verification.md)。
+
+## 2026-12-29 · Alice 日常使用与跨设备执行
+
+**用户要求**　按 PR #222 的新工作流完整检查日常与展示体验，先完成不依赖本人参与的修复和复验，最后集中进行 Pi 和 iPhone 联测。保持原有费用、授权、部署及外部操作范围。
+
+**工程选择**　继续复用官方 Agent Sessions、Sol、Live 1.2、现有 WebRTC 和托管浏览器。对话缺结果时只读恢复原轮。明确的即时查询可直接调用同一个受限业务工具，开放表达由已配置模型理解。依靠账户撤权、安静时段和原始数据的跟进沿用服务端工作进程。本次没有新增定时模型调用或更换模型。依据见[官方协议与项目对照](output/qa/2026-12-29-alice-daily/verification.md#a1)。
+
+排不下时提出可行选择。仅更新尚未开始且未被另行修改的日程，保留历史和勾选。当前用户的限制优先于偏好。接续使用原授权范围和最新可核实的状态，配对屏和旧登录不能获得私人草稿。对无配置的新安装，Nuitée 取代旧票源默认值，Shopify 目录不再以开发店配置为入口条件。旧订单仍由原来源核实。付款前须核对最近所选款式、有效报价和原商户。具体错误码留在业务回执，普通对话显示用户能做的下一步。
+
+**验证边界**　本轮实物由本人集中参与，自动红灯排查继续暂缓。现有临时测试收款到期不自动延长。原单只读核对、隔离交易与真实新交易分别记录。没有新增部署、真实消费、真实预订、对外发送、签名或学校提交。

@@ -1,8 +1,14 @@
 # Group 2 · Official browser execution
 
-## Flight connector and accounting
+## 29 December · Website outcome
 
-The managed job can use an OpenAI service-origin HTTP MCP without an environment. The Kiwi configuration allows one named read-only lookup and sends the itinerary arguments. Normal browser sessions keep the existing restricted desktop. Job authorization, receipt verification and deletion remain shared. A supplier search is budgeted separately from a hosted computer. The server checks the actual MCP call and computes prices from its structured output.
+A successful job lifecycle alone does not establish a result. A structured reading has to describe the requested outcome. Alice checks the reported outcome and the text against each other, including older unstructured receipts. Access denied, a required human step or an inconclusive read cannot mark the requested information as verified.
+
+The conversation and job detail show what failed. Use the approved public link on the current device if needed. Login, browser session state and transaction approval do not transfer. Flight and hotel inventory use Nuitée by default. A website lookup requires a separate request and review. [Positive, denied and cancelled requests](../../output/qa/2026-12-29-alice-daily/verification.md#d4)
+
+## Hosting and accounting
+
+The separately configured legacy Kiwi connector can run a named read-only lookup through an OpenAI service-origin HTTP MCP without a browser environment. The normal flight path uses Nuitée. Normal browser sessions keep the existing restricted desktop. Job authorization, receipt verification and deletion remain shared. A supplier search is budgeted separately from a hosted computer. The server checks the actual MCP call and computes prices from its structured output.
 
 The daily ledger reserves exposure before dispatch. A terminal token record may arrive later than the stream. For a named short-lived small hosted environment, confirmed terminal usage and deletion permit a conservative model estimate plus two 1 GB compute blocks, including a cleanup allowance. Missing or incomplete metering retains the unresolved hold. Cached reads use their own rate. Local estimates cover the possible cache-write rate on the remaining input. The provider's reported costs may differ. [Official usage semantics](https://developers.openai.com/api/docs/guides/agents-api/observability).
 

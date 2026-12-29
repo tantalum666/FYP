@@ -5,10 +5,20 @@
 Alice 是 Desk Companion 的个人助理。普通对话承接文字、语音、网页和设备操作。先理解目标和可用资料，再核对有后果的操作，最后能从原记录查回结果。软件和 AI 是本阶段重点。一次查价、保存安排或换设备不会自动授权购买。
 
 - **接续工作**　[项目约定](AGENTS.md) · [当前目标、工作树和实际版本](handoff.md) · [工作流](workflow.md) · [结果验收](quality-gates.md)。这里定义行为，交接只记本次进度，[决定日志](decision-log.md)解释取舍，[工作日志](work-log.md)和 QA 记录当时证据。
-- **设备和数据**　先看下方 12 月 28 日要求。同一常在线服务内按登录、授权期和原单接续。Mac 本机资料、服务资料、模拟器及实体设备分别核对。
+- **设备和数据**　先看下方 12 月 29 日和 28 日要求。同一常在线服务内按登录、授权期和原单接续。Mac 本机资料、服务资料、模拟器及实体设备分别核对。
 - **个人安排、购物和语音**　依次查 12 月 27 日跨任务安排、26 日行程及实时语音、13 日 Shopify 核验和 12 日晚供应商范围。旧商户、旧模型、旧预算和早期设备结论仅适用于原记录。遇到要求变化以用户最新明确指令和本页较新适用章节为准，保留未被取代的细节。
 - **软件规范**　涉及个人 Agent、Muse、Dot、Grok、邮件跟进、购物或旅行时先查[研究总入口](research/personal-agent-research-index.md)的相应章节，保留旧分支上有依据的研究。按改动查[维护职责](desk-companion/docs/software-maintenance.md)、[界面文案](desk-companion/docs/ui-copy.md)、[授权](desk-companion/docs/assistant-permissions.md)、[共享设备](desk-companion/docs/shared-desk.md)、[安排](desk-companion/docs/personal-plans.md)、[购物](desk-companion/docs/shopify-catalog.md)及[航旅](desk-companion/docs/live-flight-agent.md)。
 - **学校与硬件**　[组员资料](planning/2026-09-14/group-2-details.json) · [原件索引](inputs/README.md) · [Pi 运行](desk-companion/docs/pi-application-runtime.md) · [姿态](desk-companion/docs/li-posture-monitor.md)。最新私人提交副本由日常资料目录保管。
+
+## 12 月 29 日 · 日常使用、主动执行与可靠性
+
+普通用户可以从原有文字、语音和任务入口提出最终目标。Alice 应在拥有者允许的范围内查日程、待办、已关注的邮件和个人偏好，先给可执行的一步，说明时间约束及核实过的来源。项目准备遇到冲突时提供可行的试排。出游时综合机票、住宿、行李、总价和时间，标明失败与缺项。用户改口后保留仍有效的条件和既有进度，未确认不替换原安排。
+
+询价、选项核对、转移确认权及付款各自独立。新的常规购物使用 Shopify 目录，机酒使用 Nuitée。只接通查价时不得许诺能付款。真实查询不能自行降级成测试成交。结果不明时先查回本次原业务记录。拒绝访问、未核实和部分成功要在原对话中说明。语音播报和卡片保持同一份结果。长期偏好由本人确认，临时替人选购不得改变默认值。
+
+网页、手机和常亮屏应能回到原任务。进度、预约、草稿、语音占用、登录和承诺范围要分别保留或释放。服务端在提交前重新检查身份、版本与金额。更换设备不能扩大授权或重放交易。共享服务的日常功能不能依赖 Mac。保留本机和常在线资料的独立边界。
+
+[逐项验收和关键反例](output/qa/2026-12-29-alice-daily/verification.md)分别说明隔离验证、真实读取、实机及授权边界。界面可见、实际播放、外部结果和实际安装要分开核实。
 
 ## 12 月 28 日 · 手机与 Pi 可以独立使用 Alice
 

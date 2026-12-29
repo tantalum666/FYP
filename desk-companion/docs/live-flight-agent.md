@@ -1,5 +1,13 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 29 December · Verified flight and hotel results
+
+Fresh installs use Nuitée Connect for flights. A missing key, an old sandbox flag or a refused query cannot switch to a different seller or to a browser. The service retains a specific diagnostic code. A conversational invitation to try the same itinerary or stay in test mode requires a configured test source. A connected source allows a search attempt. It does not establish availability, an amount or permission to pay.
+
+“就买第一班吧” selects and reprices the first flight in the current list. Check the itinerary, baggage, party, amount and seller before approving. A transfer moves only the right to review. Wait for the original booking and per-passenger ticket evidence. Verify the original test payment separately. An accepted request, provisional hold or ticket number alone cannot prove capture. An expired agency account cannot initiate another capture, including when the ticket arrives late. Keep the original account binding for recovery.
+
+A hotel confirmation and a successful test payment can be verified even when the returned payment view omits a separate amount received. In that case Alice identifies the approved total without claiming a separately verified receipt of funds. A conflicting total removes the current verified status. [Flight readback](../../output/qa/2026-12-29-alice-daily/verification.md#c3) · [Hotel readback](../../output/qa/2026-12-29-alice-daily/verification.md#c4)
+
 ## 28 December · Continue an unapproved test booking
 
 A second owner login on the [shared service](shared-desk.md) can take over an eligible, current, selected test fare or hotel rate through Purchases. Moving it invalidates the old confirmation. Check the new screen before any payment. In-flight, uncertain and submitted records keep the original authority and go through status verification. A pending card step does not constitute payment.
