@@ -10,7 +10,11 @@ export function NativeSetup({ children }: { children: ReactNode }) {
     [address, setAddress] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
-    [language, setLanguage] = useState("en");
+    [language, setLanguage] = useState(
+      () =>
+        localStorage.getItem("desk.language") ??
+        (navigator.language.startsWith("zh") ? "zh" : "en"),
+    );
   const t = (en: string, zh: string) => (language === "en" ? en : zh);
   useEffect(() => {
     if (!isNative) return;
@@ -51,14 +55,35 @@ export function NativeSetup({ children }: { children: ReactNode }) {
     setBusy(true);
     setError("");
     try {
-      await configureNative(address);
+      const link = new URL(address.trim());
+      if (
+        link.pathname !== "/" ||
+        link.username ||
+        link.password ||
+        link.hash ||
+        [...link.searchParams.keys()].some(
+          (key) =>
+            ![
+              "page",
+              "surface",
+              "conversation",
+              "lang",
+              "date",
+              "view",
+            ].includes(key),
+        )
+      ) {
+        throw new Error("Invalid server link");
+      }
+      await configureNative(link.origin);
+      localStorage.setItem("desk.language", language);
       sessionStorage.removeItem("desk.pending-write");
       location.reload();
     } catch {
       setError(
         t(
-          "Use the trusted HTTPS address of your desk. Local HTTP is only supported in the simulator.",
-          "请输入桌面设备可信的HTTPS地址，本地HTTP仅供模拟器使用。",
+          "Enter a trusted Alice HTTPS address or the link from your phone.",
+          "请输入可信的 Alice HTTPS 服务地址，也可以粘贴手机版链接。",
         ),
       );
     } finally {
@@ -69,7 +94,7 @@ export function NativeSetup({ children }: { children: ReactNode }) {
   if (loading)
     return <div className="app-loading">Opening Desk Companion…</div>;
   return (
-    <main className="connection-page public-workspace">
+    <main className="connection-page public-workspace native-start">
       <div className="connection-top">
         <strong className="public-wordmark">
           <Sparkles size={21} />
@@ -86,12 +111,15 @@ export function NativeSetup({ children }: { children: ReactNode }) {
       </div>
       <form className="connection-card" onSubmit={submit}>
         <CalendarDays size={34} />
-        <h1>{t("Connect to your desk.", "连接你的桌面。")}</h1>
+        <h1>{t("Connect to Alice", "连接 Alice")}</h1>
         <p>
-          {t("Choose the desk you want to connect to.", "选择要连接的桌面。")}
+          {t(
+            "Use the same service address on your phone and display.",
+            "手机和桌面屏使用同一个服务地址，就能接着处理订单。",
+          )}
         </p>
         <label className="field">
-          {t("Desk address", "桌面设备地址")}
+          {t("Alice address", "Alice 服务地址")}
           <input
             inputMode="url"
             autoCapitalize="none"

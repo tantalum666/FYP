@@ -1,5 +1,11 @@
 # A1 3D presentation study
 
+## 29 December · Speaking and interruption
+
+The existing face mixer uses the energy and relative frequency peaks of the audio being played to blend opening, rounding and widening. These are approximate shapes. Captions do not drive mouth timing. The current page ignores its own echoed animation state. Interrupting speech releases the mouth and any ongoing celebratory gesture. Reduced motion and renderer loss use the existing still representation, preserving the character's space and access to the composer. [Frame and audio checks](../../output/qa/2026-12-29-alice-daily/verification.md#v3). No original model, texture or licence was replaced.
+
+When a phone keyboard leaves limited space, the current renderer can use its portrait framing and return to the full figure without reloading the model. The static image uses the same available height and its own blending group. Under 44 CSS pixels of available portrait space, the greeting does not compete with typing controls.
+
 ## Mouth balance · 26 November 2026
 
 Wry, bashful and proud now combine the artist's two-sided smile with a restrained right-corner accent. The strongest left/right lip displacement difference in the comparison dropped from 8.50 to 1.25 mm. Eyebrow, eye and speech animation use the existing face mixer. [Matched expressions and speaking samples](../../output/qa/2026-11-26-followup-history-and-year/verification.md).

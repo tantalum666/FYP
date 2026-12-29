@@ -9,9 +9,9 @@ import socket
 
 import pytest
 
-expect = pytest.importorskip("playwright.sync_api").expect
-
 from ui_fixture_paths import CHROME, evidence_root, compiled_fixture, stop_fixture
+
+expect = pytest.importorskip("playwright.sync_api").expect
 
 WEB_PORT = 8853
 ROOT = Path(__file__).resolve().parents[1]

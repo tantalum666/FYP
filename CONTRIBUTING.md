@@ -41,12 +41,12 @@ cd ..
 
 ## 每次修改的流程
 
-1. 开工前同步 `main`，随后创建自己的分支。例如 `feature/xu-calendar`、`feature/li-posture` 或 `feature/yuan-integration`。分支名描述本次工作即可。
-2. 尽量提前分配要修改的文件，避免三个人同时改同一份大型组件或学校正文。
-3. 修改后提交，推到自己的分支，在 GitHub 打开 Pull Request，说明改了什么、为什么以及如何验证。请另一名组员查看后再合并到 `main`。
-4. 合并后更新自己的 `main`。保留旧方案和已交付版本；新学校文件放具名的新副本。实际完成的工作写入 [work-log.md](work-log.md)，当前交接写入 [handoff.md](handoff.md)。
+1. 读[当前交接](handoff.md)和[工作流](workflow.md)。对照 `main`、目标分支和未合并依赖，选定实际基线后创建独立分支。若有依赖，写清父 PR 与提交，避免把整条旧分支的差异带进本次评审。保留已有工作树和未提交修改。
+2. 约定修改范围和交接主写人。先列普通入口、目标结果和关键反例。按[结果验收](quality-gates.md)本地复验。在根目录运行 `python3 -B scripts/check_handoff.py`，核对版本、证据和剩余项。
+3. 贡献前自审核对差异、许可和秘密。推送本次独立分支，开 PR 写明目的、基线、验证和未覆盖的环境。核对远端 HEAD。合并到 `main` 前请另一名组员审阅。基线变化或手工解冲突后复查受影响的组合版本。
+4. 在 [work-log.md](work-log.md) 记录结果和证据，按[项目约定](AGENTS.md)同步交接。合并后更新本地 `main`。保留旧方案和各版原件，学校文件用具名副本。
 
-终端示例，从仓库根目录开始：
+以下示例适用于从干净的 `main` 开始且没有其他分支依赖的情形。
 
 ```sh
 git switch main
@@ -60,7 +60,7 @@ git push -u origin feature/xu-calendar
 
 PR 流程是协作约定，当前没有声称已启用付费分支保护或强制审批。提交前用 `git status` 和 `git diff --staged` 核对内容；不要强制推送其他人的分支。
 
-For the current PR inventory and published result, see the [24 November mainline review](output/qa/2026-11-24-mainline-review/verification.md). The following paragraph records the October 2026 state.
+The [24 November mainline review](output/qa/2026-11-24-mainline-review/verification.md) and the October snapshot below are historical. Check the target refs before starting work.
 
 The #7–#14 code stack has been reviewed, fixed and merged; [review evidence](output/qa/2026-10-15-grok-review-merge/verification.md). The [original merge procedure](planning/2026-10-14/pr-stack-merge-order.md) is historical. After the 30 October all-PR review, #4/#15/#16 are closed as superseded with their branches retained. #5 remains draft/unmerged with reproduced migration and current-memory compatibility blockers. PR19 and64–69 are merged through [PR70](https://github.com/tantalum666/FYP/pull/70); [review/receipt](output/qa/2026-10-30-all-pr-review/verification.md). Hardware PR #17 was reviewed, repaired and merged on 26 October; see the [current handoff](handoff.md). The 2026-10-28 owner-authorized integration merged Grok PRs20–59 and the Alice/mobile/Omni baseline#60 through PR61; all41 source PRs are merged. Exact receipts are in the current handoff. Older per-slice merge restrictions do not replace that explicit authorization.
 

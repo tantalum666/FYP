@@ -6,10 +6,14 @@ from .flight_booking import itinerary_text, live_chat, market_search
 from .shop_checkout import conversation as shopping
 from .shop_checkout.cart_changes import BasketChange
 from .store import DomainError
+from .trip_planning.brief import TripRequest
+from .personal_plans.brief import Brief
 from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
+    "personal_request": "prepare_owner_plan",
+    "trip_request": "plan_trip",
     "watch_status_request": "price_alert_status",
     "hotel_rate_query": "hotel_rate_search",
     "shopify_query": "public_shop_search",
@@ -24,17 +28,19 @@ def quote_tools(runtime, principal):
     if (not principal or principal.get("kind") != "owner" or not principal.get("session")
             or not runtime.personal_context.visible(principal)):
         return frozenset()
-    names = {"hotel_rate_search", "review_current_offer", "price_alert_status"}
+    names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip", "prepare_owner_plan"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
     if runtime.shop_orders.accepts_new_baskets:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
-    if flights.test_purchase_available or (
-        not flights.classroom and (
-            not runtime.letsfg_enabled or runtime.letsfg_auth.account().get("connected")
-        )
-    ):
+    # Choosing the default supplier does not enrol the desk. Allow the owner
+    # to search a connected test source even without an agency payment account.
+    available = (
+        runtime.letsfg_auth.account().get("connected") if runtime.letsfg_enabled else
+        flights.production_rates.account().get("connected") or flights.nuitee.account().get("connected")
+    )
+    if flights.test_purchase_available or (not flights.classroom and available):
         names.add("live_flight_search")
     return frozenset(names)
 
@@ -126,6 +132,7 @@ def shopping_refusal(runtime, chat, tool, words):
 
 def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_turn=None):
     fare = None
+    current_trip = None
     tool = next((name for field, name in QUOTE_RESULTS.items() if field in result), None)
     if (
         tool not in quote_tools(runtime, principal)
@@ -133,7 +140,86 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "price_alert_status":
+    if tool == "prepare_owner_plan":
+        from .personal_plans.speech import spoken_line
+        reply = runtime.personal_plans.reply(
+            principal, chat, runtime.personal_plans.intent(words, chat, voice_turn)
+            or Brief.model_validate(result["personal_request"]), words, lang, call_key, voice_turn=voice_turn,
+        )
+        sentence = reply["message"]
+        spoken = spoken_line(runtime, reply.get("personal_plan"), lang == "zh", sentence)
+        row = {"state": reply["kind"]}
+        if card := reply.get("personal_plan"):
+            row["preview_ready"] = card["stage"] == "draft"
+        event = {"type": "personal_plan", "personal_plan": reply.get("personal_plan")}
+        if reply.get("schedule_options"):
+            event["schedule_options"] = reply["schedule_options"]
+        if reply.get("catalog_handle"):
+            event = {"type": "catalogue_review", "catalog_handle": reply["catalog_handle"]}
+        if reply.get("trip_plan"):
+            event = {"type": "trip_plan", "trip_plan": reply["trip_plan"]}
+    elif tool == "plan_trip":
+        reply = runtime.trip_plans.reply(
+            principal,
+            chat,
+            runtime.trip_plans.intent(words, chat, voice_turn)
+            or TripRequest.model_validate(result["trip_request"]),
+            words,
+            lang,
+            voice_turn=voice_turn,
+        )
+        sentence = spoken = reply["message"]
+        row = {"state": reply["kind"]}
+        if card := reply.get("trip_plan"):
+            if card["options"]:
+                index = (card["selected"] or 1) - 1
+                option = card["options"][index]
+                if card["google"] not in {"unavailable", "reconnect"}:
+                    current_trip = {
+                        "number": index + 1,
+                        "selected": bool(card["selected"]),
+                        "stops": option["stops"],
+                        "price_minor": option["total_minor"],
+                        "sandbox": card["environment"] == "sandbox",
+                    }
+                mode = "沙盒估算" if card["environment"] == "sandbox" else "查询估价"
+                if lang == "zh":
+                    day = option["departure"]
+                    direct = "来回直飞" if not option["stops"] else f"往返中转{option['stops']}次"
+                    amount = hkd.amount(option["total_minor"])
+                    if amount:
+                        day_label = f"{int(day[5:7])}月{int(day[8:])}日"
+                        intro = (
+                            "改期备选"
+                            if "alternative" in card["assumptions"]
+                            else "日期要改到"
+                            if "date_change" in card["assumptions"]
+                            else "已看过日历，"
+                            if card["google"] == "checked"
+                            else ""
+                        )
+                        spoken = (
+                            f"已选当前第{index + 1}套，{direct}，{mode}{amount['spoken_zh']}，尚未预订。"
+                            if card["selected"]
+                            else f"{intro}{day_label}去{card['city']}，{direct}，{mode}机酒{amount['spoken_zh']}。"
+                        )
+                        if option["rushed"]:
+                            spoken += "这趟在路上的时间会比玩得久。"
+                        if card["google"] == "reconnect":
+                            spoken += "请先重新连接Google日历。"
+                        elif card["google"] == "unavailable":
+                            spoken += "Google日历还没核实。"
+        if view := reply.get("live_flight_checkout"):
+            event = {"type": "flight_checkout", "live_flight_checkout": view}
+        elif view := reply.get("hotel_checkout"):
+            event = {"type": "hotel_checkout", "hotel_checkout": view}
+        else:
+            event = {"type": "trip_plan", "trip_plan": reply.get("trip_plan")}
+        if reply.get("trip_parent"):
+            event["trip_parent"] = reply["trip_parent"]
+        if reply.get("trip_retry"):
+            event["trip_retry"] = reply["trip_retry"]
+    elif tool == "price_alert_status":
         reply = runtime.price_watches.status(principal, chat.task_id, lang == "zh")
         sentence = spoken = reply["message"]
         row = {"state": "price_watches"}
@@ -142,7 +228,7 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         if tool == "public_shop_search":
             reply = shopify_catalogue.present(
                 runtime, principal, chat, call_key, result["shopify_query"], lang,
-                voice_turn=voice_turn,
+                voice_turn=voice_turn, words=words,
             )
         else:
             choice = offer_review.OfferChoice.model_validate(result["offer_choice"])
@@ -194,6 +280,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         sentence = spoken = hotel["message"]
         row = {"state": hotel["kind"]}
         event = {"type": "hotel_checkout"}
+        if hotel.get("rate_issue"):
+            event["rate_issue"] = hotel["rate_issue"]
         if hotel.get("hotel_checkout"):
             event["hotel_checkout"] = hotel["hotel_checkout"]
             count = len(hotel["hotel_checkout"]["options"])
@@ -250,8 +338,12 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     return {**event, "message": sentence, "conversation_id": chat.id}, {
-        "review_ready": row["state"] == "review",
+        "review_ready": (row["state"] == "review" and not row.get("payment_unavailable"))
+                        or row.get("preview_ready", False),
+        **({"on_screen_plan": "Ready for owner review. No action applied. Speak only spoken_summary."}
+           if row.get("preview_ready") else {}),
         "spoken_summary": spoken,
+        **({"current_trip":current_trip} if current_trip else {}),
         **({"verified_test_fare_minor": fare["minor"]} if fare else {}),
         "state": row["state"],
         "saved": False,

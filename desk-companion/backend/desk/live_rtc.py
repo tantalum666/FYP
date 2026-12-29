@@ -26,12 +26,20 @@ from .openai_live import OPENAI_LIVE_ENDPOINT, OpenAILiveProtocol
 from .persona import DEFAULT_BODY
 from .provider_policy import ProviderWebSocketConnect
 from .voice_settings import selected_voice_payload
+from .voice_turns import LIVE_WAIT_SECONDS
 from .openai_transport import OPENAI_API, model_proxy
 from .schemas import StrictModel
 from .store import DomainError
 
 CHANNEL_ID = 4
-PAUSE_SECONDS = 15
+# Standby is negotiated before the first request. A calendar and supplier
+# lookup does not count as speech. Suspending inference before the ordinary
+# reply deadline can leave an already delivered option completely silent.
+PAUSE_SECONDS = LIVE_WAIT_SECONDS
+# Reflected audio and control frames share this socket. During a slow
+# read a healthy Pong can be queued behind media for over 20 seconds.
+# Keep a finite heartbeat deadline inside the original one-minute wait.
+PING_SECONDS = 20
 MAX_TICKETS = 8
 FRONTEND_EVENTS = ("session.started", "session.closed", "error")
 # No exposure to a background tab if the user navigates back hours later.
@@ -253,6 +261,8 @@ async def _attach(connect, config, identity, valid):
         close_timeout=2,
         max_size=2_000_000,
         max_queue=32,
+        ping_interval=PING_SECONDS,
+        ping_timeout=LIVE_WAIT_SECONDS - PING_SECONDS,
     )
 
     class AttachConnection(ClientConnection):

@@ -314,7 +314,7 @@ def receipt(chat):
 
 
 def cached_chat(cached, principal, payload):
-    if not cached or cached.get("kind") != "approval_status":
+    if not cached or cached.get("kind") not in {"approval_status", "day_focus"}:
         return None
     if cached.get("forgotten"):
         raise DomainError("CONVERSATION_NOT_FOUND", 404)
@@ -344,7 +344,7 @@ def can_reopen(runtime, principal, payload):
 
 def forget(db, principal, chat_id):
     db.execute(
-        """UPDATE assistant_replies SET result='{"kind":"approval_status","forgotten":true}'
+        """UPDATE assistant_replies SET result=json_object('kind',json_extract(result,'$.kind'),'forgotten',json('true'))
            WHERE json_extract(result,'$.approval_scope.chat')=?
            AND json_extract(result,'$.approval_scope.login')=?""",
         (chat_id, Conversations.owner(principal)),

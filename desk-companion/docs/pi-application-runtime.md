@@ -1,5 +1,9 @@
 # Group 2 · Pi application execution
 
+## Connected screen · 28 December 2026
+
+For a kiosk using the [independent Alice service](shared-desk.md), the Pi runs Chromium with a separate profile. The companion service and shopping or travel integrations run on the selected host. Select the service with [shared_client.py](../scripts/pi/shared_client.py). A missing or invalid network connection cannot silently switch to the local account. The local execution environment below remains specific to locally installed applications.
+
 6 November2026. Pi uses the same application jobs, receipts, permissions and Work
 as the Mac reference environment. Only the operator-configured process transport
 changes. [Current results](../../output/qa/2026-11-06-passwordless-device/verification.md).

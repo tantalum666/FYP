@@ -2,6 +2,7 @@ import type { Translate } from "../types";
 import type { Proposal, ProposalDecisionOptions } from "./assistantTypes";
 import "./computer-use.css";
 import { QuoteScope } from "./CommerceQuote";
+import { OpenOnDevice } from "./OpenOnDevice";
 
 export function BrowserResearchReview({
   proposal,
@@ -75,6 +76,7 @@ export function BrowserResearchReview({
           {t("Cancel", "取消")}
         </button>
       </div>
+      {!connector && !busy && <OpenOnDevice request={browser} t={t}/>}
     </article>
   );
 }

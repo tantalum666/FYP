@@ -1,5 +1,13 @@
 # Desk Companion - Group 2
 
+29 December 2026 · [Daily use candidate](docs/personal-agent-status.md) · [Verification by user outcome](../output/qa/2026-12-29-alice-daily/verification.md) · [Current builds](../handoff.md)
+
+Use the ordinary Alice conversation. Ask “我只有十五分钟，今天先做什么？”, open the task and return to adjust the time. Preferences, personal plans and shopping or travel decisions remain independently reviewable. A clean installation now defaults to Nuitée Connect and public Shopify product search. Each account and payment route requires separate setup. The [operator guide](docs/operator-guide.md) covers the isolated recovery path.
+
+One owner conversation now covers reusable preferences, project time blocks, group meals, a shopping list and continued itinerary review. Say “下周五要做产品演示，帮我安排三次准备，每次一小时” or open **My plans**. Review changes before saving. [Guide](docs/personal-plans.md) · [Verification](../output/qa/2026-12-27-personal-agent/verification.md).
+
+A trip request in the existing conversation checks authorized calendars and compares whole-party round trips and accommodation. The [travel guide](docs/trip-planning.md) describes assumptions, comparisons, current selection and sandbox limits. [Checks by client and supplier](../output/qa/2026-12-26-personal-trips/verification.md).
+
 26 December 2026. Alice uses GPT-Live 1.2 on the shared voice route and GPT-6.2 Sol for text and delegated tools. See [WebRTC, standby and price alerts](../output/qa/2026-12-26-alice-webrtc/verification.md), the [voice and device checks](../output/qa/2026-12-26-live12/verification.md) and [deployment handoff](../handoff.md).
 
 ### Historical setup on 7 November 2026

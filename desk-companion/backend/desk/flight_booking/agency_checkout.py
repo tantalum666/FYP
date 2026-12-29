@@ -85,7 +85,7 @@ def advance(service, principal, row, session, offer):
         # Stripe retains idempotency keys for at least 24 hours. Never replay a
         # lost create after this window or create another intent for this order.
         verified(now - datetime.fromisoformat(session["approved_at"]) < timedelta(hours=23))
-        service.authorize_effect(principal, row)
+        service.authorize_effect(principal, row, purchase=True)
         session["intent"] = card.create(session, offer)
         save_session()
 
@@ -101,7 +101,7 @@ def advance(service, principal, row, session, offer):
             stop = changed_terms(service, session, query, offer)
             if not stop:
                 try:
-                    service.authorize_effect(principal, row)
+                    service.authorize_effect(principal, row, purchase=True)
                     card.perform("confirm", session, offer)
                 except DomainError as error:
                     if error.code != "FLIGHT_AGENCY_CARD_DECLINED":
@@ -120,7 +120,7 @@ def advance(service, principal, row, session, offer):
                 session["stop_reason"] = stop
                 save_session()
             if status in {"requires_payment_method", "requires_confirmation", "requires_capture"}:
-                service.authorize_effect(principal, row)
+                service.authorize_effect(principal, row, purchase=True)
                 card.perform("cancel", session, offer)
                 receipt = card.read(session, offer)
             verified(receipt["processor_status"] == "canceled")
@@ -134,7 +134,7 @@ def advance(service, principal, row, session, offer):
 
     if not session.get("booking_id"):
         verified(status == "requires_capture")
-        service.authorize_effect(principal, row)
+        service.authorize_effect(principal, row, purchase=True)
         session["booking_id"] = provider.book(session)
         save_session()
 
@@ -149,7 +149,7 @@ def advance(service, principal, row, session, offer):
             service._write(
                 principal, row, state="ticketed_payment_pending", receipt=receipt, reason=None
             )
-        service.authorize_effect(principal, row)
+        service.authorize_effect(principal, row, purchase=True)
         card.perform("capture", session, offer)
         receipt = {**card.read(session, offer), **tickets}
     if receipt.get("charged_minor") == offer["total_minor"]:

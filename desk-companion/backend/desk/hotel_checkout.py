@@ -8,7 +8,7 @@ import httpx
 from .calendar import iso
 from .commerce_review import ChatReviews
 from .flight_booking.live_fares import minor_amount
-from .flight_booking.nuitee_sandbox import valid_keys
+from .flight_booking.nuitee_sandbox import matches_payment, valid_keys
 from .hotel_rates import room_details, supplier_error
 from .recall import zone_of
 from .store import DomainError
@@ -87,13 +87,14 @@ class HotelCheckouts(ChatReviews):
             raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
         return row
 
-    def attach(self, principal, chat, key, query, account_version, options):
+    def attach(self, principal, chat, key, query, account_version, options, *, validate_source=None):
         self.card.require_account(account_version)
         row = self.insert(
             {"stay": {k: v for k, v in query.model_dump(mode="json").items() if k in {"checkin", "checkout", "adults"}},
              "options": options, "account_version": account_version,
              "city": query.city, "nationality": query.nationality},
             f"test-hotel/{self.owner(principal)}/{chat.id}/{key}", principal, chat, state="offers",
+            validate_source=validate_source,
         )
         return self._view(row)
 
@@ -346,23 +347,27 @@ class HotelCheckouts(ChatReviews):
             or result.get("hotelId") != option["hotel"]
             or result.get("checkin") != row["stay"]["checkin"]
             or result.get("checkout") != row["stay"]["checkout"]
+            or type(result.get("adults")) is not int
             or result.get("adults") != row["stay"]["adults"]
             or result.get("currency") != "HKD"
+            or type(row["approved"]) is not int
+            or row["quote"].get("amount_minor") != row["approved"]
             or minor_amount(result.get("price")) != row["approved"]
         ):
             raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
         confirmation = result.get("hotelConfirmationCode")
         if result.get("status") != "CONFIRMED" or not isinstance(confirmation, str) or not confirmation.strip():
             return None, False
-        paid = False
+        receipt = {"booking_id": row["booking_id"], "confirmation": confirmation[:120], "paid": False}
         if result.get("paymentStatus") == "succeeded":
             intent = self._intent(row)
-            paid = (
-                intent["status"] == "succeeded"
-                and intent.get("amount_received", row["approved"]) == row["approved"]
-            )
-        receipt = {"booking_id": row["booking_id"], "confirmation": confirmation[:120], "paid": paid}
-        return receipt, paid
+            if intent["status"] == "succeeded" and matches_payment(intent, row["approved"]):
+                # The publishable-key view may omit amount_received. The intent
+                # amount and currency were checked independently in _intent.
+                receipt["paid"] = True
+                if "amount_received" in intent:
+                    receipt["amount_received_minor"] = intent["amount_received"]
+        return receipt, receipt["paid"]
 
     def verify_booking(self, row):
         """Read a submitted reservation without advancing a payment or booking."""
@@ -411,7 +416,8 @@ class HotelCheckouts(ChatReviews):
         if row["state"] not in self.follow_states:
             return self._view(row)
         if row["state"] == "card_pending":
-            status = self._intent(row)["status"]
+            intent = self._intent(row)
+            status = intent["status"]
             if (status == "canceled" or (
                 principal is not None and status == "requires_payment_method"
                 and row["expires"] <= iso(self.store.clock())
@@ -423,7 +429,14 @@ class HotelCheckouts(ChatReviews):
                             payment_session=None, recovery_epoch=None)
                 return self._view(row)
             if status not in {"requires_capture", "succeeded"}:
+                # A failed browser hand-off is not proof the intent is unfunded.
+                # Only a direct check can offer the same payment method again.
+                if principal is not None and status == "requires_payment_method":
+                    return {**self._view(row), "can_retry_test_card": True}
                 return self._view(row)
+            if (type(row.get("approved")) is not int or row["approved"] != row["quote"]["amount_minor"]
+                    or not matches_payment(intent, row["approved"])):
+                raise DomainError("HOTEL_CHECKOUT_UNVERIFIED", 502)
             # Persist the only submission claim before the request. A lost
             # acknowledgement can then be reconciled by reference after restart.
             self._write(principal, row, state="submitting", reference="alice-hotel-" + row["id"],

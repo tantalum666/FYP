@@ -443,8 +443,8 @@ class AppOAuth:
                 )
             tokens = json.loads(self.vault.decrypt(row[0]))
             if tokens["expires_at"] <= iso(self.store.clock() + timedelta(seconds=60)):
-                if self.resource == "gmail" and tokens.get("reconnect_required"):
-                    raise DomainError("APP_RECONNECT_REQUIRED", 409)
+                if self.resource in {"gmail", "calendar"} and tokens.get("reconnect_required"):
+                    raise DomainError(self.code("RECONNECT_REQUIRED"), 409)
                 try:
                     response = self._request(
                         "POST",
@@ -466,7 +466,7 @@ class AppOAuth:
                         },
                     )
                 except DomainError as error:
-                    if self.resource == "gmail" and error.code == "APP_RECONNECT_REQUIRED":
+                    if self.resource in {"gmail", "calendar"} and error.code == self.code("RECONNECT_REQUIRED"):
                         # A failed refresh is a durable status, not a reason to erase or
                         # rebind any of the old login's actions. A successful new consent
                         # atomically replaces the tokens and drops this marker.

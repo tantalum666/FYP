@@ -72,6 +72,7 @@ export function HomeCaption({
         className="assistant-latest home-caption-preview"
         aria-label={preview.label}
         aria-description={text}
+        aria-live="polite"
         onClick={preview.open}
       >
         <span>{text}</span>

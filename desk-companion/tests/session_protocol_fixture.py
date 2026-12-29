@@ -110,7 +110,7 @@ class SessionProtocol:
                     ]
                 }
             )
-        if rest == ["items"]:
+        if method == "GET" and rest in (["items"], ["turns", tid, "items"]):
             return res(
                 {
                     "data": [

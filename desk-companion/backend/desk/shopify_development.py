@@ -79,6 +79,10 @@ def profile(directory):
 def matches(money, row):
     try:
         shown = money["presentmentMoney"]
+        # MoneyV2.amount is a GraphQL Decimal string. Decimal() on its own
+        # would accept booleans and strings containing digit separators.
+        if not isinstance(shown["amount"], str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", shown["amount"]):
+            return False
         price = Decimal(shown["amount"])
         return (shown["currencyCode"] == row["currency"] and price.is_finite()
                 and price == money_unit(row["currency"]) * row["approved"])
@@ -99,11 +103,15 @@ def _checkout_link(domain, url):
 def verify(draft, row, domain):
     """Do not confuse an invoice link, authorized card or completed draft with a test capture."""
     try:
-        if (not DRAFT_ID.fullmatch(draft["id"]) or row.get("draft_id", draft["id"]) != draft["id"]
+        if (type(row["quantity"]) is not int or not 1 <= row["quantity"] <= 20
+                or type(row["approved"]) is not int or type(row["unit_minor"]) is not int
+                or row["unit_minor"] <= 0 or row["approved"] != row["unit_minor"] * row["quantity"]
+                or not DRAFT_ID.fullmatch(draft["id"]) or row.get("draft_id", draft["id"]) != draft["id"]
+                or not isinstance(draft["tags"], list) or not all(isinstance(tag, str) for tag in draft["tags"])
                 or row["tag"] not in draft["tags"] or not matches(draft["totalPriceSet"], row)):
             raise unverified()
         line, = draft["lineItems"]["nodes"]
-        if (line["sku"] != row["tag"] or line["quantity"] != row["quantity"]
+        if (line["sku"] != row["tag"] or type(line["quantity"]) is not int or line["quantity"] != row["quantity"]
                 or line["requiresShipping"] is not False or line["taxable"] is not False
                 or line["custom"] is not True):
             raise unverified()
@@ -115,7 +123,7 @@ def verify(draft, row, domain):
                 or order["displayFinancialStatus"] != "PAID" or not matches(order["currentTotalPriceSet"], row)):
             raise unverified()
         item, = order["lineItems"]["nodes"]
-        if item["sku"] != row["tag"] or item["quantity"] != row["quantity"]:
+        if item["sku"] != row["tag"] or type(item["quantity"]) is not int or item["quantity"] != row["quantity"]:
             raise unverified()
         # A truncated list can hide a second capture, or the only successful
         # attempt after several declines. Recheck the original order if the
@@ -125,11 +133,20 @@ def verify(draft, row, domain):
         if (not isinstance(transactions, list) or count["precision"] != "EXACT"
                 or type(count["count"]) is not int or count["count"] != len(transactions)):
             raise unverified()
+        seen = set()
+        for tx in transactions:
+            # A successful sale is not conclusive if another attempt is
+            # unsettled, duplicated, or funds have since been returned.
+            if (tx["test"] is not True or tx["status"] not in {"SUCCESS", "FAILURE"}
+                    or not re.fullmatch(r"gid://shopify/OrderTransaction/[1-9][0-9]*", tx["id"])
+                    or tx["id"] in seen
+                    or (tx["status"] == "SUCCESS" and tx["kind"] not in {"SALE", "CAPTURE", "AUTHORIZATION"})):
+                raise unverified()
+            seen.add(tx["id"])
         paid, = [tx for tx in transactions if tx["status"] == "SUCCESS"
                  and tx["kind"] in {"SALE", "CAPTURE"}]
-        if (paid["test"] is not True or paid["gateway"] not in {"bogus", "test_payment_gateway"}
+        if (paid["gateway"] not in {"bogus", "test_payment_gateway"}
                 or not matches(paid["amountSet"], row)
-                or not re.fullmatch(r"gid://shopify/OrderTransaction/[1-9][0-9]*", paid["id"])
                 or not re.fullmatch(r"[-\w#]{1,64}", order["name"])):
             raise unverified()
         receipt = {"order_id": order["id"], "order": order["name"], "payment_id": paid["id"],

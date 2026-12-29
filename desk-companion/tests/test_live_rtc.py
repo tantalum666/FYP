@@ -78,7 +78,10 @@ def test_prepare_is_not_a_call_or_a_grant(desk):
     assert prep[0]["transport"] == {"type": "webrtc", "sdp": OFFER, "dcid": 4}
     settings = prep[0]["session"]
     assert settings["model"] == "gpt-live-1.2" and settings["wake_policy"]["type"] == "speech"
-    assert settings["idle_timeout_s"] == 15 and settings["store"] is False
+    # An actual flight and room lookup took over 17 seconds. Even after the
+    # delegate finishes a paused session cannot speak until someone talks.
+    from desk.voice_turns import LIVE_WAIT_SECONDS
+    assert settings["idle_timeout_s"] == LIVE_WAIT_SECONDS == 60 and settings["store"] is False
     assert settings["input"] == [] and settings["delegation"]["responses"]["tools"] == []
     assert settings["client"]["data_channel"]["allowed_client_events"] == ["session.close"]
     key = response.json()["token"]
@@ -320,6 +323,11 @@ def test_preconnected_attachment_waits_for_a_valid_segment(desk, monkeypatch, id
 
     class Connect:
         def __init__(self, url, **options):
+            # Queued media can delay an otherwise valid Pong by 25 seconds.
+            # A lost connection must still fail inside the turn budget.
+            assert options["ping_timeout"] > 25
+            assert 0 < options["ping_interval"] <= 20
+            assert options["ping_interval"] + options["ping_timeout"] <= 60
             self.conn = object.__new__(options["create_connection"])
             self.conn.protocol = SimpleNamespace(uri=parse_uri(url))
 
