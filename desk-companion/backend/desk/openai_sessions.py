@@ -38,7 +38,7 @@ class SessionAPI:
             transport=transport,
             trust_env=False,
             follow_redirects=False,
-            timeout=httpx.Timeout(8, connect=3),
+            timeout=httpx.Timeout(8, connect=5),
         )
 
     def request(self, method, path="", *, body=None, params=None, key=None, deadline=None):
@@ -65,16 +65,39 @@ class SessionAPI:
         if not rows:
             return None
         turn = rows[0]
-        if turn.get("subagent_id") or not TURN_ID.fullmatch(turn["id"]):
+        if turn.get("session_id", sid) != sid or turn.get("subagent_id") or not TURN_ID.fullmatch(turn["id"]):
             raise ValueError("Unexpected root turn")
         return turn
 
     def answer(self, sid, turn_id, *, complete):
         page = self.request("GET", f"/{sid}/items", params={"order": "desc", "limit": 25})
+        return self._answer_text(page, sid, turn_id, complete)
+
+    def recover_answer(self, sid, turn_id, check):
+        """Only inspect the completed root turn. Never submit input or replay historical tools."""
+        params = {"order": "desc", "limit": 25}
+        seen = set()
+        for _ in range(4):
+            check()
+            page = self.request("GET", f"/{sid}/turns/{turn_id}/items", params=params)
+            text = self._answer_text(page, sid, turn_id, True)
+            if text or page.get("has_more") is not True:
+                return text
+            cursor = page.get("last_id")
+            if not isinstance(cursor, str) or not 0 < len(cursor) <= 512 or cursor in seen:
+                break
+            seen.add(cursor)
+            params["after"] = cursor
+        return ""
+
+    @staticmethod
+    def _answer_text(page, sid, turn_id, complete):
         messages = [
             row
             for row in page["data"]
             if row.get("turn_id") == turn_id
+            and row.get("session_id", sid) == sid
+            and not row.get("subagent_id")
             and row.get("type") == "message"
             and row.get("role") == "assistant"
             and row.get("phase") == "final_answer"

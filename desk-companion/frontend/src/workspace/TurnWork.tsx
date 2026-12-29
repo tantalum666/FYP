@@ -14,11 +14,21 @@ export interface TurnWork {
     saved: boolean;
     risk?: string;
     source?: string;
+    model?: string;
+    duration_ms?: number;
   }[];
 }
 
 const names: Record<string, [string, string]> = {
+  plate_summary: ["Check tasks and calendar", "核对待办和日历"],
+  prepare_owner_plan: ["Prepare plan for review","准备安排，等你核对"],
+  plan_calendar: ["Check calendar availability","核对日历空档"],
+  plan_shopping: ["Compare shopping list on Shopify","分项比较 Shopify 商品"],
+  plan_receipts: ["Check original receipts","核实原订单回执"],
   public_shop_search: ["Search Shopify Global Catalog", "查询 Shopify 商品目录"],
+  shopify_variant: ["Check seller and variant", "核对商家与款式"],
+  review_current_offer: ["Review the selected offer", "核对当前报价"],
+  nuitee_hotel_prebook: ["Verify room and total", "核对房型和总价"],
   read_public_page: ["Read the public page", "读取公开网页"],
   browser_research_draft: ["Prepare browser task", "准备网页操作"],
   browser_research_status: ["Check browser result", "核对网页结果"],
@@ -28,7 +38,10 @@ const names: Record<string, [string, string]> = {
   desk_vision_open: ["Open desk vision", "打开桌面识别"],
   connected_app_query: ["Check connected app", "查询已连接应用"],
   live_flight_search: ["Search flights", "查询航班"],
-  hotel_rate_search: ["Search hotel rates", "查询酒店房价"],
+  hotel_rate_search: ["Prepare hotel lookup", "整理酒店查询"],
+  local_hotel_request: ["Handle hotel request on this Mac", "本机处理酒店请求"],
+  openai_sessions: ["OpenAI Sessions", "OpenAI 文字会话"],
+  nuitee_hotel_rates: ["Look up Nuitée room rates", "Nuitée 查询房价"],
 };
 
 function duration(ms: number, t: Translate) {
@@ -113,7 +126,10 @@ export function TurnWorkDetails({
         <ol>
           {steps.map((step, index) => (
             <li key={index}>
-              <span>{label(step.tool)}</span>
+              <span>
+                {label(step.tool)}
+                {step.model && ` · ${step.model}`}
+              </span>
               <span>
                 {step.outcome === "ok"
                   ? step.saved
@@ -122,7 +138,7 @@ export function TurnWorkDetails({
                       ? t("Prepared for review", "已准备，待确认")
                       : t("Completed", "已完成")
                   : t("Failed", "失败")}{" "}
-                · {duration(step.at_ms, t)}
+                · {duration(step.duration_ms ?? step.at_ms, t)}
               </span>
               {step.source?.startsWith("https://") && (
                 <a href={step.source} target="_blank" rel="noreferrer">

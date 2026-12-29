@@ -58,8 +58,8 @@ _APPLIED_FIELDS = {"connection_id", "event_id", "seq", "fingerprint", "applied_a
 _BUFFER_FIELDS = {"connection_id", "seq", "event_id", "fingerprint", "body"}
 
 
-def export_bundle(store) -> dict:
-    with store.connection() as conn:
+def export_bundle(store, conn=None) -> dict:
+    with store.read_snapshot(conn) as conn:
         connections = [
             {
                 "id": row["id"],

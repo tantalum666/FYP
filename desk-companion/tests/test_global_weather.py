@@ -412,7 +412,7 @@ async def live_protocol_weather(runtime, prompt, tool_args, *, language):
     runtime.voice.config = VoiceConfig(
         "openai_live",
         OPENAI_LIVE_ENDPOINT,
-        "gpt-live-1.1",
+        "gpt-live-1.2",
         "fictional-key",
         "marin",
         backend_model="gpt-6.2-sol",
@@ -434,7 +434,7 @@ def test_gpt_live_service_binds_chunked_spoken_place_even_if_function_omits_it(t
     runtime = create_app(tmp_path, password="fixture", scheduler=False).state.runtime
     runtime.data.weather_provider = WeatherService(fixture_weather, now=lambda: NOW)
     receipt = asyncio.run(live_protocol_weather(runtime, "帮我查一下东京的天气", {}, language="zh"))
-    assert receipt["model"] == "gpt-live-1.1" and receipt["result"]["country_code"] == "JP"
+    assert receipt["model"] == "gpt-live-1.2" and receipt["result"]["country_code"] == "JP"
     assert "73%" in receipt["caption"] and "03:00–05:00" in receipt["caption"]
     assert runtime.assistant.audit.listing(1)[0]["channel"] == "voice"
 

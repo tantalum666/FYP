@@ -79,6 +79,7 @@ export interface RecordEntry {
   details: Record<string, unknown>;
 }
 export interface Session {
+  principal?: { kind: string; id: string; name: string };
   local_preview?: boolean;
   username: string;
   settings: Settings;

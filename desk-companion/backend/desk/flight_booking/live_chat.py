@@ -1,4 +1,4 @@
-"""Language-facing entry to the original Kiwi result. No conversational payment tool."""
+"""Open, compare and reprice the traveller's original offer without authorizing payment."""
 
 import json
 import re
@@ -21,19 +21,25 @@ def describe(view, zh):
     route = f"{request.get('origin', '')} → {request.get('destination', '')}"
     dates = " / ".join(v for v in (request.get("departure"), request.get("return_date")) if v)
     state = view["state"]
+    if state == "review" and view.get("payment_unavailable"):
+        return ("这班的测试付款暂不可用。没有订票，也没有扣款。" if zh else
+                "Test payment is unavailable for this fare. Nothing was booked or charged.")
     if state == "retired_supplier":
         return ("这张 LetsFG 报价已归档。提供出发地、目的地和日期，我可以用 Nuitée 重新查价。"
                 if zh else "This LetsFG fare is archived. Give me the route and dates to check with Nuitée.")
     if view.get("provider") == PRODUCTION:
         if state == "source" and not view.get("connected"):
-            return ("行程已保留。接入 Nuitée Connect 的生产密钥并开通 Flights 后，就能查真实航班。"
-                    if zh else "Your itinerary is ready. Connect a production Nuitée key with Flights access to check live fares.")
+            if not view.get("test_search_available"):
+                return ("Nuitée 实时票价还没接通。已保留这次行程，没有订票或扣款。"
+                        if zh else "Nuitée live fares aren't connected. I kept this itinerary. Nothing was booked or charged.")
+            return ("Nuitée 实时票价还没接通。行程已保留，说「走一遍测试」可以按原行程查测试航班。"
+                    if zh else "Nuitée live fares aren't connected. Say “use the sandbox” to check test flights for this trip.")
         if any(r.get("reason") == "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" for r in view.get("routes", ())):
-            return ("Nuitée 拒绝了这次生产查询。请在 Connect 后台核对生产密钥和 Flights 权限。"
-                    if zh else "Nuitée denied this production search. Check the production key and Flights access in Connect.")
+            return ("Nuitée 没有授权查询这趟航班的实时票价。这次没有订票。"
+                    if zh else "Nuitée denied access to live fares for this trip. Nothing was booked.")
         if state == "quote_verified":
-            return ("已向 Nuitée 核实这班的行程和总价。生产付款需要接通该票源的付款流程。"
-                    if zh else "Nuitée verified the itinerary and total. Production checkout requires the supplier's payment setup.")
+            return ("已向 Nuitée 核实这班的行程和总价。目前不能支付真实票款，还没有订票。"
+                    if zh else "Nuitée verified the itinerary and total. Live payment isn't available. Nothing was booked.")
         if state == "seller_only":
             return ("Nuitée 尚未核实包含所需托运的总价，可以核对其他班次。"
                     if zh else "Nuitée has not verified the total with the requested baggage. You can check another flight.")
@@ -67,6 +73,12 @@ def describe(view, zh):
                         else f"Test e-ticket {number}, booking reference {pnr}. Verified test charge {amount}.")
             if type(receipt.get("held_minor")) is int:
                 amount = price(receipt["held_minor"])
+                if view.get("authorization_only"):
+                    return (
+                        f"测试电子客票已签发，票号 {number}，订座编号 {pnr}。Nuitée 航班沙盒只做 {amount} 预授权，流程已完成。"
+                        if zh else
+                        f"Test ticket {number} issued, booking reference {pnr}. The Nuitée flight sandbox finishes with a {amount} card authorization."
+                    )
                 return (f"测试电子客票号 {number}，订座编号 {pnr}。测试卡已预授权 {amount}，实扣待核实。" if zh
                         else f"Test e-ticket {number}, booking reference {pnr}. The test card has a {amount} hold; capture is pending.")
             return (f"测试电子客票号 {number}，订座编号 {pnr}。实扣金额待核实。" if zh
@@ -304,7 +316,7 @@ def _last_checkout(runtime, chat):
     return None
 
 
-def market_follow_up(runtime, principal, chat, words, language, *, allow_current=False):
+def market_follow_up(runtime, principal, chat, words, language, *, allow_current=False, current_id=None):
     """Resolve a choice or a test-card request against the existing market card."""
     from . import itinerary_text
     from .shortlist import plain_offer_selection
@@ -314,7 +326,12 @@ def market_follow_up(runtime, principal, chat, words, language, *, allow_current
     if not switching and selector is None:
         return None
     service = runtime.live_flight_checkouts
-    ident = _last_checkout(runtime, chat)
+    if not current_id:
+        from ..offer_review import previous
+        reference = previous(chat)
+        if reference and reference[0] == "flight":
+            current_id = reference[1]
+    ident = current_id or _last_checkout(runtime, chat)
     if not ident and (allow_current or (switching and itinerary_text.names_this_flight(words))):
         # A Live response does not create a text operation receipt. Use the
         # newest market card for this same login, conversation and task only.
@@ -341,13 +358,28 @@ def market_follow_up(runtime, principal, chat, words, language, *, allow_current
             request = source["request"]
             market.update(origin=[request["origin"]], destination=[request["destination"]])
         return {"market_flight_request": market, "itinerary_seller": words, "saved": False}
-    if view["state"] in {"offers", "review", "quote_verified", "seller_only"}:
+    return select_choice(service, principal, chat, view, selector, words, language)
+
+
+def select_choice(service, principal, chat, view, selector, words, language):
+    if view["state"] in {"offers", "review", "quote_verified", "seller_only"} or (
+        view["state"] == "searching" and view["choices"]
+    ):
         choices = [
             option for option in view["choices"]
             if option["number"] == selector or any(leg["flight"] == selector for leg in option["outbound"])
         ]
         if len(choices) == 1:
-            view = service.action(principal, chat.id, ident, "select", view["version"], choices[0]["number"])
+            if view["state"] == "searching" and not choices[0].get("payable"):
+                return reply(view, chat, words, language)
+            view = service.action(principal, chat.id, view["id"], "select", view["version"], choices[0]["number"])
+        else:
+            result = reply(view, chat, words, language)
+            result["message"] = (
+                "这次航班列表里没有唯一匹配项，请按显示的序号选择。" if language_for(words, language) == "zh"
+                else "That choice didn’t match a single flight. Choose one of the displayed numbers."
+            )
+            return result
     elif view["state"] != "searching":
         return None
     return reply(view, chat, words, language)

@@ -1,5 +1,75 @@
 # Group 2 · OpenAI voice and Alice wake listening
 
+## 29 December · Wake, voice turn and return to listening
+
+The keyword detector aligns the name with the onset of speech. It can finish local analysis of a drawn-out name after a quiet ending. This processing grants no permission to send standby audio. The fixed acknowledgement can play without the streaming buffer, while the first request waits for the existing connection. Measure detection, the first audible cue, Live readiness, first response and return to listening separately.
+
+During a tool call, Alice distinguishes a withheld introduction from the new answer. A deliberate interruption can opt to keep listening on the same call, flush playback and retire late output from the interrupted turn. Ending a call still releases it. The existing 60-second interval and usage accounting remain. A new voice session offers flight search only when the service has an eligible source. Test payment requires separate enrolment.
+
+[Wake measurements](../../output/qa/2026-12-29-alice-daily/verification.md#v1) · [Playback and interruptions](../../output/qa/2026-12-29-alice-daily/verification.md#v2) · [Multiple listeners](../../output/qa/2026-12-29-alice-daily/verification.md#x2). Recorded samples and simulated handshakes cannot establish live room performance or a production connection time.
+
+## 28 December · Wake listening on a shared service
+
+On a [shared desk](shared-desk.md) microphone audio for wake detection leaves the device for the private service only after this page's explicit opt-in. The local desktop preference cannot enable it. Each valid owner session can have one listener, up to three at once. During an active Live call other detection pauses. After detection the authenticated wake connection may return a single-use ticket and a short existing greeting clip. The regular handshake still checks the call slot. A scheduled cue is distinct from audible output, speech recognition and Live readiness. [Replay measurements and limitations](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
+## 27 December · Spoken planning
+
+Explicit plan requests share the existing spoken-turn timing, cancellation and deduplication checks with itinerary requests. Only an unambiguous read can be prepared while waiting for a missing model call. A withheld opening phrase and a heard post-tool reply are tracked separately. A one-time voice recovery may read a desk-generated summary. It cannot repeat a purchase, publish a calendar entry or approve a proposal. [Evidence](../../output/qa/2026-12-27-personal-agent/verification.md).
+
+## 27 December 2026 · Trip routing and voice during a slow lookup
+
+An unambiguous travel wish can reach the same owner-scoped read if the voice model gives general advice without calling a tool. A later provider request for the same caption shares the result. A locally started read cannot submit a provider function-call ID, change an order or open a checkout. New speech invalidates the pending spoken result. The desk may request one short readback after an entire travel reply was withheld. Speech and camera permissions remain unchanged.
+
+The WebRTC sideband checks its connection every 20 seconds and waits up to 40 seconds for a Pong. This tolerates a slow reader while retaining a finite timeout. A single dropped connection does not cause an automatic second paid call. [Trip verification](../../output/qa/2026-12-26-personal-trips/verification.md) · [WebSocket latency](https://websockets.readthedocs.io/en/stable/topics/keepalive.html#latency-issues).
+
+## 26 December 2026 · Fast start and standby
+
+Use the existing Alice conversation. Turn on **Say Alice** for local name detection. With the operator option enabled and **Fast start** selected, a visible owner page prepares a [WebRTC connection](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live#use-instant-connect). The idle peer has transceivers and a data channel, with no microphone or camera attached. The preparation request includes network negotiation data, language, voice choice and generic instructions. It excludes owner history, persona text and enabled tools. The backend retains the answer. It releases that answer only after the normal voice ticket, active-call slot and usage reservation. A stale or failed preparation leaves standard voice available. Once released, a failure ends the call without a second paid attempt.
+
+The client can capture after wake and buffer the start of the request before the peer connects. A local matching greeting, microphone capture, media transmission, the provider's startup event and verified application control have separate timing. The peer carries microphone audio and optional video. It never plays the unchecked remote track. Server controls and the authenticated browser socket carry tool execution, captions, verified PCM and playback acknowledgements. The [sideband](https://developers.openai.com/api/docs/guides/voice-server-controls?api=live) overlaps TLS setup with media negotiation and verifies the provider session, unique preparation reference, permissions, model and voice. It adds private context only after verification. Speech preferences and the short recap wait for input so an entirely silent session can enter standby and close cleanly. Output from the wrong session cannot enable an action.
+
+**During a call**, a 60-second provider idle interval allows [standby](https://developers.openai.com/api/docs/guides/live-conversations#configure-standby). The microphone still sends audio to OpenAI, any nearby speech can resume the same session, and [duration charges](https://developers.openai.com/api/docs/guides/voice-latency-cost?api=live) continue. This allows slow multi-supplier reads to finish while inference is active. Compared with the earlier 15-second interval, more silence can be billed at the active rate. Normal calls retain the one-minute idle exit. For a talk with longer gaps, open **Camera & microphone** before starting and select cloud standby once. This deliberately starts a paid call lasting at most ten minutes. It never renews automatically. Turning off the microphone closes it immediately. Local name detection resumes only if previously enabled. The standby choice applies to this call only.
+
+**Video** starts from local preview. Share explicitly on a compatible active call. The first video track waits for a matching desk acknowledgement. Leaving the page, pausing inference, stopping sharing or ending a call stops the shared track. Previous frames can remain in context. On an extended call or after sharing video, automatic software changes stay disabled until the call ends, even if the saved permission mode is full. Review drafts on screen. Safety stop remains available. Video and voice presence confer no purchase authority. [Operator setup and rollback](operator-guide.md) · [Measurements](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
+## 26 December 2026 · GPT-Live 1.2
+
+Every OpenAI Live session requests `gpt-live-1.2`. The service reader migrates old explicit `gpt-live-1` and `gpt-live-1.1` values on startup. An unexpected model, output voice, PCM format or reply timing in the server receipt stops the call. Absent fields stay unconfirmed. Use the previous software and its saved profile together for rollback. Legacy pins alone no longer select the previous model.
+
+Use the existing Voice settings for a built-in or registered voice. Preview playback uses the authenticated fetch path, including the native iPhone session, and releases the audio on a change. A device can supply its own private WAV previews. Saving a choice takes effect on the next call. Calendar and assistant preferences carry `speech_eagerness`. Low waits for more of a phrase, medium is the default and high can begin during a pause. Older clients can save other preferences without replacing the saved timing.
+
+On a local wake the existing version-specific clip takes precedence. If missing, an explicitly provisioned fixed greeting may match the exact voice, description, delivery instructions, language and model. A returned setting can therefore reuse that clip. A preview can never be a greeting. Without a matching clip, request a single greeting using the official startup developer message. The provider does not guarantee speech on silence. Check local playback, upstream readiness and the actual answer separately.
+
+Use the provider's acknowledgement delay and one silent thinking update per confirmed Responses delegation. Keep sending microphone audio while waiting for a withheld announcement to end. Deliver the tool receipt promptly, recheck the active turn and cancellation before resuming speech. A verified checkout review may be waiting on the owner even without another spoken response. A quote list does not qualify. A proposal still requires separate review and authorization.
+
+When a spoken checked-bag requirement arrives while the initial search is running, re-read the same utterance before presenting the first result. Only an active, unselected search in the same login, conversation and supplier account can be refined. A negative, carry-on reference or different caption group cannot add a fee.
+
+For a verified HKD flight review, hold the candidate PCM until the spoken amount passes the existing decimal-unit check. Keep the twelve-second audio buffer. An overlong response can request the same single correction as a wrong amount. The eight-second stall check applies once content has started. The existing thirty-second maximum per attempt remains. If the readback fails, discard the rejected PCM and label the displayed total as unspoken. Only an active owner review with a matching private clip can play the short direction to the card. The counters `unspoken_reviews` and `review_notices` distinguish the withheld price and the notice from a successful price readback. Playback itself still requires a separate client event.
+
+[Provider instructions for predictable greetings](https://developers.openai.com/api/docs/guides/live-conversations#greet-before-the-caller-speaks) · [Timing, voices and field verification](../../output/qa/2026-12-26-live12/verification.md)
+
+## 13 December · First words during connection
+
+When Live becomes ready, the Web client sends the audio already captured after detection. The next microphone frame can arrive while those bytes are still in the browser's send queue. For at most one second, the client counts the measured startup upload separately from the 64,000-byte limit on live traffic. The existing total burst limit still applies. Normal checks resume as soon as the queue drains below the live limit, the allowance expires or capture stops. A genuinely slow connection now reports an audio delay in the conversation.
+
+Check both a wake handoff and a regular microphone start. Preserve frame order, fail a persistent stall and clear the allowance across mode changes. [Browser and voice verification](../../output/qa/2026-12-13-shopify-development-store/verification.md)
+
+While the opted-in local listener is waiting, a temporary transport failure or an excessive send queue can renew the local connection once. The same authorized microphone stays open. After 750 ms the client requests a fresh local ticket. It discards sound captured during the interruption and rejects late callbacks from the prior socket. A new, complete keyword must reach the local detector before Live can start. A normal close, denied initial connection, server refusal, stopped microphone or second failure ends the attempt. Device suspension still limits background operation.
+
+## 12 December · Acknowledgement, input and spoken fares
+
+The first authorized listener loads both the keyword spotter and whole-word recognizer before reporting ready. Reopening the listener checks the file digests again and can reuse the two inference engines. Each connection starts with a fresh stream, noise estimate, input buffer and word history. A cancelled native operation must drain before a new stream uses the engines. Owner logout during setup or decoding suppresses the pending event.
+
+The everyday Mac uses the standard macOS process class for the local voice service. Measure the gap between a call and a response separately from connection setup, local audio delivery and a spoken answer from Live.
+
+For browser acceptance, verify actual visibility changes. Some test runners keep both tabs focused. A stream of all-zero frames also cannot prove that a spoken name reached the detector. In a disposable Chrome profile with native tab visibility, check non-silent samples, one local detection, one Live handoff, playback completion and the conversation after returning. Use synthetic input for network tests and keep the owner's original recording on the device.
+
+The local keyword path checks a complete greeting and name against the existing bilingual acoustic model. A clear longer word can veto one trailing keyword hit for 450 ms. After a match, the Web client keeps its authorized microphone. The server can send a short, preverified, fixed response in the selected voice. The lookup key includes the voice ID, settings version, language and Live model. The asset is a private mono 24 kHz PCM16 WAV between 0.2 and 2 seconds in the existing voice-samples directory. It contains a generated acknowledgement only. If it is missing or does not match, Live generates the greeting. The server never builds the asset from a caller or conversation.
+
+Local acknowledgement, Live readiness and actual response playback have distinct signals. Speech after the cue can wait through the existing ten-second connection window. A regular microphone start keeps its five-second buffer. A cue cannot approve an action or count as a model response. Web clients that have not negotiated it keep the existing greeting flow.
+
+A read can finish during the opening words of an announcement. On a continuous PCM stream Alice withholds the rest of that announcement through a 200 ms quiet boundary. A brief continuation after an unheard interjection stays with the caller’s first clause. A price readback checks the exact amount, waits for a real pause and falls back to the verified caption on a stalled stream. A transport delay alone cannot certify that a sentence ended. [Replay, real Live calls and browser evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
 ## 6 December · Audible first response during fare lookup
 
 Normal microphone write time belongs within the PCM frame interval. The paced Live sender re-anchors after a transport stall and keeps speech ordered. In a backlog it retains the beginning and end of sustained very quiet room noise. A complete spoken fare request keeps early voice fragments off the speaker until the verified lookup starts or returns results. The grounded reply is delivered as a complete utterance, with current options in the same conversation.
@@ -34,11 +104,11 @@ The local keyword spotter preserves soft speech onset after a long quiet interva
 
 The existing GPT-Live 1.1 WebSocket returned a Mandarin answer using the registered A3 v9 voice. The normal browser played 1.50 seconds of returned audio. [Ordinary microphone and output evidence](../../output/qa/2026-12-01-a3-live-web/verification.md).
 
-## Current daily voice · 21 November 2026
+## Historical daily voice · 21 November 2026
 
-The configured Live model goes into the actual `session.start` payload. The daily Mac uses `gpt-live-1.1`, A3 v9 and `gpt-6.2-sol` delegation. An explicit `gpt-live-1` pin remains available for rollback. A returned model mismatch stops the session. Final billed duration comes from `session.closed.usage.seconds`. The adapter also preserves a valid active/paused split when the provider supplies it.
+The configured Live model goes into the actual `session.start` payload. On 21 November the daily Mac used `gpt-live-1.1`, A3 v9 and `gpt-6.2-sol` delegation. That build accepted an explicit `gpt-live-1` pin. A returned model mismatch stops the session. Final billed duration comes from `session.closed.usage.seconds`. The adapter also preserves a valid active/paused split when the provider supplies it.
 
-Keep the local wake detector for normal standby, and use the existing primary WebSocket during an active conversation. OpenAI’s cloud standby is for WebRTC, keeps the microphone track active and bills paused time. Speech starts inference. A 5–60 second transcript inactivity timeout can return the call to standby. Reconsider this feature for a future WebRTC call flow where retaining one connection through short pauses matters. [Model](https://developers.openai.com/api/docs/models/gpt-live-1.1) · [WebRTC standby](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions) · [Actual A3 voice readback](../../output/qa/2026-11-21-alice-hands-live11/verification.md).
+Historical November choice, superseded by the optional WebRTC path on 26 December. Local name detection and a single active WebSocket were used then. [Model](https://developers.openai.com/api/docs/models/gpt-live-1.1) · [WebRTC standby](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions) · [Actual A3 voice readback](../../output/qa/2026-11-21-alice-hands-live11/verification.md).
 
 ## 9 November voice selection · A3
 
@@ -82,11 +152,13 @@ That trial exposed silent warmup filling the old five-second pre-ready speech bu
 
 Historical baseline: 2 November 2026, Asia/Hong_Kong. Owner requested OpenAI integration and selected calling Alice to wake. This replaces the earlier Qwen-only manual-preview choice for the current software session; Qwen, Gemini and other candidates remain available for comparison.
 
-## Current interaction · updated 7 November
+## Historical interaction · 7 November
 
 The primary Web chat retains Alice, shared tasks, memories, permissions and action cards. Enable **Say Alice to wake** once and allow the microphone. While waiting, PCM goes only to the connected desk's local keyword detector. On this Mac preview both browser and detector are on the same machine. Calling Alice or its Mandarin pronunciation wakes the normal voice client; only then does it request an OpenAI session.
 
-The call accepts successive spoken turns without another button. After 60 seconds of genuine inactivity, the desk ends the Live session and local listening resumes. The overall session bound remains 600 seconds. Errors stop automatic listening instead of looping paid retries. Turning off the switch, changing identity, leaving the relevant view or closing the page releases the appropriate capture/socket resources. Returning from a temporarily suspended view can resume an enabled local listener; page reload restores a saved owner/origin-scoped opt-in only when the browser reports microphone permission already granted. Unsupported or ungranted permission leaves it off without prompting. This is not an OS-login/background daemon or a claim of native-phone background operation.
+On the everyday Mac Web home, switching to another open Chrome tab keeps the opted-in microphone session running. The avatar renderer pauses and visual sharing stops when Alice's tab becomes hidden. On return, the workspace reads current owner state without opening a new audio session just because polling paused in the background. Browser or OS suspension still controls when the page can run. [Chrome page lifecycle](https://developer.chrome.com/docs/web-platform/page-lifecycle-api).
+
+The call accepts successive spoken turns without another button. After 60 seconds of genuine inactivity, the desk ends the Live session and local listening resumes. The overall session bound remains 600 seconds. Provider errors stop automatic listening. A brief loss of the local keyword socket has its own recovery described above. Turning off the switch, changing identity, leaving the relevant view or closing the page releases the appropriate capture/socket resources. Returning from a temporarily suspended view can resume an enabled local listener; page reload restores a saved owner/origin-scoped opt-in only when the browser reports microphone permission already granted. Unsupported or ungranted permission leaves it off without prompting. This is not an OS-login/background daemon or a claim of native-phone background operation.
 
 Typing a submitted message pauses local waiting without deleting the standing wake choice. With Live selected, typed input uses the existing Responses text path; Live is voice-only in this implementation. Long-idle client context is cleared before reuse so a new wake does not depend on an expired30-minute server context. Provider changes end the old connection and clear its resume handle without rewriting visible messages or unsent input.
 

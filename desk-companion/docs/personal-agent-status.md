@@ -1,5 +1,45 @@
 # Group 2 · Personal agent delivery status
 
+## 29 December · Daily use candidate
+
+The candidate in `23df9b9e` adds a checked next action for today, schedule alternatives, continuation after an interruption and per-login review of outstanding work. It also corrects a privacy issue affecting paired displays. The installed versions have separate status in the [handoff](../../handoff.md).
+
+A phone can update a checklist while the device screen reviews the day. To see the result, ask “今天先做什么？我只有15分钟”, mark a step on the phone and select **Check again** on the original screen. The end of the original window stays fixed. For a booking, transfer the chosen review in Purchases. The receiving device still needs the owner's explicit confirmation.
+
+The [verification record](../../output/qa/2026-12-29-alice-daily/verification.md) separates a local ARM64 service and browser clients, an iOS simulator, playback of a real wake recording, simulated provider responses and read-only checks on original merchant test records. The physical two-device check remains open. No live order or paid inference was initiated for this run.
+
+## 27 December · Approved plans and continuity
+
+The [ordinary conversation](personal-plans.md) now supports owner-reviewed preferences, a shared checklist and calendar, activities with material purchases, and checks on approved itineraries across sessions. Planning and order verification use separate permissions. Original test orders have payment evidence. No new production booking or charge is part of this work. See [calendar, model, supplier and device checks](../../output/qa/2026-12-27-personal-agent/verification.md).
+
+## 26 December · From one travel wish to an itinerary
+
+“我想去东京玩” starts a calendar read and a combined return flight and hotel comparison. The daily conversation supports changed dates, party, price, baggage, preferred area, weekday restrictions, landing time and spoken selection. This is a bounded search of priced options. [How Alice selects a trip](trip-planning.md) · [Travel evidence and limits](../../output/qa/2026-12-26-personal-trips/verification.md)
+
+## 26 December · Keeping a price watch across a topic change
+
+The same owner conversation supports Shopify criteria, a selected Nuitée sandbox stay and the existing eligible basket and flight alert paths. An explicit approval stores the scope and target. The desktop worker can recheck while the tab is closed. It checks again before delivery after quiet hours. The owner's notification opens the scoped list. A new price and stock check or same-room review precedes any purchase decision. An alert never authorizes an order.
+
+A clear question about an existing price watch reads local progress. Rephrased requests can reach the same read-only operation via Sol. Changing the source, currency, task, account or login cannot silently transfer approval. A check reports inconclusive supplier data separately from an unmet target. Alert status can survive closing a page, but its authorization ends with the login. The owner can stop it earlier. Longer-running cross-login monitoring and automatic checkout are outside this change.
+
+The fast voice option prepares an inactive WebRTC connection and keeps tool execution and checked playback on the desktop. The long-standby choice and camera sharing require deliberate actions. [What was measured](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
+## 26 December · Same voice route across clients
+
+The everyday Mac and original iPhone 17 Pro simulator use GPT-Live 1.2, with GPT-6.2 Sol for text and delegated tools. Chrome completed a three-turn Shopify comparison ending at test review. Two separate Nuitée sandbox calls reached a checked hotel and flight total. No purchase or reservation was made during this upgrade. The device package has passed local assembly checks. The physical Pi requires a separate installation and live readback. [Voice and deployment checks](../../output/qa/2026-12-26-live12/verification.md)
+
+## 13 December · Shopify development store
+
+The everyday Mac has two [verified development-store purchases](../../output/qa/2026-12-13-shopify-development-store/verification.md). Both matched the original paid Shopify test transactions. Production use with external merchants remains outside this test.
+
+## 12 December · Integration checks before enrolment
+
+[Model and supplier evidence](../../output/qa/2026-12-12-connect-shopify-live/verification.md) covers real GPT‑6.2 Sol and GPT‑Live 1.1 calls, local name detection, catalogue pagination, verified flight and hotel test payments and the test checkout adapter. The Shopify dev gateway was exercised with an isolated protocol fixture. At that time the dev store and commercial travel access were still pending. Mac Web, iPhone and Pi release states are recorded separately in the handoff.
+
+## 12 December · Earlier shopping and travel checks
+
+The [earlier verification record](../../output/qa/2026-12-12-commerce-continuity/verification.md) covers real Shopify variant prices and unpaid guest checkout, a separate WooCommerce test purchase, Nuitée Air tickets and a hotel stay. In the isolated browser, each approved test transaction matched an independent supplier read. The language interfaces used recorded or scripted protocol events. Real model recognition, native iPhone capture, Pi operation, Shopify test-store enrolment and commercial travel activation remain distinct acceptance steps.
+
 ## 6 December · Fare and notification update
 
 Everyday Mac build `b12a3fa2` displayed the first HKG–HND live fare batch in 8.4 seconds for the test itinerary and played a complete search acknowledgement with A3 v9. The owner’s renewed Chrome subscription delivered one live test to the macOS notification service. [Verification](../../output/qa/2026-12-06-flight-voice-notifications/verification.md).

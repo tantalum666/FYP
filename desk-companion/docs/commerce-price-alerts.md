@@ -1,5 +1,9 @@
 # Price alerts for a classroom purchase
 
+## Whole itineraries
+
+The price alerts below apply to individual purchases. The separate [saved itinerary](personal-plans.md) can track a selected return flight and hotel together. It has its own owner approval, watch expiry, optional seven-day permission and stop control. A changed room or fare is a separate result. A combined estimate is never a checkout total.
+
 Open **Watch basket price** on a test cart or **Watch the whole-trip fare** on a classroom flight search. The conversation’s **Price alerts** menu also lists the buyer's eligible baskets and trips. A typed request can prefill a Hong Kong dollar target, including an amount written in Chinese. Choose a target, interval and duration, then start the alert. The expiry shown uses the earlier of the requested end and this desk login’s expiry.
 
 The desk continues checking after the browser closes. Cart checks use the original test merchant, SKU, variation, quantity, delivery method, attributes and whole-order total. Flight checks use the original passenger count, dates, accepted airports and baggage. A qualifying itinerary is repriced at its supplier. These price checks use no language-model credits and do not place an order.

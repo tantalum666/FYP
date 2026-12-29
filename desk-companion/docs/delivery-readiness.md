@@ -1,4 +1,6 @@
-# Group 2 · Software delivery gates
+# HISTORICAL · Group 2 · Software delivery gates
+
+These October and November 2026 checkpoints preserve evidence for the versions described below. Use the [current acceptance criteria](../../quality-gates.md), [product requirements](../../product.md) and [active handoff](../../handoff.md) for present work. Earlier next steps and trial allowances have no standing authority.
 
 **Historical16November checkpoint:** [fresh personal-agent status](personal-agent-status.md) supersedes the old connection/deployment statements below. Main includes the reviewed Grok features, but the normal backend remains520ab563with later frontend overlays. FYP Gmail self-send was verified8November; continuous real inbox tracking is not accepted. Real owner browser control/return is the next recommended slice before an authenticated merchant journey. Google Calendar/Microsoft authorization and payment/ticket receipts remain separate. Pi remains unreachable in this check; no new hardware/provider acceptance.
 

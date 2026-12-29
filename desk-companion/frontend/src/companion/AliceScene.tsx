@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSharedDesk } from "../workspace/SharedAccess";
 import { CalendarDays, MoreHorizontal } from "lucide-react";
 import { A1Canvas } from "./A1Canvas";
 import type { Translate } from "../types";
@@ -12,6 +13,7 @@ export function AliceScene({
   voiceState,
   listening = false,
   classroom = false,
+  closeup = false,
   obscured,
   connection,
   onPlan,
@@ -24,22 +26,25 @@ export function AliceScene({
   voiceState: string;
   listening?: boolean;
   classroom?: boolean;
+  closeup?: boolean;
   obscured: boolean;
   connection: "online" | "offline" | "connecting";
   onPlan: () => void;
   onMore: () => void;
   onReconnect?: () => void;
 }) {
+  const shared = useSharedDesk();
   const [failed, setFailed] = useState(false);
   const [hello, setHello] = useState(0);
   return (
     <>
-      <div className="alice-scene" aria-hidden={obscured}>
+      <div className="alice-scene" data-closeup={closeup || undefined} aria-hidden={obscured}>
         {failed || !motion ? (
           <img src="/avatars/alice/phone-fallback.jpg" alt="" />
         ) : (
           <A1Canvas
             active={active}
+            framing={closeup ? "face" : "full"}
             action={hello ? "Wave" : "Idle"}
             nonce={hello}
             state={connection === "online" ? voiceState : "idle"}
@@ -67,7 +72,7 @@ export function AliceScene({
             {connection === "online"
               ? listening
                 ? t("Listening for Alice", "等待你叫 Alice")
-                : t("Desk connected", "已连接桌面")
+                : shared ? t("Shared service connected", "已连接常在线服务") : t("Desk connected", "已连接桌面")
               : connection === "offline"
                 ? t("Desk offline", "桌面离线")
                 : t("Connecting…", "正在连接…")}

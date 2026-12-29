@@ -120,12 +120,21 @@ class ShopOrders(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "SHOP")
         config = os.getenv("DESK_WOO_SANDBOX_CONFIG")
-        classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
-        self.provider = WooSandbox(config, classroom=classroom)
+        self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
+        self.provider = WooSandbox(config, classroom=self.classroom)
         new_store = os.getenv("DESK_CLASSROOM_MERCHANT_CONFIG")
-        self.classroom_provider = (self.provider if classroom else
+        self.classroom_provider = (self.provider if self.classroom else
                                    WooSandbox(new_store, classroom=True) if new_store else None)
         self.enabled = bool(config or new_store)
+        # The legacy merchant can still settle old receipts and enrolled flight
+        # payments. Never switch a Shopify purchase to it on an enrolment error.
+        # Catalog search needs no dev store. A flight settlement account alone
+        # must never enrol this desk in the earlier test shop.
+        self.shopify_only = not config or bool(os.getenv("DESK_SHOPIFY_DEV_PROFILE"))
+
+    @property
+    def accepts_new_baskets(self):
+        return self.enabled and not self.shopify_only
 
     def _provider_for(self, row):
         if "merchant_enrolment" not in row:
@@ -149,7 +158,7 @@ class ShopOrders(ChatReviews):
             ).fetchone() is not None
 
     def prepare(self, query, *, original=None):
-        if not self.enabled:
+        if not self.enabled or (original is None and self.shopify_only):
             raise DomainError("SHOP_DISABLED", 403)
         with self.store.connection() as db:
             if self.store.settings(db)["hide_private"]:

@@ -4,7 +4,7 @@ import os
 import secrets
 import sqlite3
 import stat
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -23,6 +23,15 @@ class DomainError(Exception):
 
 def encode(value):
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _check_active_database(conn):
+    # A full copy can contain a since-revoked session or a pending purchase.
+    # It is evidence for recovery, never a running worker's source of authority.
+    if conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='desk_backup_manifest'"
+    ).fetchone():
+        raise DomainError("BACKUP_REVIEW_REQUIRED")
 
 
 def _migration_path_identity(directory):
@@ -127,6 +136,7 @@ class Store:
             # credentials or a version write. This cannot guard historical binaries.
             with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as inspection:
                 self._check_migration_path()
+                _check_active_database(inspection)
                 schema_version = inspection.execute("PRAGMA user_version").fetchone()[0]
                 if schema_version not in (1, 2, SCHEMA_VERSION):
                     raise DomainError("SCHEMA_VERSION_UNSUPPORTED")
@@ -159,6 +169,7 @@ class Store:
             journal.execute("PRAGMA journal_mode=WAL")
         with self.connection(write=True) as conn:
             if existing:
+                _check_active_database(conn)
                 # Recheck under the write lock: another initializer or operator
                 # must not change a preflighted store before migration begins.
                 if conn.execute("PRAGMA user_version").fetchone()[0] != schema_version:
@@ -244,6 +255,10 @@ class Store:
         finally:
             conn.close()
 
+    def read_snapshot(self, conn=None):
+        """Reuse a caller's SQLite read transaction without closing or committing it."""
+        return self.connection() if conn is None else nullcontext(conn)
+
     def revision(self, conn=None):
         if conn is not None:
             return conn.execute("SELECT revision FROM state WHERE id=1").fetchone()[0]
@@ -325,6 +340,8 @@ class Store:
 
     def logout(self, token):
         with self.connection(write=True) as conn:
+            if getattr(self,"on_owner_signout",None) and self.session_valid(token,conn):
+                self.on_owner_signout(conn,hashlib.sha256(token.encode()).hexdigest())
             conn.execute(
                 "DELETE FROM sessions WHERE token_hash=?",
                 (hashlib.sha256(token.encode()).hexdigest(),),
@@ -646,5 +663,12 @@ class Store:
             return records
 
     def backup(self, path):
-        with sqlite3.connect(self.path) as source, sqlite3.connect(path) as target:
+        with closing(sqlite3.connect(self.path.as_uri() + "?mode=ro", uri=True)) as source, closing(
+            sqlite3.connect(path)
+        ) as target:
             source.backup(target)
+            # Commit the marker into the standalone copy, not a sidecar WAL.
+            target.execute("PRAGMA journal_mode=DELETE")
+            with target:
+                target.execute("CREATE TABLE desk_backup_manifest(created_at TEXT NOT NULL)")
+                target.execute("INSERT INTO desk_backup_manifest VALUES(?)", (iso(self.clock()),))

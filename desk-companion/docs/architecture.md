@@ -1,5 +1,17 @@
 # 软件架构与边界
 
+## 28 December 2026 · A service shared by one owner's devices
+
+A phone, Pi kiosk and desktop can use the same HTTPS service without a desktop relay. The existing app scheduler and data store run on that host. Explicit shared configuration accepts the exact public authority and isolates the payment document. Public automatic access is disabled. Authentication, model calls, supplier access and the final transaction decision are separate. The original loopback installation retains its own data and policy.
+
+Each new eligible test record stores the owner's current privacy epoch. The purchases route requires an owner, current task scope and matching epoch for cross-login reads. Moving an unapproved travel review checks supplier identity, expiry, state, serial and version under the existing service lock. The recipient gets a fresh review context. Acquiring it invalidates a stale sender, while an identical retry from the same recipient can recover the unchanged review. No browser session or transaction authority changes hands. A changed checkout token prompts clients to refresh. Only the service can validate a payment.
+
+The managed browser still runs as a separate approved web task. The on-device link uses only an admitted public HTTPS start address. A query or fragment is reduced to the origin. Provider reports cannot become approved transactions. [Operation and rollback](shared-desk.md) · [Evidence](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
+## 27 December 2026 · Owner plans
+
+Ordinary text uses the existing official session and function adapter. Live delegates through the current Responses configuration. Both can request a read-only plan. The server binds its short-lived review to the login, conversation, parent task, privacy and memory versions. Only a separate owner action commits the reviewed effects. Calendar reads, rule-based supplier checks and notification delivery stay local to their existing services. No periodic model session is required. [Contract and user flows](personal-plans.md) · [Evidence](../../output/qa/2026-12-27-personal-agent/verification.md).
+
 ## 18 November 2026 current official-first boundary
 
 Current voice uses GPT Live with official Responses delegation; new browser tasks use official Agents hosted execution. FYP owns task identity, account/permission binding, UI, local device functions and actual outcome receipts. The older text AgentLoop remains a migration gap and is not extended as a general agent framework. Future time-triggered agent reasoning should use official Agents Automations; mail_sources is bounded metadata synchronization. Current proactive research uses one strict Responses inference on changed canonical evidence with no action tools or AgentLoop. The existing Runtime worker, store, account readers and Notifier own product state. [Proactive contract](proactive-research.md) records freshness, standing read permission, quiet/dedupe controls and real-model acceptance. [Current audit](../../research/2026-11-17-official-capability-audit.md) records retain/replace decisions and modern MCP prerequisites. Older dated diagrams below are historical, not the current default-provider map.

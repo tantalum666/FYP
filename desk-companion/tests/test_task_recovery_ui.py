@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 
-expect = pytest.importorskip("playwright.sync_api").expect
 import uvicorn
-from playwright.sync_api import sync_playwright
 
 from desk.app import create_app
 from desk.computer import LocalNotesExecutor
@@ -18,6 +16,10 @@ from desk.computer import LocalNotesExecutor
 from test_text_conversation_scope import owner_client, send
 
 from ui_fixture_paths import CHROME, evidence_root, wait_for_fixture
+
+browser_api = pytest.importorskip("playwright.sync_api")
+expect = browser_api.expect
+sync_playwright = browser_api.sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 # Dedicated ports: do not share 5190/8831 with the owner-page UI harness.

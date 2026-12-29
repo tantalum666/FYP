@@ -20,7 +20,7 @@ def test_only_registered_fixture_tools_can_execute_and_drafts_do_not_save(tmp_pa
 def test_live_calls_use_created_response_id_not_empty_completed_output(tmp_path):
     async def run():
         fixture = Fixture(tmp_path, "calendar-en")
-        session = Session("gpt-live-1", fixture, bytes(2400))
+        session = Session("gpt-live-1.2", fixture, bytes(2400))
 
         def nested(event):
             return {"type": "response.event", "delegation_id": "delegation-one", "event": event}
@@ -88,7 +88,7 @@ def test_configuration_has_no_hosted_tools_or_storage():
     fixture_tools = [
         {"type": "function", "name": "calendar_query", "parameters": {"type": "object"}}
     ]
-    live = session_config("gpt-live-1", fixture_tools)["session"]
+    live = session_config("gpt-live-1.2", fixture_tools)["session"]
     assert live["store"] is False
     assert live["delegation"]["responses"]["max_output_tokens"] == 768
     assert all(t["type"] == "function" for t in live["delegation"]["responses"]["tools"])
@@ -98,7 +98,7 @@ def test_configuration_has_no_hosted_tools_or_storage():
 
 
 def test_live_acknowledgment_pause_cannot_finish_before_backend_answer():
-    session = Session("gpt-live-1", None, b"")
+    session = Session("gpt-live-1.2", None, b"")
     session.input_end, session.last_voice = 6, 9
     session.transcripts = [{"at": 9, "text": "I am checking."}]
     session.last_backend_done = 11

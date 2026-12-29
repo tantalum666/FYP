@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText, request, write, type PendingWrite } from "../api";
-import { apiOrigin } from "../native";
+import { apiFetch } from "../native";
 import type { Translate } from "../types";
 import { useDraftGuard } from "../components/DraftGuard";
 
@@ -10,6 +10,8 @@ type VoiceChoice = {
   description: string;
   custom: boolean;
   preview: boolean;
+  locale?: string;
+  presentation?: "feminine" | "masculine";
 };
 type VoicePreferences = {
   version: number;
@@ -19,30 +21,64 @@ type VoicePreferences = {
   choices: VoiceChoice[];
 };
 
+function voiceLabel(item: VoiceChoice, t: Translate) {
+  if (!item.locale || !item.presentation) return item.name;
+  const language =
+    item.locale === "zh"
+      ? t("Mandarin", "普通话")
+      : new Intl.DisplayNames([t("en", "zh")], { type: "language" }).of(
+          item.locale,
+        );
+  const presentation =
+    item.presentation === "feminine"
+      ? t("Feminine", "女声")
+      : t("Masculine", "男声");
+  return [item.name, language, presentation].join(" · ");
+}
+
 function VoicePreview({ id, t }: { id: string; t: Translate }) {
   const player = useRef<HTMLAudioElement>(null);
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     const node = player.current;
+    if (!node) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let url: string | undefined;
+    // On iOS, the signed-in session lives in DeskNative, outside WKWebView.
+    void apiFetch(`/voice/settings/sample/${encodeURIComponent(id)}`, {
+      signal,
+      headers: { "X-Desk-Request": "1" },
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error();
+        const clip = await response.blob();
+        if (signal.aborted) return;
+        if (clip.type !== "audio/wav" || clip.size > 8_000_000)
+          throw new Error();
+        url = URL.createObjectURL(clip);
+        node.src = url;
+      })
+      .catch(() => {
+        if (!signal.aborted) setUnavailable(true);
+      });
     return () => {
-      if (node) {
-        node.pause();
-        node.removeAttribute("src");
-        node.load();
-      }
+      controller.abort();
+      node.pause();
+      node.removeAttribute("src");
+      node.load();
+      if (url) URL.revokeObjectURL(url);
     };
   }, [id]);
+  if (unavailable)
+    return <p role="status">{t("Preview unavailable.", "暂时无法试听。")}</p>;
   return (
     <audio
       ref={player}
       controls
-      preload="none"
+      preload="metadata"
       aria-label={t("Voice preview", "音色试听")}
-      src={
-        new URL(
-          `/api/voice/settings/sample/${encodeURIComponent(id)}`,
-          apiOrigin(),
-        ).href
-      }
+      onError={() => setUnavailable(true)}
     />
   );
 }
@@ -140,12 +176,15 @@ export function VoiceSettingsPanel({ t }: { t: Translate }) {
           {t("Voice", "音色")}
           <select
             value={voice}
-            onChange={(event) => setVoice(event.target.value)}
+            onChange={(event) => {
+              setVoice(event.target.value);
+              setNotice("");
+            }}
             disabled={busy || !saved?.supported}
           >
             {saved?.choices.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name}
+                {voiceLabel(item, t)}
               </option>
             ))}
           </select>
@@ -162,7 +201,10 @@ export function VoiceSettingsPanel({ t }: { t: Translate }) {
               value={delivery}
               maxLength={1600}
               disabled={busy || !saved?.supported}
-              onChange={(event) => setDelivery(event.target.value)}
+              onChange={(event) => {
+                setDelivery(event.target.value);
+                setNotice("");
+              }}
               placeholder={t(
                 "Natural phrasing, a gentle tone, and the language I speak…",
                 "自然连贯，语气轻柔，跟随我说的语言…",

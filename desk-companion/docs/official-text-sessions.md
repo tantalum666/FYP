@@ -1,5 +1,31 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 29 December · Recovering a completed turn
+
+Keep the existing HTTP Sessions transport and the selected Sol model. If a completed root turn has no usable final output in the first read, Alice can retrieve up to four pages of items for that same turn. It verifies session, turn, authority and cursor progression, ignores unrelated output, and never resubmits a tool or payment to fill a missing response. Interruption recovery uses the original operation ID.
+
+An unambiguous question about today's priorities can call the same scoped `plate_summary` read directly. Complex requests still use the configured model. Without a text provider, ordinary greetings, a small set of complete requests and service availability messages remain available. Unsupported requests should elicit clarification. Agent Sessions, Live and the application’s approved follow-up worker have distinct responsibilities. [Official references, installed versions and protocol checks](../../output/qa/2026-12-29-alice-daily/verification.md#a1)
+
+## 27 December · Preparing an owner plan
+
+The read-only `prepare_owner_plan` function runs through the ordinary session adapter. It can return verified time blocks, checklist items, approved preference suggestions and product quotes to the current conversation. Only a compact result marker is needed by the remote tool transcript. The owner reviews each proposed effect in the app. [Plan lifecycle](personal-plans.md).
+
+## 12 December · Reachability and scope
+
+Before sending a new input, a lost session read or a transient gateway error can retry once with authority checked again. A POST can retry only when HTTPX reports that connection setup failed before any request bytes were written. A lost response still uses the same session marker or previous turn. Two failed connections return a specific unsent-message outcome. A read or write timeout with uncertain delivery keeps its existing recovery record.
+
+After a locally handled tool reply, the service can retire one temporary provider session off the response path. It retains the cleanup receipt until a separate read confirms absence. A second simultaneous close runs inline. Shutdown joins the closer, and ordinary housekeeping can recover a failed close. Usage without a complete provider receipt remains reserved. [Connection and retry tests](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
+## 7 December · Travel cards and website lookup outcomes
+
+The typed and spoken hotel routes use the same Nuitée rates tool. A normal request and its stay details keep that source. A website lookup requires an explicit website request from the owner. The desktop reports the live or sandbox result from Nuitée and shows the sandbox hotel review in the originating reply. Flight cards use their originating reply or spoken caption group and keep their place when a supplier update arrives. A reopened justified review matches its saved reply or uses the recorded request time.
+
+A managed browser can return a readable report that documents a refused lookup. Such a refusal appears as a visible search failure on the original action card. The underlying browser report remains available as evidence.
+
+## 7 December · Hotel language and reply timing
+
+Free-form hotel requests and partial follow-ups use the configured text model and its hotel lookup function. The function's typed environment carries whether the user wants a rehearsal or real prices. An explicit shortcut with verified stay details can reuse them on the desk. When opened, turn details show the desk shortcut or the OpenAI session with its model, and the Nuitée lookup when it runs. OpenAI timing measures the submitted session work up to an observed result. The recorded Nuitée time covers the subsequent hotel lookup.
+
 ## 2 December · Word order and a change of destination
 
 For a standalone weather question, location, weather subject and date or range can appear in any order. A short follow-up may replace the location or the date of the immediately preceding weather exchange. The verified arguments are held in the scoped in-memory chat and checked against its last assistant operation. Another topic, chat, hidden context or expired session drops that shortcut. The normal OpenAI Sessions and Functions path handles broader natural language. Exact geographic identities take precedence over fuzzy district matches. Location ambiguity returns a choice. When the online geocoder cannot resolve a place, the desk can match public city aliases, coordinates and IANA zones in the GeoNames data shipped with the application. [Worldwide tests and source provenance](../../output/qa/2026-12-02-language-and-agenda/verification.md).
@@ -11,6 +37,8 @@ One explicit destination and a supported forecast range use the existing weather
 ## 1 December 2026 · Retained home and turn evidence
 
 The visible home is a single ongoing conversation when local history is enabled. Earlier turns can be paged by a cursor bound to that retained thread. The short-lived provider and login contexts still rotate on privacy, expiry or authority changes. Trace data is limited to observed steps, outcomes, safe source references and elapsed time. It follows the retained assistant message and is removed with it. Screen sharing and purchase authority are never recovered from a displayed message. [Acceptance](../../output/qa/2026-12-01-one-conversation/verification.md).
+
+An ordinary HTTP text send displays the user's bubble before the reply arrives. The returned receipt supplies its canonical timeline entry. When delivery is uncertain, the existing delivery check reuses the original operation key. When the desk refuses the send, the typed draft can be corrected in the composer.
 
 21 November 2026. Ordinary Sessions use `agent.text.format` with a JSON Schema for `delivery` and `message`. The same generated answer carries the text and its presentation cue. Only decoded message text appears in partial or final previews. The final application reply also exposes the bounded cue to the resident avatar. Locally authoritative tool results keep their own receipts. The existing provider, model, cost checks, and session lifecycle apply. [Official create reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/create) · [FYP verification](../../output/qa/2026-11-21-alice-expressive-conversation/verification.md).
 

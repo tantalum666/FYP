@@ -8,6 +8,7 @@ from dataclasses import replace
 
 from .application_runtime import read_regular
 from .browser_policy import digest
+from .browser_report import decode, failure as managed_query_failure  # noqa: F401
 from .calendar import iso
 from .commerce_quotes import read_quote
 from .flight_search import uses_flight_connector
@@ -207,6 +208,8 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
             receipt["report"] = receipt["quote"]["note"]
             if connector:
                 receipt["source"] = "kiwi_mcp"
+        else:
+            receipt.update(decode(result["report"]))
         write_file(directory, "receipt.json", encode(receipt).encode())
 
     def verify(self, request):
@@ -218,6 +221,7 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
         quote = None
         if request.get("quote_request"):
             quote = read_quote(request, evidence["report"], evidence["observed_at"])
+        original = {"report": quote["note"]} if quote else decode(evidence["report"])
         valid = (
             result["job_id"] == request["artifact_id"]
             and result["scope"] == self.scope
@@ -227,7 +231,8 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
             )
             and result["evidence_sha256"] == hashlib.sha256(evidence_raw).hexdigest()
             and result.get("quote") == quote
-            and result["report"] == (quote["note"] if quote else evidence["report"])
+            and result["report"] == original["report"]
+            and result.get("lookup") == original.get("lookup")
             and bool(result["report"].strip())
             and evidence["session_deleted"] is True
             and evidence["deletion_readback"] is True

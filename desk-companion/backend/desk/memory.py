@@ -290,7 +290,7 @@ class MemoryService:
         """Bounded recent prompt; query tools can search the complete active projection."""
         return self.active_facts()[:MAX_MODEL]
 
-    def create(self, body, key, origin="owner", note="", expires_at=None):
+    def create(self, body, key, origin="owner", note="", expires_at=None, *, authorize=None):
         text = MemoryText(body=body).body
         if origin not in ORIGINS:
             raise DomainError("TOOL_ARGUMENTS_INVALID", 422)
@@ -329,9 +329,10 @@ class MemoryService:
                 "expires_at": expiry,
             },
             apply,
+            authorize=authorize,
         )
 
-    def replace(self, memory_id, body, expected_version, key, origin="owner"):
+    def replace(self, memory_id, body, expected_version, key, origin="owner", *, authorize=None):
         text = MemoryText(body=body).body
         if origin not in ORIGINS:
             raise DomainError("TOOL_ARGUMENTS_INVALID", 422)
@@ -374,6 +375,7 @@ class MemoryService:
                 "origin": origin,
             },
             apply,
+            authorize=authorize,
         )
 
     def set_expiry(self, memory_id, expected_version, expires_at, key):
@@ -407,7 +409,7 @@ class MemoryService:
             apply,
         )
 
-    def delete(self, memory_id, expected_version, key):
+    def delete(self, memory_id, expected_version, key, *, authorize=None):
         def apply(conn):
             row = self._present(conn, memory_id)
             if row["version"] != expected_version:
@@ -442,6 +444,7 @@ class MemoryService:
             key,
             {"type": "memory_delete", "memory_id": memory_id, "expected_version": expected_version},
             apply,
+            authorize=authorize,
         )
         voice = getattr(self.runtime, "voice", None)
         result["live_voice_closed"] = bool(voice and voice.drop_live_session())
@@ -549,9 +552,9 @@ class MemoryService:
             apply,
         )
 
-    def export(self):
+    def export(self, conn=None):
         """Non-deleted facts and their correction history. Forgotten facts stay out."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             memories = [
                 {
                     "id": row["id"],

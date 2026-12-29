@@ -129,7 +129,7 @@ def test_live_records_only_completed_visible_captions_with_separate_consent(tmp_
     r.voice.config = VoiceConfig(
         "openai_live",
         OPENAI_LIVE_ENDPOINT,
-        "gpt-live-1.1",
+        "gpt-live-1.2",
         "fixture-key",
         "marin",
         backend_model="gpt-6.2-sol",
@@ -145,7 +145,7 @@ def test_live_records_only_completed_visible_captions_with_separate_consent(tmp_
             await provider_send(raw)
             item = json.loads(raw)
             if item["type"] == "session.start":
-                await p.queue.put({"type": "session.started", "session": {"model": "gpt-live-1.1"}})
+                await p.queue.put({"type": "session.started", "session": {"model": "gpt-live-1.2"}})
                 for role, words in (
                     ("input", "Read the "),
                     ("input", "blue map."),
