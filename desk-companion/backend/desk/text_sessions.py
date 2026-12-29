@@ -586,6 +586,8 @@ class TextSessions:
                         raise ValueError("Turn did not complete")
                     if turn["status"] == "completed":
                         text = api.answer(sid, turn_id, complete=True)
+                        if not text:
+                            text = api.recover_answer(sid, turn_id, check)
                         check()
                         if not text:
                             raise ValueError("Missing final answer")

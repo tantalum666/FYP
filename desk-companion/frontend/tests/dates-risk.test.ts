@@ -1,11 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DateTime } from "luxon";
-import { eventTime, occursOn, title } from "../src/dates.ts";
+import { eventClock, eventTime, occursOn, title } from "../src/dates.ts";
 import { lunarDate } from "../src/workspace/calendarExtras.ts";
 
 const zone = "Asia/Hong_Kong";
 const day = DateTime.fromISO("2026-10-02", { zone });
+
+test("an after-midnight pickup in Tokyo shows the previous evening in Hong Kong", () => {
+  const transfer = {
+    start: "2026-12-30T00:20:00+09:00",
+    end: "2026-12-30T00:55:00+09:00",
+    all_day: false,
+  } as never;
+  const local = eventClock(transfer, zone, "zh");
+  assert.equal(local.zone, "香港时间");
+  assert.match(local.date, /^2026年12月29日/);
+  assert.equal(local.time, "23:20 – 23:55");
+  const original = eventClock(transfer, "Asia/Tokyo", "en");
+  assert.match(original.date, /30 December 2026/);
+  assert.match(original.zone, /Japan/);
+  assert.equal(original.time, "00:20 – 00:55");
+});
 
 test("occursOn counts a cross-midnight overlap and excludes an end at local midnight", () => {
   const endsAtMidnight = {

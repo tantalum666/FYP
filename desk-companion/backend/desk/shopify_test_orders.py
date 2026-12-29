@@ -46,6 +46,9 @@ class ShopifyTestOrders(ChatReviews):
                 shop_id, choice.currency, choice.unit_minor
             ):
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            # Bind before the first external write. A timeout must leave a
+            # read-only way back to this exact tag and approved quantity.
+            guard(reserved=row["id"])
             if row["tag"] == tag:
                 row["draft_id"] = self.provider.create(row, guard)
                 self._save(row)

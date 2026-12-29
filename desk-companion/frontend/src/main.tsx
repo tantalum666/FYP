@@ -1,5 +1,6 @@
 import React from "react";
 import { isNative } from "./native";
+import { StartupRetry, startupStylesReady } from "./Startup";
 if (isNative) document.documentElement.classList.add("native-app");
 import ReactDOM from "react-dom/client";
 import "@fontsource-variable/inter";
@@ -12,6 +13,7 @@ import "./web-workspace.css";
 import "./conversation-workspace.css";
 import "./phone/phone.css";
 import "./companion/alice-home.css";
+import "./companion/conversation-layout.css";
 import "./workspace/workspace-frame.css";
 import "./workspace/workspace-pages.css";
 import "./workspace/workspace-secondary.css";
@@ -22,15 +24,17 @@ import { PhoneSync } from "./workspace/PhoneFeatures";
 import { PostureCaptureProvider } from "./workspace/posture/PostureCaptureContext";
 
 const PhoneApp = React.lazy(() =>
-  import("./phone/PhoneApp").then((module) => ({ default: module.PhoneApp })),
+  import("./phone/PhoneApp").then(
+    (module) => ({ default: module.PhoneApp }), () => ({ default: StartupRetry }),
+  ),
 );
 const isPhone =
   isNative || new URLSearchParams(location.search).get("surface") === "phone";
 
 const DeviceApp = React.lazy(() =>
-  import("./device/DeviceApp").then((module) => ({
-    default: module.DeviceApp,
-  })),
+  import("./device/DeviceApp").then(
+    (module) => ({ default: module.DeviceApp }), () => ({ default: StartupRetry }),
+  ),
 );
 const isDevice =
   new URLSearchParams(location.search).get("surface") === "device";
@@ -67,8 +71,7 @@ const CleanAvatar = React.lazy(() =>
   })),
 );
 
-const root = ReactDOM.createRoot(document.getElementById("root")!);
-root.render(
+const application = (
   <React.StrictMode>
     <NativeSetup>
       {isA1NativeReview ? (
@@ -139,6 +142,8 @@ root.render(
         </DraftGuardProvider></SharedAccess>
       )}
     </NativeSetup>
-  </React.StrictMode>,
+  </React.StrictMode>
 );
+const root = ReactDOM.createRoot(document.getElementById("root")!);
+void startupStylesReady().then(ready => root.render(ready ? application : <StartupRetry />));
 if (import.meta.hot) import.meta.hot.dispose(() => root.unmount());

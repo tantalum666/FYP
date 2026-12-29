@@ -133,13 +133,16 @@ class WakeListening:
         cue = voice.settings.wake_audio(settings, language, voice.config.model)
         # Same single-use ticket, session checks, expiry and call lock as
         # POST /voice/tickets. Only the normal voice handshake can spend it.
-        with contextlib.suppress(DomainError):
-            ticket = voice.ticket(principal)["ticket"]
+        try:
+            ticket = voice.ticket(principal, from_wake=True)["ticket"]
             return {
                 "voice_ticket": ticket,
                 **({"cue": base64.b64encode(cue).decode()} if cue else {}),
             }
-        return {}
+        except DomainError as error:
+            if error.code == "VOICE_BUSY":
+                return None
+            raise
 
     async def listen(self, socket, lease, principal, *, language=None):
         started = time.monotonic()
@@ -179,6 +182,11 @@ class WakeListening:
                 )
                 if word and not self.runtime.voice.active:
                     handoff = await asyncio.to_thread(self._handoff, principal, language)
+                    if handoff is None:
+                        # A peer has already received the greeting. A fresh
+                        # detection is required after its call, even if it drops.
+                        detector = None
+                        continue
                     if self.runtime.store.session_valid(principal.get("session")):
                         await socket.send_json({"type": "wake", "word": "Alice", **handoff})
                     break

@@ -1,5 +1,11 @@
 # Assistant permissions and action UX · Group 2
 
+## 29 December · Login and draft boundaries
+
+An owner login is required for private event detail, calendar and reminder changes, settings, record downloads and file import. A paired calendar view receives only allowed fields, including when viewed through chat. Newly created private proposals carry their origin in storage. Changing to a display or controller cannot reveal or authorize them. Existing controller drafts remain subject to their original rules. Review or retire older unclassified drafts before handing the service to a shared display.
+
+The shared client uses a login label to discard stale responses and unresolved input after a session change. The server checks the label when supplied. The label cannot authorize requests. Ordinary cookies, device scope and object checks still apply. Browser approval uses the current owner session, while interruption can discard an undelivered internal draft. [Role, cache and logout checks](../../output/qa/2026-12-29-alice-daily/verification.md#s1)
+
 ## 27 December 2026 · Bundled plan approval
 
 The new plan tool only previews. Even with Full access, scheduling the bundle, writing a typed preference and enabling ongoing checks require an owner action on the specific review. The server resolves the objects from that review. Changes to a task or a calendar entry invalidate an unsafe replacement. Approval never grants general shopping, booking, forwarding or payment permission. A checkout keeps its original approval boundary.

@@ -56,9 +56,9 @@ from .voice_credentials import openai_key
 from .workspace_data import is_quiet
 from .schemas import StrictModel
 from .store import DomainError, encode
-from . import approval_status, commerce_chat, google_refresh_chat, hkd, offer_review, quiet_chat, routine_chat
+from . import approval_status, commerce_chat, day_focus, google_refresh_chat, hkd, offer_review, quiet_chat, routine_chat
 from .commerce_review import language_for
-from .tool_policy import execute_tool, tool_visible
+from .tool_policy import execute_tool, private_draft_scope, tool_visible
 from .flight_booking import live_chat
 from .weather_conversation import answer_city_weather
 from .chat_attachments import ChatAttachments, FILE_POLICY, capability as attachment_capability
@@ -451,7 +451,12 @@ class TextAssistant:
         google_read = not selected_form and resume is None and google_refresh_chat.asks_last_refresh(payload.message)
         # Owner actions serialize their receipts. A local Google read must let a concurrent
         # forget finish before the readback rechecks its chat and current permission.
-        with self.runtime.owner_spend_scope(principal), measure_turn() as activity, nullcontext() if google_read else self.lock:
+        with (
+            self.runtime.owner_spend_scope(principal),
+            private_draft_scope(allow_memory),
+            measure_turn() as activity,
+            nullcontext() if google_read else self.lock,
+        ):
             reply = self._scoped_message(
                 payload,
                 key,
@@ -535,7 +540,10 @@ class TextAssistant:
             google_receipt = cached is not None and cached.get("kind") == google_refresh_chat.KIND
             if google_receipt:
                 chat_id = cached.get("conversation_id") or chat_id
-            status_chat = approval_status.cached_chat(cached, principal, payload) if status_ask else None
+            daily_receipt = cached is not None and cached.get("kind") == "day_focus"
+            if daily_receipt and not (allow_memory and self.runtime.personal_context.visible(principal)):
+                raise DomainError("PRIVATE_CONTEXT_HIDDEN", 403)
+            status_chat = approval_status.cached_chat(cached, principal, payload) if status_ask or daily_receipt else None
             chat_id = live_scope or status_chat or chat_id
             if (
                 payload.continue_home
@@ -571,7 +579,7 @@ class TextAssistant:
                     conversation = self.runtime.voice.conversations.open(
                         principal, revision, chat_id, task_id=payload.task_id, recover_review=True,
                     )
-                elif cached is None or resume is not None or status_ask:
+                elif cached is None or resume is not None or status_ask or daily_receipt:
                     from .flight_booking.checkout_source import old_results
 
                     # A pre-binding Kiwi job can open a fresh choice for its original login and task.
@@ -597,16 +605,32 @@ class TextAssistant:
         ):
             conversation.home_generation = history_stamp[0]
         admitted = None
-        if status_ask:
+        minutes = None
+        until = None
+        if (
+            conversation and not (status_ask or selected_form or resume or google_read)
+            and not (payload.task_id or payload.attachment_ids or payload.voice_steer
+                     or payload.shopping_review or payload.flight_review or conversation.attachment_ids)
+            and allow_memory and self.runtime.personal_context.visible(principal)
+        ):
+            if cached is not None and cached.get("kind") == "day_focus":
+                minutes = cached["minutes"]
+                until = cached.get("until")
+            elif cached is None:
+                minutes, until = day_focus.request_window(payload.message, conversation, self.store.clock())
+        if status_ask or minutes is not None:
             if cached is None and principal is not None:
                 work.check_other_continue(key, payload)
-            reply = approval_status.answer(self.runtime, payload, principal, conversation)
+            reply = (approval_status.answer(self.runtime, payload, principal, conversation)
+                     if status_ask else day_focus.answer(self.runtime, payload, principal, minutes, key, until=until))
             marker = cached or {}
             visible_work = allow_memory and principal and self.runtime.personal_context.visible(principal)
             if cached is None:
                 # Reserve the operation ID, but never replay a private price or an expired decision.
                 fingerprint = self._fingerprint(payload, allow_memory)
-                marker = approval_status.receipt(conversation if reply.get("approval_summary") else None)
+                marker = approval_status.receipt(conversation if reply.get("approval_summary") or minutes is not None else None)
+                if minutes is not None:
+                    marker.update(kind="day_focus", minutes=minutes, until=until)
                 if visible_work:
                     # Only the duration of the original local read belongs in this
                     # marker. Prices and pending decisions are reread on every call.
@@ -620,10 +644,19 @@ class TextAssistant:
                         current = self._lookup_reply(conn, key, fingerprint, payload.language)
                         approval_status.cached_chat(current, principal, payload)
                         marker = current
-            if visible_work and type(marker.get("elapsed_ms")) is int:
+            if visible_work and minutes is not None and not cached:
+                reply["turn_work"] = activity.snapshot()
+            elif visible_work and type(marker.get("elapsed_ms")) is int:
                 reply["turn_work"] = {"elapsed_ms": marker["elapsed_ms"], "steps": []}
             if summary := reply.get("approval_summary"):
                 remember_exchange(self.runtime, key, payload.message, summary, conversation=conversation)
+            if minutes is not None and not cached:
+                # Keep the follow-up window in this chat only. Do not copy titles
+                # or schedule details into the durable reply or model history.
+                brief = "已核对今日优先事项。" if payload.language == "zh" else "Reviewed today's priorities."
+                remember_exchange(self.runtime, key, payload.message, brief, conversation=conversation)
+                if conversation.items and conversation.items[-1].get("operation_id") == key:
+                    conversation.items[-1]["day_focus"] = {"minutes": minutes, "until": until}
             if conversation is not None:
                 reply["conversation_id"] = conversation.id
             return reply
@@ -874,7 +907,8 @@ class TextAssistant:
                     return cached
                 before = {row["id"] for row in self.runtime.assistant.audit.listing(100)}
                 reply = self.runtime.assistant.local_message(
-                    payload, key, allow_memory=allow_memory, conversation=conversation
+                    payload, key, allow_memory=allow_memory, conversation=conversation,
+                    owner=principal is None or principal.get("kind") == "owner",
                 )
                 if on_event is not None:
                     fresh = [
@@ -968,11 +1002,11 @@ class TextAssistant:
             authority = (
                 self.sessions.authority(principal, conversation, allow_memory) if official else None
             )
-            hidden = official and authority[1]
+            hidden = not allow_memory or (official and authority[1])
             context = {
                 "language": payload.language,
                 **(
-                    {"user_message": payload.message}
+                    {"user_message": payload.message, **({"memory": [], "turns": []} if not allow_memory else {})}
                     if hidden
                     else self.context(
                         payload.task_id,

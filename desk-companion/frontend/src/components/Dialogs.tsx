@@ -20,7 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { errorText, pendingWrite, write } from "../api";
-import { eventTime, inZone, locale, title } from "../dates";
+import { eventClock, inZone, locale, title } from "../dates";
 import { editable } from "../types";
 import type {
   EventColor,
@@ -748,6 +748,9 @@ export function EventDetail({
     [busy, setBusy] = useState(false),
     [error, setError] = useState<unknown>(null);
   const repeating = event.series_recurrence.frequency !== "none";
+  const clock = eventClock(event, zone, language);
+  const original = !event.all_day && event.timezone !== zone
+    ? eventClock(event, event.timezone, language) : null;
   async function action(kind: "delete" | "complete" | "reopen") {
     setBusy(true);
     setError(null);
@@ -777,19 +780,13 @@ export function EventDetail({
       <div className="event-detail">
         <div className={`detail-color ${event.color}`} />
         <h3>{title(event, language)}</h3>
-        <p>
-          {inZone(event.start, zone)
-            .setLocale(locale(language))
-            .toFormat("cccc, d LLLL yyyy")}
-        </p>
-        <p className="detail-time">
-          {eventTime(event, zone, language)}
-          {!event.all_day &&
-            inZone(event.start, zone).toISODate() !==
-              inZone(event.end, zone).toISODate() &&
-            ` · ${inZone(event.end, zone).toFormat("d LLL")}`}
-        </p>
-        <p className="form-note">{event.timezone}</p>
+        <p>{clock.date}</p>
+        <p className="detail-time">{clock.time}</p>
+        {!event.all_day && <p className="form-note">{clock.zone}</p>}
+        {original && <p className="form-note">
+          {t("Event time", "日程当地时间")} · {original.zone}<br />
+          {original.date} · {original.time}
+        </p>}
         {event.location && (
           <p className="detail-line">
             <MapPin size={16} />
@@ -1005,7 +1002,8 @@ export function ReminderDialog({
             {r.status === "snoozed"
               ? t("Snoozed until ", "延后至 ")
               : t("Due ", "提醒时间 ")}
-            {inZone(r.snooze_until ?? r.due_at, zone).toFormat("d LLL, HH:mm")}
+            {inZone(r.snooze_until ?? r.due_at, zone).setLocale(locale(language))
+              .toFormat(language === "zh" ? "M月d日 HH:mm" : "d LLL, HH:mm")}
           </p>
           <div>
             <button

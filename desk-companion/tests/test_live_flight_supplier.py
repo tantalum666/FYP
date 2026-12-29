@@ -173,7 +173,8 @@ class AgentLane:
 
 
 @pytest.fixture
-def setup(tmp_path):
+def setup(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     a = create_app(tmp_path, password="test", scheduler=False, clock=lambda: NOW)
     client = TestClient(a)
     h = {"X-Desk-Request": "1"}

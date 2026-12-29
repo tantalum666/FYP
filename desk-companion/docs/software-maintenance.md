@@ -1,5 +1,13 @@
 # Group 2 · Software maintenance contract
 
+## 29 December · Ownership of new behavior
+
+- `day_focus.py` uses the scoped day summary, existing task ordering and calendar coverage. The conversation retains a bounded time constraint. Rechecking a suggestion reads current business state. `DayFocus` only presents the result and navigates.
+- `personal_plans/agenda.py` calculates feasible alternatives. The existing plan service owns revision, approval, transactional updates and follow-up. The trip inventory service can reuse a valid batch without mutating older cards.
+- `browser_report.py` checks website outcomes at the shared receipt boundary. The Sessions adapter owns read-only output recovery. Voice playback and the avatar respond to the same audible signal.
+- The catalog adapter validates product and variant evidence. The catalog service serializes selection and rechecks both checkout routes. The original merchant adapter owns the final receipt. Login state, review and merchant authority are checked independently.
+- Export reads use one snapshot. The [recovery utility](../scripts/recover_business_backup.py) uses the same business allowlist and preview validator outside the live service. [Result checks](../../output/qa/2026-12-29-alice-daily/verification.md#s2)
+
 ## 17 November conversation-to-browser ownership
 
 `browser_research.py` translates reviewable tool drafts into existing JobService work and projects independently reopened results. AssistantService owns the same proposal lock/expiry/decision receipt; JobService retains all queue, hash/version, owner/session/provider and cancellation checks. BrowserResearchReview is a small shared component; AssistantPanel reuses existing activity reads and pending-write recovery. No second planner, queue, transcript database or polling loop.

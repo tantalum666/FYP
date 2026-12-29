@@ -93,6 +93,12 @@ class RevisedSandboxFare(DomainError):
         self.offer = offer
 
 
+def matches_payment(intent, total):
+    """Some public views omit settlement details. Never ignore contradictory amounts."""
+    field = {"requires_capture": "amount_capturable", "succeeded": "amount_received"}.get(intent.get("status"))
+    return bool(field) and (field not in intent or type(intent[field]) is int and intent[field] == total)
+
+
 def order_reference(booking):
     order = booking.get("order") or {}
     reference = order.get("reference") if isinstance(order, dict) else None
@@ -340,6 +346,8 @@ class NuiteeSandbox(NuiteeFlightRates):
         if (
             data.get("livemode") is not False
             or data.get("id") != ref
+            or not isinstance(data.get("status"), str)
+            or not data["status"]
             or type(data.get("amount")) is not int
             or data["amount"] < 0
             or not isinstance(data.get("currency"), str)

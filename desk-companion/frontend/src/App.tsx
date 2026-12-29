@@ -41,6 +41,7 @@ import {
 } from "./components/Dialogs";
 import { useDraftState } from "./components/DraftGuard";
 import { MemoryPanel } from "./workspace/MemoryPanel";
+import { interfaceLanguage } from "./interfaceLanguage";
 import { useDeskInbox } from "./workspace/useDeskInbox";
 import { WorkspaceNav, destinations as nav } from "./workspace/WorkspaceNav";
 import { PersonaPanel } from "./workspace/PersonaPanel";
@@ -68,7 +69,7 @@ export function App() {
   const draftState = useDraftState();
   const [leavePage, setLeavePage] = useState<{page: Page; itemId?: string} | null>(null);
   const [language, setLanguageState] = useState<Language>(() =>
-    localStorage.getItem("desk.language") === "zh" ? "zh" : "en",
+    interfaceLanguage(),
   );
   const t: Translate = useCallback(
     (en, zh) => (language === "en" ? en : zh),

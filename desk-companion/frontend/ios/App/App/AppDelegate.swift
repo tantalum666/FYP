@@ -140,6 +140,11 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         let server = origin
         let path = call.getString("path") ?? ""
         let method = call.getString("method") ?? "GET"
+        func tooLarge() {
+            guard path.hasPrefix("/exchange/") else { call.reject("Desk transfer too large"); return }
+            let body = Data(#"{"error":{"code":"NATIVE_FILE_TOO_LARGE"}}"#.utf8)
+            call.resolve(["status": 413, "bodyBase64": body.base64EncodedString(), "contentType": "application/json"])
+        }
         guard !server.isEmpty, path.hasPrefix("/"), !path.hasPrefix("//"), !path.contains(".."), !path.contains("://"), ["GET", "POST", "DELETE"].contains(method), let url = URL(string: server + "/api" + path) else { call.reject("Invalid desk request"); return }
         var request = URLRequest(url: url); request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -147,13 +152,13 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         request.setValue("1", forHTTPHeaderField: "X-Desk-Native")
         if let token = token(server) { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
         for (name, value) in call.getObject("headers") ?? [:] {
-            if ["x-operation-id", "x-desk-share", "x-desk-wake-audio"].contains(name.lowercased()), let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
+            if ["x-operation-id", "x-desk-share", "x-desk-wake-audio", "x-desk-login"].contains(name.lowercased()), let value = value as? String { request.setValue(value, forHTTPHeaderField: name) }
             if name.lowercased() == "prefer", (value as? String)?.lowercased() == "respond-async" {
                 request.setValue("respond-async", forHTTPHeaderField: "Prefer")
             }
         }
         if let body = call.getString("body") {
-            guard body.utf8.count <= 5_000_000 else { call.reject("Request too large"); return }
+            guard body.utf8.count <= 5_000_000 else { tooLarge(); return }
             request.httpBody = body.data(using: .utf8)
         }
         let extendedPaths = [
@@ -170,7 +175,8 @@ class DeskNativePlugin: CAPPlugin, CAPBridgedPlugin, URLSessionTaskDelegate {
         let transport = ((method == "POST" && (ownerControl || extended)) || receiptRead || merchantQuote) ? extendedSession : session
         if method == "POST" && ownerControl { request.timeoutInterval = 30 }
         transport.dataTask(with: request) { [weak self] data, response, error in
-            guard let self, let data, let response = response as? HTTPURLResponse, error == nil, data.count <= 8_000_000 else { call.reject("Desk connection failed"); return }
+            guard let self, self.origin == server, let data, let response = response as? HTTPURLResponse, error == nil else { call.reject("Desk connection failed"); return }
+            guard data.count <= 8_000_000 else { tooLarge(); return }
             if response.statusCode == 401 && method == "GET" { DeskPhoneFeatures.clear() }
             var returnedData = data
             if path == "/pairing/claim", response.statusCode == 200, var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let token = object.removeValue(forKey: "token") as? String {

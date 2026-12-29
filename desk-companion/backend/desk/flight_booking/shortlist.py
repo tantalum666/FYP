@@ -195,7 +195,10 @@ def _pick(text, number, pin, conversational):
 
 
 def plain_offer_selection(words):
-    command = _command(words, conversational=True)
+    # Only remove affirmative lead-ins. A correction or a condition must
+    # still match the entire selection, never just an ordinal inside it.
+    request = re.sub(r"^(?:那就|就|那)[,， ]*(?=(?:[帮幫]我)?[买買订訂选選要])", "", words)
+    command = _command(request.replace("幫我", "帮我"), conversational=True)
     if command and command.action == "pick" and command.list_number is None and not command.check_calendar and command.max_hkd is None:
         return command.choice
     return None

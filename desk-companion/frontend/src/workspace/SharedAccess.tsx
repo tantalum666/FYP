@@ -1,13 +1,15 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { ArrowRight, LockKeyhole } from "lucide-react";
-import { ApiError, request } from "../api";
-import { apiOrigin, isNative } from "../native";
+import { ApiError, bindSharedLogin, request } from "../api";
+import { interfaceLanguage } from "../interfaceLanguage";
+import { apiOrigin, isNative, native } from "../native";
 import type { Session, Translate } from "../types";
 import "./shared-access.css";
 
 type DeskMode = {
   shared_service?: boolean;
+  login_tag?: string;
   test_card_origin?: string | null;
   signed_in?: boolean;
 };
@@ -36,12 +38,9 @@ export function SharedAccess({ children }: { children: ReactNode }) {
   >(origin.startsWith("https://") ? "opening" : "local");
   const [mode, setMode] = useState<DeskMode | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [lang, setLang] = useState(() => {
-    const value =
-      new URLSearchParams(location.search).get("lang") ??
-      localStorage.getItem("desk.language");
-    return value === "en" ? "en" : "zh";
-  });
+  const [lang, setLang] = useState(() => interfaceLanguage("zh"));
+  const languageKey = new URLSearchParams(location.search).get("surface") === "device"
+    ? "desk.device.language.v1" : "desk.language";
   const t: Translate = (en, zh) => (lang === "zh" ? zh : en);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -61,10 +60,9 @@ export function SharedAccess({ children }: { children: ReactNode }) {
         if (!active) return;
         if (!next.shared_service) return setState("local");
         document.title = "Alice";
+        bindSharedLogin(next.signed_in ? next.login_tag : undefined);
         setMode(next);
-        localStorage.setItem("desk.language", lang);
-        if (new URLSearchParams(location.search).get("surface") === "device")
-          localStorage.setItem("desk.device.language.v1", lang);
+        localStorage.setItem(languageKey, lang);
         setState(next.signed_in ? "ready" : "locked");
       } catch {
         if (active) setState("offline");
@@ -77,13 +75,30 @@ export function SharedAccess({ children }: { children: ReactNode }) {
   }, [attempt, origin]);
   useEffect(() => {
     if (!mode) return;
-    const lock = () => setState("locked");
+    const lock = () => {
+      bindSharedLogin();
+      setLang(interfaceLanguage("zh"));
+      setState("locked");
+      if (isNative) void native.clearPhone().catch(() => {});
+    };
+    // A browser cookie is shared across tabs, sessionStorage is not. Only
+    // announce explicit sign-out. No login token or personal data is broadcast.
+    const channel = !isNative && typeof BroadcastChannel !== "undefined"
+      ? new BroadcastChannel("alice.shared-session")
+      : null;
+    if (channel) channel.onmessage = (event) => {
+      if (event.data === "signed_out") lock();
+    };
     const changed = (event: Event) => {
-      if ((event as CustomEvent).detail?.reason === "signed_out") lock();
+      if ((event as CustomEvent).detail?.reason === "signed_out") {
+        channel?.postMessage("signed_out");
+        lock();
+      }
     };
     window.addEventListener("desk:auth-required", lock);
     window.addEventListener("desk:session", changed);
     return () => {
+      channel?.close();
       window.removeEventListener("desk:auth-required", lock);
       window.removeEventListener("desk:session", changed);
     };
@@ -101,9 +116,10 @@ export function SharedAccess({ children }: { children: ReactNode }) {
         method: "POST",
         body: JSON.stringify({ username: "owner", password }),
       });
-      const session = await request<Session>("/session");
+      const session = await request<Session & {login_tag?:string}>("/session");
       if (session.principal?.kind !== "owner")
         throw new Error("No owner session");
+      bindSharedLogin(session.login_tag);
       setState("ready");
     } catch (e) {
       setError(
@@ -138,11 +154,7 @@ export function SharedAccess({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => {
               const next = lang === "zh" ? "en" : "zh";
-              localStorage.setItem("desk.language", next);
-              if (
-                new URLSearchParams(location.search).get("surface") === "device"
-              )
-                localStorage.setItem("desk.device.language.v1", next);
+              localStorage.setItem(languageKey, next);
               setLang(next);
             }}
           >

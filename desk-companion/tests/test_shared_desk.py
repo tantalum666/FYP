@@ -89,6 +89,24 @@ def claim(item):
     return {k: item[k] for k in ("id", "source", "version")}
 
 
+def test_rejected_test_merchant_retires_the_pending_handoff(enabled, agency, monkeypatch):  # noqa: F811
+    from desk.store import DomainError
+
+    original, path, approval, air, merchant, _ = agency
+    phone = login(original.app)
+    item, = phone.get(ORDERS).json()["reviews"]
+
+    def expired():
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+
+    monkeypatch.setattr(merchant, "stripe", expired)
+    reply = original.post(path + "/agency-test-purchase", json=approval)
+    assert reply.status_code == 503
+    assert not phone.get(ORDERS).json()["reviews"]
+    assert phone.post(RESUME, json=claim(item)).status_code == 409
+    assert not merchant.writes and not air.prebooks and not air.orders
+
+
 def test_flight_handoff_revokes_stale_form_and_shares_only_readback(enabled, agency):  # noqa: F811
     original_client, path, approval, air, merchant, connect = agency
     phone = login(original_client.app)
@@ -380,6 +398,35 @@ def test_name_handoff_is_page_opted_single_use_and_never_starts_a_call(enabled, 
     rt.store.logout(owner["session"])
     with pytest.raises(DomainError):
         rt.voice.consume(late["voice_ticket"])
+
+
+@pytest.mark.parametrize("lost", ["closed", "logged_out"])
+def test_shared_name_has_one_greeting_and_an_abandoned_claim_releases(enabled, tmp_path, lost):
+    from desk.store import DomainError
+
+    rt = create_app(tmp_path, password="fixture", scheduler=False).state.runtime
+    rt.voice.config.provider = "openai_live"
+    rt.voice.config.valid = lambda: True
+    rt.voice.settings.wake_audio = lambda *args: b"test-cue"
+    owners = [{"kind": "owner", "id": "owner", "session": rt.store.create_owner_session()}
+              for _ in range(2)]
+    with ThreadPoolExecutor(2) as pool:
+        replies = list(pool.map(lambda p: rt.wake._handoff(p, "zh"), owners))
+    assert sum(bool(r and r.get("cue")) for r in replies) == 1
+    assert len(rt.voice.tickets) == 1 and not rt.voice.active
+    winner = 0 if replies[0] else 1
+    token = replies[winner]["voice_ticket"]
+    if lost == "closed":
+        rt.voice.wake_handoff = (rt.voice.wake_handoff[0], 0)
+    else:
+        rt.store.logout(owners[winner]["session"])
+    other = owners[1 - winner]
+    replacement = rt.wake._handoff(other, "zh")
+    assert replacement and replacement["voice_ticket"] != token
+    with pytest.raises(DomainError):
+        rt.voice.consume(token)
+    assert rt.voice.consume(replacement["voice_ticket"]) == other
+    assert not rt.voice.tickets and rt.voice.active
 
 
 def test_hotel_stale_initiator_blocked_and_lost_card_step_cannot_move_again(enabled, tmp_path):

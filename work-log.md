@@ -1,6 +1,6 @@
 # Group 2 Work Log
 
-Updated 28 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
+Updated 29 December 2026. See the [handoff](handoff.md) for the current state. Pre-pivot Senplate entries are preserved in [the archive](archive/senplate/work-log.md).
 
 ## 2026-09-25 智能工作台／AI电子日历转向研究
 
@@ -1658,3 +1658,21 @@ The final normal call used one keyword and one real A3 connection. It retained t
 两个 Python 环境各通过 20 项检查，交接表的 216 种三行状态组合符合预期。八个目录位置可恢复到同一目标。重开会扣回，暂停项不能直接继续，开工范围可识别删项，双目录核对不要求复制私有说明。[本轮 QA 与回退](output/qa/2026-12-29-fyp-workflow/verification.md) · [旧交接](output/qa/2026-12-29-fyp-workflow/handoff-HISTORICAL.md)
 
 实体 Pi 与 iPhone 联测仍待设备条件，自动红灯调查保持暂缓。未改变 Alice 功能或运行版本。工作流效果待接下来三项开发任务观察，尚未计入样本。
+
+## 2026-12-29 · Alice 日常执行、语音和跨设备体验
+
+新一轮按 [#222](https://github.com/tantalum666/FYP/pull/222) 的流程建立固定的 26 项用户验收。基线 `c6c492b4`，独立分支 `codex/alice-daily-20261229`。第一份应用提交 [1fa93777](https://github.com/tantalum666/FYP/commit/1fa93777a4454208baf420957adf1b8ccf7df719) 处理会话恢复、日常安排、偏好、机酒、商品、声音图像、角色权限和备份。最终应用 [23df9b9e](https://github.com/tantalum666/FYP/commit/23df9b9e0b2fc6cbbdc7376a11ce6179dc0a1ab7) 修复首屏资源失败、对话按钮位移和键盘触控范围。后续交接提交不改变应用。详见[逐项验证](output/qa/2026-12-29-alice-daily/verification.md)和[产品行为](product.md)。
+
+**核心行为**　本人可先问当日建议，再缩短时长、勾选步骤或改期。项目放不下会给出可行试排，已开始日程和勾选保留。送礼不套用个人尺码。旅程可重查遗漏来源。浏览失败在对话中明确，两个邮件草稿可同时编辑。录音回放验证应声与打断，iOS 模拟器和浏览器实测输入、切后台、跨页和恢复。修复了配对角色不应看到的私人资料和同价换款的确认问题。新自动快照只能经离线提取及业务预览恢复，不能当线上工作库启动。
+
+**核查**　在受控账号、协议替身和原虚拟机上实测接手、断网、重启、迟到回包和未知交易。匿名公开目录实查与原开发店、Nuitée、Stripe 测试记录只读复核分开进行。没有发起新的外部交易。RC5 完整 3,938 项，RC6 变动相关 303 项，RC7 一次界面间距回归已定位，RC9 相关界面 18 项和前端 481 项通过。各阶段没有相加计分。运行类型检查、构建、Ruff、素材核验和 Gitleaks，未运行 GitHub Actions。
+
+**版本与保留项**　候选仅用于本机隔离版和 iOS 模拟器。日常 Mac `4afc12d8` 与常在线服务 `39f19ab5` 本轮再次核对，实体 Pi 最近历史版本 `949d76df`。未合并、部署或替换实体设备。独立组员审阅待办。本人设备联测及授权条件见 [H1](output/qa/2026-12-29-alice-daily/verification.md#h1)。原临时代理测试收款从 2027-01-03 UTC 起停止新扣款。
+
+**分支回执**　[草稿 #223](https://github.com/tantalum666/FYP/pull/223) 已在 #222 的 `c6c492b4` 上建立。创建时 PR 与远端分支均读回 `55417387`，应用提交为 `23df9b9e`，后续只补交接。固定范围 25/26，当前可执行 25/25，唯一受阻项 H1。按记录中的 18 个文件复现 258 项通过、无跳过。未独立人审、未合并、未部署。
+
+工作流观察 1/3　已确认要求被迫重述 0 次。首次交付由助手按公开步骤和本机入口复现，本人能否在首次体验复现仍未知。无新目的整套重跑 0 次。误恢复暂停项 0 次。
+
+## 2026-12-29 · Alice 全量开放分支评审与两处服务更新
+
+按本轮明示委托，检查并修复 GitHub 现有 #213 至 #223 共 11 份开放 PR，完整合并后再更新 Mac 和独立服务。当前维护树自 284bbae8 切出 `codex/alice-release-20261229`。查到新航班收款可用性和旧商户关联问题。修复已知过期凭据仍显示可付款、错误配置影响整个工作区，给新航班提供独立测试商户绑定。保留历史订单、账号、价格及旧审批范围。Git 差异、原数据库副本回退、3,953 项合并前检查、前端和额外故障回归见[本轮记录](output/qa/2026-12-29-alice-release/verification.md)。原实机范围保留在[先前联测条件](output/qa/2026-12-29-alice-daily/verification.md#h1)。

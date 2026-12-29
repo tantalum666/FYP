@@ -126,6 +126,8 @@ def assistant_routes(runtime, authenticated, operation_id):
 
     @router.get("/proposals")
     def proposals(request: Request, principal=Depends(authenticated)):
+        if principal["kind"] == "display":
+            return {"proposals": []}
         principal = {**principal, "session": request.cookies.get("desk_companion_session")}
         proposals = visible_proposals(
             runtime.assistant.proposals(allow_memory=principal["kind"] == "owner"), principal
@@ -152,6 +154,8 @@ def assistant_routes(runtime, authenticated, operation_id):
         key=Depends(operation_id),
         principal=Depends(authenticated),
     ):
+        if principal["kind"] == "display":
+            raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
         principal = {**principal, "session": request.cookies.get("desk_companion_session")}
         if (
             proposal_kind(runtime, proposal_id)

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { request } from "../api";
+import { ApiError, request } from "../api";
 import type { Translate } from "../types";
 import { formatCurrencyMinor, hkd } from "./commercePresentation";
 import { ShopifyTestGuide } from "./ShopifyTestCheckout";
 import { ContinuedCheckout, PendingCheckout, type Continued, type ReviewOffer } from "./CheckoutHandoff";
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
+import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
 type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel";
@@ -19,6 +20,8 @@ interface Purchase {
   currency: string;
   approved_minor: number | null;
   charged_minor: number | null;
+  payment_basis?: "captured" | "intent_and_booking";
+  amount_received_minor?: number;
   held_minor: number | null;
   net_minor?: number | null;
   refund_minor?: number | null;
@@ -45,6 +48,7 @@ type Leg = {
   arrives: string;
 };
 interface Detail extends Purchase {
+  itinerary_calendar?: ItineraryCalendar;
   test_checkout_url?: string;
   room?: string;
   confirmation?: string;
@@ -154,15 +158,19 @@ function Receipt({
   t,
   verify,
   busy,
+  verificationFailed,
   startManaged,
   rememberManaged,
+  onOpenCalendar,
 }: {
   purchase: Detail;
   t: Translate;
   verify: () => void;
   busy: boolean;
+  verificationFailed: boolean;
   startManaged:boolean;
   rememberManaged:(value:boolean)=>void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
 }) {
   const [manage,setManage]=useState(startManaged);
   const [order,setOrder]=useState<LiveCheckout|null>(null);
@@ -180,7 +188,7 @@ function Receipt({
     return <article className="purchase-detail">
       <button className="text-button" type="button" onClick={()=>{rememberManaged(false);setManage(false);setOrder(null);verify();}}>
         {t("Back to receipt","返回购买收据")}</button>
-      {order?<LiveFlightCheckout view={order} chat={p.review_conversation} t={t}
+      {order?<LiveFlightCheckout view={order} chat={p.review_conversation} t={t} onOpenCalendar={onOpenCalendar}
         onUpdate={(chat,latest)=>{if(chat===p.review_conversation && latest.id===p.id)setOrder(latest);}}/>:
         <p role="status">{unavailable?t("The original booking could not be verified.","暂未核实原预订。"):t("Opening the original booking…","正在打开原预订…")}</p>}
     </article>;
@@ -188,6 +196,11 @@ function Receipt({
   const holders = new Map(
     p.ticket_holders?.map((h) => [h.ticket_number, h.name]),
   );
+  const hotel = p.source === "hotel";
+  const received = hotel && p.payment_basis === "captured" && p.amount_received_minor != null;
+  const paidLabel = hotel
+    ? received ? t("Amount received", "测试实收金额") : t("Test payment total", "测试付款金额")
+    : p.source === "shopify" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款");
   const fields: [string, string | undefined][] = [
     [
       t("Merchant", "商户"),
@@ -205,7 +218,7 @@ function Receipt({
     [t("Guests", "入住人数"), p.source === "hotel" && p.adults ? String(p.adults) : undefined],
     [t("Hotel confirmation", "酒店确认码"), p.confirmation ?? undefined],
     [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
-    [p.source === "shopify" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款"), money(p.charged_minor, p.currency)],
+    [paidLabel, money(received ? p.amount_received_minor : p.charged_minor, p.currency)],
     [t("Delivery", "运费"), money(p.shipping_minor, p.currency)],
     [t("Settled refund", "已退金额"), money(p.refund_minor, p.currency)],
     [
@@ -231,7 +244,10 @@ function Receipt({
         <p role="status">{t("Check the original payment on the device where you started it. Avoid placing another order.",
           "请先在发起付款的设备上核对原订单，暂时不要重新下单。")}</p>
       )}
-      <p>{p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}</p>
+      <p>
+        {verificationFailed && t("Previous record · ", "上次记录 · ")}
+        {p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}
+      </p>
       {p.items?.length ? (
         <ul>
           {p.items.map((item) => (
@@ -251,6 +267,12 @@ function Receipt({
           ),
         )}
       </dl>
+      {hotel && p.status === "hotel_paid" && !received && !verificationFailed && (
+        <small>{t(
+          "The payment and booking totals match. The processor did not report a separate amount received.",
+          "付款金额与订房总额一致。支付方未单独返回实收金额。",
+        )}</small>
+      )}
       {!!p.ticket_numbers?.length && (
         <div className="purchase-ticket-numbers">
           <b>{p.airline_cancel_stage?t("Original e-ticket numbers", "原电子客票号"):t("E-ticket numbers", "电子客票号")}</b>
@@ -284,6 +306,9 @@ function Receipt({
           </details>
         ) : null,
       )}
+      {p.itinerary_calendar?.state === "saved" && (
+        <TicketCalendar value={p.itinerary_calendar} t={t} busy={busy} open={onOpenCalendar} />
+      )}
       {p.can_verify && (
         <button
           className="secondary"
@@ -306,10 +331,11 @@ function Receipt({
         </> : !busy && <p>{t("Verify the original draft to resume test checkout.",
           "核验原单后，可以继续未完成的测试付款。")}</p>
       )}
-      {p.review_conversation && <button type="button" className="secondary" disabled={busy} onClick={()=>{rememberManaged(true);setManage(true);}}>
+      {p.review_conversation && !verificationFailed && <button type="button" className="secondary" disabled={busy} onClick={()=>{rememberManaged(true);setManage(true);}}>
         {t("Manage this test booking","管理这张测试机票")}</button>}
       <small>
-        {p.verified_at
+        {verificationFailed ? t("The current status is unknown. Check the original before trying again.",
+          "当前状态待确认，请先核对原单，避免重复提交。") : p.verified_at
           ? t("Verified with the original providers", "已从原商户核验")
           : t("Saved purchase record", "已保存的交易记录")}
       </small>
@@ -323,12 +349,14 @@ export function PurchaseHistory({
   initial,
   onRepeat,
   focus,
+  onOpenCalendar,
 }: {
   t: Translate;
   task?: string;
   initial: PurchaseFilter;
   onRepeat: (id:string) => void;
   focus:RefObject<PurchaseFocus|null>;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
 }) {
   const [filter, setFilter] = useState(() => {
     const saved = focus.current;
@@ -434,7 +462,7 @@ export function PurchaseHistory({
     if(!verify&&!restoring)focus.current={source:p.source,id:p.id,task,filter,manage:false};
     const ctl = start();
     if (!verify) setSelected(null);
-    else clearInvoice();
+    else setSelected(old => old && { ...old, test_checkout_url: undefined, verified_at: null });
     try {
       const { test_checkout_url, ...detail } = await request<Detail>(
         "/assistant/purchases/" +
@@ -458,19 +486,18 @@ export function PurchaseHistory({
             ),
           }));
       }
-    } catch {
-      if (!ctl.signal.aborted)
-        setError(
-          verify
-            ? t(
-                "The original provider could not verify this record yet.",
-                "暂未取得原商户的最新回执。",
-              )
-            : t(
-                "This purchase is no longer available.",
-                "这条购买记录暂时不可用。",
-              ),
-        );
+    } catch (cause) {
+      if (ctl.signal.aborted) return;
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+        focus.current = null;
+        setSelected(null);
+        setPage({ purchases: [], next: null });
+      }
+      setError(
+        verify
+          ? t("The original provider could not verify this record yet.", "暂未取得原商户的最新回执。")
+          : t("This purchase is no longer available.", "这条购买记录暂时不可用。"),
+      );
     } finally {
       if (!ctl.signal.aborted) setBusy(false);
     }
@@ -488,9 +515,19 @@ export function PurchaseHistory({
         focus.current={source:next.source,id:next.id,task,filter,manage:false,continuation:next};
         setContinued(next);
       }
-    } catch {
-      if (!ctl.signal.aborted) setError(t("This review changed. Check the list before proceeding.",
-        "这份报价已变化或已在其他设备接续，请先刷新订单。"));
+    } catch (cause) {
+      if (ctl.signal.aborted) return;
+      // The claim may have committed elsewhere. A retry reloads the list,
+      // never the old claim or payment request.
+      setPage(old => ({
+        ...old,
+        reviews: old.reviews?.filter(item => item.id !== review.id || item.source !== review.source),
+      }));
+      setError(cause instanceof ApiError && cause.status === 409
+        ? t("This review moved or changed. Refresh purchases to see the current offer.",
+            "这份报价已变化或已在其他设备接续，请刷新订单。")
+        : t("I couldn’t verify the handoff. Refresh purchases before continuing.",
+            "暂未确认接续结果，请刷新订单查看。"));
     } finally {
       if (!ctl.signal.aborted) setBusy(false);
     }
@@ -501,7 +538,7 @@ export function PurchaseHistory({
       aria-label={t("Purchase history", "购买记录")}
     >
       <h3>{t("Purchase history", "购买记录")}</h3>
-      {continued ? <ContinuedCheckout item={continued} t={t} onReturn={()=>{
+      {continued ? <ContinuedCheckout item={continued} t={t} onOpenCalendar={onOpenCalendar} onReturn={()=>{
         focus.current=null;
         setContinued(null);
         setReload(n=>n+1);
@@ -523,13 +560,15 @@ export function PurchaseHistory({
           <Receipt
             key={selected.source + "/" + selected.id}
             purchase={selected}
+            onOpenCalendar={onOpenCalendar}
             t={t}
             startManaged={focus.current?.id===selected.id && focus.current.manage}
             rememberManaged={value=>{if(focus.current?.id===selected.id)focus.current.manage=value;}}
             verify={() => void open(selected, true)}
             busy={busy}
+            verificationFailed={Boolean(error)}
           />
-          {selected.can_repeat && <button className="secondary" type="button" disabled={busy}
+          {selected.can_repeat && !error && <button className="secondary" type="button" disabled={busy}
             onClick={()=>onRepeat(selected.id)}>
             {t("Price this basket again", "按原清单重新核价")}
           </button>}
@@ -613,7 +652,7 @@ export function PurchaseHistory({
               selected ? void open(selected, true) : setReload((n) => n + 1)
             }
           >
-            {t("Retry", "重试")}
+            {selected ? t("Retry", "重试") : t("Refresh purchases", "刷新订单")}
           </button>
         </p>
       )}

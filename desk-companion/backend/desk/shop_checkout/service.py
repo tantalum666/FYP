@@ -128,7 +128,9 @@ class ShopOrders(ChatReviews):
         self.enabled = bool(config or new_store)
         # The legacy merchant can still settle old receipts and enrolled flight
         # payments. Never switch a Shopify purchase to it on an enrolment error.
-        self.shopify_only = bool(os.getenv("DESK_SHOPIFY_DEV_PROFILE"))
+        # Catalog search needs no dev store. A flight settlement account alone
+        # must never enrol this desk in the earlier test shop.
+        self.shopify_only = not config or bool(os.getenv("DESK_SHOPIFY_DEV_PROFILE"))
 
     @property
     def accepts_new_baskets(self):

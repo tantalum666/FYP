@@ -13,9 +13,9 @@ class MailboxBackup:
     def __init__(self, store):
         self.store = store
 
-    def export(self) -> dict:
+    def export(self, conn=None) -> dict:
         """Durable offline ingest state. No message body, snippet, or credential."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             connections = [
                 {
                     "id": row["id"],

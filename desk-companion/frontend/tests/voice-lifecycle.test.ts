@@ -298,6 +298,27 @@ test("provider completion waits for local playback drain; interrupt drops queued
   assert.equal(f.events.filter((e) => e.type === "turn_complete").length, 1);
 });
 
+test("a listening interruption drops in-flight speech without a second voice connection", async (t) => {
+  const f = setup(t);
+  await f.start();
+  const socket = f.sockets[0];
+  socket.emit({ type: "ready", continuous: true });
+  const packet = { type: "audio", audio: "AAAAAA==", sample_rate: 24000 };
+  socket.emit(packet);
+  f.audio.interrupt(true);
+  socket.emit(packet);
+  socket.emit({ type: "transcript", role: "assistant", text: "superseded" });
+  assert.equal(f.sources.length, 1);
+  assert.equal(f.sources[0].onended, null);
+  assert.deepEqual(socket.sent.at(-1), { type: "interrupt", continue_listening: true });
+  assert.ok(!f.events.some(event => event.text === "superseded"));
+  socket.emit({ type: "interrupted" });
+  socket.emit(packet);
+  assert.equal(f.sources.length, 2);
+  assert.equal(f.sockets.length, 1);
+  assert.equal(f.calls.tracksStopped, 0);
+});
+
 test("a fast provider can queue a complete meeting answer; excessive backlog fails explicitly", async (t) => {
   const f = setup(t);
   await f.start();

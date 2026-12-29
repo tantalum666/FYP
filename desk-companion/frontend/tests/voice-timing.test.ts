@@ -121,6 +121,17 @@ test("packet jitter is absorbed in contiguous audio instead of repeated tiny gap
   assert.throws(() => schedule.reserve(20, 31), /AUDIO_CONNECTION_SLOW/);
 });
 
+test("complete wake clips play immediately and leave streamed speech buffered", () => {
+  for (const replyAt of [0.1, 0.55, 3.4]) {
+    const queue = new PlaybackSchedule();
+    assert.equal(queue.reserve(0, 0.58, true), 0);
+    const first = queue.reserve(replyAt, 0.04);
+    assert.ok(first >= 0.58 && first - replyAt >= 0.159);
+    assert.equal(queue.reserve(replyAt + 0.04, 0.04), first + 0.04);
+    assert.equal(queue.rebuffers, 0);
+  }
+});
+
 test("playback absorbs clustered packets and keeps adaptive buffering bounded", () => {
   const schedule = new PlaybackSchedule();
   let end = 0;

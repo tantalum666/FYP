@@ -9,6 +9,16 @@ import {
   type ConversationTurn,
 } from "../src/workspace/conversationTranscript.ts";
 
+test("the home preview survives saving the latest answer but never surfaces an older private turn", () => {
+  const local: ConversationTurn = { role: "assistant", id: "earlier", body: "Previous day" };
+  const reply: ConversationTurn = { role: "assistant", id: "new", body: "Fresh answer" };
+  const current = [local, reply];
+  const combined = withSavedTurns([reply], current);
+  assert.equal(latestAssistantReply(combined, current), reply.body);
+  assert.equal(latestAssistantReply(combined, []), "");
+  assert.equal(latestAssistantReply(combined, [local]), "");
+});
+
 test("restoring Shopify after a flight request never moves the old offer below the trip", () => {
   const history: ConversationTurn[] = [
     { id: "q", role: "user", body: "查两件白色 XL T 恤" },

@@ -4,6 +4,7 @@ import json
 from urllib.parse import urlsplit
 
 from .commerce_quotes import QUOTE_INSTRUCTIONS, page_model
+from .browser_report import BrowserReport, GUIDANCE
 from .flight_search import session_body, uses_flight_connector
 
 INSTRUCTIONS = (
@@ -31,6 +32,11 @@ def managed_session(intent, model):
             "schema": page_model(spec["kind"]).model_json_schema(),
         }
         owner_goal += "\nApproved quote details:\n" + json.dumps(spec, ensure_ascii=False)
+    else:
+        text_options["format"] = {
+            "type": "json_schema",
+            "schema": BrowserReport.model_json_schema(),
+        }
     message = [
         {
             "role": "user",
@@ -45,7 +51,7 @@ def managed_session(intent, model):
     return {
         "agent": {
             "model": model,
-            "instructions": INSTRUCTIONS + (QUOTE_INSTRUCTIONS if spec else ""),
+            "instructions": INSTRUCTIONS + (QUOTE_INSTRUCTIONS if spec else GUIDANCE),
             "reasoning": {"effort": "low"},
             "service_tier": "default",
             "text": text_options,

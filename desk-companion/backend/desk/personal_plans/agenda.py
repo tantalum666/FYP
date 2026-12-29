@@ -32,6 +32,24 @@ class Missing(Exception):
         self.en, self.zh = en, zh
 
 
+class ShortWindow:
+    """A verified calendar, but too little time. No incomplete draft can be saved."""
+
+    def __init__(self, count, sessions, options):
+        self.options = options
+        en = f"Only {count} of {sessions} sessions fit before the deadline."
+        zh = f"截止前只能排下 {count} 次，放不下 {sessions} 次。"
+        if options:
+            en += " I can try " + " or ".join(
+                f"{s} × {m} minutes" for s, m in options
+            ) + ". Which would you prefer?"
+            zh += "可以试试" + "，或".join(f"{s} 次，每次 {m} 分钟" for s, m in options) + "。你想怎么调整？"
+        else:
+            en += " Which later deadline or time of day works for you?"
+            zh += "可以改到哪天截止，或换个时段？"
+        self.en, self.zh = en, zh
+
+
 @dataclass
 class Draft:
     title: str
@@ -47,6 +65,7 @@ class Draft:
     source_id: str | None = None
     replacement: dict | None = None
     extended_until: datetime | None = None
+    shortage: ShortWindow | None = None
 
 
 def local_now(runtime, zone):
@@ -152,9 +171,7 @@ def allowed(day, brief):
     )
 
 
-def work_slots(brief, first, due, now, zone, busy, duration, choices):
-    """Spread work over distinct days first. Fill tight deadlines with separated blocks."""
-    sessions = brief.sessions or 3
+def _packing(brief, first, due, now, zone, busy, duration, choices):
     period = brief.period or choices.get("period")
     periods = [period] if period in PERIODS else ["morning", "afternoon", "evening"]
     slots = []
@@ -172,12 +189,31 @@ def work_slots(brief, first, due, now, zone, busy, duration, choices):
     for s in slots:
         if not packed or s >= packed[-1] + duration + 30 * MINUTE:
             packed.append(s)
+    return slots, packed
+
+
+def work_slots(brief, first, due, now, zone, busy, duration, choices):
+    """Spread blocks over days. Evaluate alternatives with the same busy-time snapshot."""
+    sessions = brief.sessions or 3
+    slots, packed = _packing(brief, first, due, now, zone, busy, duration, choices)
     if len(packed) < sessions:
-        raise Missing(
-            f"I found room for {len(packed)} of {sessions} sessions before the deadline. "
-            "Shorten the blocks or extend the deadline?",
-            f"截止前只能完整排下 {len(packed)} 次，放不下 {sessions} 次。要缩短每次时长还是延后截止时间？",
-        )
+        minutes = duration // MINUTE
+        options = []
+        # Equal-length packing is monotonic. Find the longest shorter
+        # quarter-hour block which still fits the requested number of sessions.
+        low, high = 1, (minutes - 1) // 15
+        while low <= high:
+            mid = (low + high) // 2
+            _, trial = _packing(brief, first, due, now, zone, busy, 15 * mid * MINUTE, choices)
+            if len(trial) >= sessions:
+                low = mid + 1
+            else:
+                high = mid - 1
+        if high:
+            options.append((sessions, high * 15))
+        if packed:
+            options.append((len(packed), minutes))
+        return ShortWindow(len(packed), sessions, options)
     dates = list(dict.fromkeys(t.date() for t in packed))
     if len(dates) >= sessions:
         # Avoid waiting until the last day when there is slack.
@@ -264,6 +300,9 @@ def schedule(runtime, principal, brief, scope, facts, zh, replacement=None):
         if not brief.at:
             draft.summary["assumed_time"] = True
         starts = work_slots(brief, first, due, now, zone, busy, duration, choices)
+        if isinstance(starts, ShortWindow):
+            draft.shortage = starts
+            return draft
     lead = brief.prep_minutes if brief.prep_minutes is not None else (1440 if meal else 60)
     draft.task = task_for(title, zone, steps, due, now, lead if meal else 0)
     if lead and (due if meal else starts[0]) - lead * MINUTE <= now:
@@ -282,16 +321,18 @@ def schedule(runtime, principal, brief, scope, facts, zh, replacement=None):
                 ),
             }
         )
+    kept = len(replacement["kept"]) if replacement else 0
+    todo = [s for s in steps if not replacement or s not in replacement["done"]]
     for index, at in enumerate(starts):
-        phase = min(len(steps) - 1, round(index * (len(steps) - 1) / max(1, len(starts) - 1)))
+        phase = round(index * (len(todo) - 1) / max(1, len(starts) - 1))
         draft.events.append(
             EventInput(
-                title=title if meal else f"{title} · {index + 1}/{len(starts)}",
+                title=title if meal else f"{title} · {kept + index + 1}/{kept + len(starts)}",
                 start_local=at,
                 end_local=at + duration,
                 timezone=zone,
                 color="peach" if meal else "lavender",
-                notes="" if meal else steps[phase],
+                notes="" if meal or not todo else todo[phase],
                 location=brief.venue or "",
                 calendar="personal" if meal else "study",
                 reminder_minutes=[15] if lead else [],
@@ -304,8 +345,10 @@ def schedule(runtime, principal, brief, scope, facts, zh, replacement=None):
         draft.summary.update(keep_calendar=bool(replacement["events"]))
         draft.notes.append(
             say(
-                "Confirmation replaces the earlier schedule for the same task. Completed steps are kept.",
-                "确认后将替换原来的日程，沿用同一条待办和已完成的步骤。",
+                (f"Keep {kept} started or past sessions. " if kept else "")
+                + "Only future sessions will move. Checked steps stay complete.",
+                (f"保留已开始的 {kept} 段。" if kept else "")
+                + "只替换未开始的日程，保留同一条待办和勾选进度。",
             )
         )
     return draft

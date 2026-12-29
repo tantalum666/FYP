@@ -97,6 +97,7 @@ export interface WorkspaceSnapshot {
     };
   };
   tasks: {
+    revision?: number;
     active_count: number;
     due_count: number;
     attention: import("./taskTypes").Task[];

@@ -118,6 +118,21 @@ def dev(catalog):  # noqa: F811
     return client, rt, supplier, channel, path + "/test-checkout", params, body
 
 
+def test_same_price_variant_change_retires_the_approval_until_reselected(dev):
+    c, _, supplier, shop, path, params, body = dev
+    supplier.variant_title = "B5 red"
+    changed = c.post(path, headers=HEADERS, params=params, json=body)
+    assert changed.status_code == 409 and not shop.writes
+    root = path.split("/choices/")[0]
+    view = c.get(root, params=params).json()
+    assert "checked_offer" not in view and view["comparison"]["count"] == 0
+    assert c.post(path, headers=HEADERS, params=params, json=body).status_code == 409
+    assert not shop.writes
+    updated = c.get(root + "/choices/1", params=params).raise_for_status().json()
+    assert updated["variant"] == "B5 red" and updated["test_checkout_available"]
+    assert not updated["guest_checkout_available"]
+
+
 @pytest.mark.parametrize("enrolled", [False, True])
 def test_switch_to_test_after_real_lookup_removes_checkout_even_after_reload(catalog, enrolled):  # noqa: F811
     client, rt, supplier, _ = catalog
@@ -279,6 +294,39 @@ def test_mismatched_transaction_or_insecure_handoff_never_passes(dev, reason):
             order["cancelledAt"] = "2026-12-12T10:00:00Z"
     result = c.get(path, params=params)
     assert result.status_code >= 400 and "checkout_url" not in result.text
+    assert len(shop.writes) == 1
+
+
+@pytest.mark.parametrize("case", [
+    "tag_as_text", "draft_quantity", "order_quantity", "malformed_amount", "pending_capture",
+    "unknown_sale", "refund", "duplicate_transaction",
+])
+def test_receipt_with_inconsistent_types_or_unsettled_money_is_not_final(dev, case):
+    client, _, _, shop, path, params, body = dev
+    pending = client.post(path, headers=HEADERS, params=params, json=body).raise_for_status().json()
+    order, sale = shop.pay()
+    if case == "tag_as_text":
+        shop.draft["tags"] = "prefix-" + shop.draft["tags"][0]
+    elif case == "draft_quantity":
+        shop.draft["lineItems"]["nodes"][0]["quantity"] = 2.0
+    elif case == "order_quantity":
+        order["lineItems"]["nodes"][0]["quantity"] = 2.0
+    elif case == "malformed_amount":
+        sale["amountSet"]["presentmentMoney"]["amount"] = "4_9.98"
+    else:
+        extra = dict(sale, id="gid://shopify/OrderTransaction/319")
+        if case == "pending_capture":
+            extra.update(kind="CAPTURE", status="PENDING")
+        elif case == "unknown_sale":
+            extra["status"] = "UNKNOWN"
+        elif case == "refund":
+            extra["kind"] = "REFUND"
+        else:
+            extra.update(id=sale["id"], status="FAILURE")
+        order["transactions"].append(extra)
+    response = client.get(path, params=params)
+    assert response.status_code == 502
+    assert client.get("/api/assistant/purchases/shopify/" + pending["id"]).json()["status"] == "shopify_test_pending"
     assert len(shop.writes) == 1
 
 

@@ -11,6 +11,8 @@ from .preferences import Preference, confirmed, product_category
 def chosen(row):
     kind = row["kind"]
     spec = json.loads(row["brief"])
+    if spec.get("skip_defaults") or spec.get("query", {}).get("skip_defaults"):
+        return {}
     if kind == "trip":
         query = spec.get("query", {})
         return {
@@ -42,6 +44,8 @@ def chosen(row):
     if kind == "shopping":
         selected = {}
         for item in spec.get("items", ()):
+            if item.get("skip_defaults"):
+                continue
             area = product_category(item["query"])
             if area:
                 # Two lines in a single list are not two independent decisions.

@@ -21,6 +21,7 @@ class Catalog:
         self.seller = "gid://shopify/Shop/412"
         self.domain = "fixture-stationery.myshopify.com"
         self.variant_id = "gid://shopify/ProductVariant/37"
+        self.title = "Current paper notebook"
         self.variant_title = "A5 navy"
         self.on_detail = None
         self.fail = False
@@ -28,6 +29,10 @@ class Catalog:
         self.product_media = []
         self.variant_media = []
         self.other_variant = None
+
+    def shirts(self):
+        self.title = "Classic T-shirt"
+        self.variant_title = "Cotton crew tee"
 
     def handle(self, request):
         body = json.loads(request.content)
@@ -62,7 +67,7 @@ class Catalog:
         }
         product = {
             "id": "gid://shopify/p/321",
-            "title": "Current paper notebook",
+            "title": self.title,
             "media": self.product_media,
             "variants": ([{**variant, **self.other_variant}] if self.other_variant else []) + [variant],
         }
@@ -292,7 +297,9 @@ def test_natural_model_request_reaches_live_catalogue_and_never_creates_a_test_o
 
 def test_ordinary_shopping_keeps_color_size_and_quantity_in_shopify(catalog):
     client, rt, supplier, model = catalog
+    supplier.shirts()
     rt.shop_orders.enabled = True
+    rt.shop_orders.shopify_only = False  # Exercise both catalogs being explicitly available.
     model.next_calls = []
     model.final = "你想买哪种商品？"
     first = send(client, "shopping", "我想测试一下买东西").json()
@@ -339,6 +346,7 @@ def test_ordinary_shopping_keeps_color_size_and_quantity_in_shopify(catalog):
 def test_explicit_test_store_can_continue_in_same_conversation(catalog):
     client, rt, supplier, model = catalog
     rt.shop_orders.enabled = True
+    rt.shop_orders.shopify_only = False  # Explicitly emulate the earlier test merchant.
     model.next_calls = []
     first = send(client, "test-mode", "我想用测试店买点东西").json()
     scope = model.creations[-1]["agent"]["tools"]
@@ -349,6 +357,38 @@ def test_explicit_test_store_can_continue_in_same_conversation(catalog):
     scope = model.creations[-1]["agent"]["tools"]
     assert {"sandbox_shop_quote", "public_shop_search"} <= {tool["name"] for tool in scope}
     assert not supplier.calls
+
+
+def test_late_read_of_previous_selection_cannot_replace_newer_review(catalog):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    client, _, supplier, _ = catalog
+    supplier.other_variant = {
+        "id": "gid://shopify/ProductVariant/52",
+        "seller": {"id": "gid://shopify/Shop/789", "name": "Second seller",
+                   "domain": "other.myshopify.com", "url": "https://stationery.example.hk"},
+    }
+    _, path, scope = original(client)
+    entered, release = Event(), Event()
+
+    def delay():
+        supplier.on_detail = None
+        entered.set()
+        assert release.wait(6)
+
+    supplier.on_detail = delay
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        older = pool.submit(client.get, path + "/choices/1", params=scope)
+        try:
+            assert entered.wait(5)
+            current = client.get(path + "/choices/2", params=scope).raise_for_status().json()
+        finally:
+            release.set()
+        assert older.result().status_code == 409
+    latest = client.get(path, params=scope).json()["checked_offer"]
+    assert current["number"] == latest["number"] == 2
+    assert latest["seller"] == current["seller"]
 
 
 def test_select_and_compare_the_last_catalogue_without_a_second_search(catalog):
@@ -474,6 +514,7 @@ def test_next_page_by_chat_and_large_ordinals_do_not_change_quantity(catalog):
 
 def test_quantity_reply_preserves_both_budgets_and_does_not_call_model(catalog):
     c, _, supplier, model = catalog
+    supplier.shirts()
     query = {"query": "plain white T-shirt", "size": "XL", "color": "White",
              "max_unit_minor": 3400, "max_total_minor": 6000}
     _, _, scope = original(c, query)
@@ -631,6 +672,7 @@ def test_compared_offers_are_visible_before_expanding_and_keep_supplier_order_wi
 @pytest.mark.parametrize("color", ["纯白", "白色", "純白色", "pure white", "White"])
 def test_catalogue_filters_and_variant_readback_use_the_same_option_names(catalog, color):
     client, _, source, _ = catalog
+    source.shirts()
     source.options = [{"name": "Colour", "label": "White"}, {"name": "Size", "label": "X-LARGE"}]
     _, path, scope = original(client, {"query": "tshirt", "size": "xl", "color": color, "quantity": 2})
     assert source.calls[0][1]["filters"]["attributes"] == [
@@ -646,6 +688,7 @@ def test_catalogue_filters_and_variant_readback_use_the_same_option_names(catalo
 @pytest.mark.parametrize("product", [{"query": "USB flash drive 128GB"}, {"query": "U盘", "size": "128 GB"}])
 def test_storage_size_must_match_the_actual_variant_even_in_a_multi_capacity_listing(catalog, product):
     client, _, source, _ = catalog
+    source.title, source.variant_title = "USB flash drive 32GB 64GB 128GB", "128 GB"
     source.options = [{"name": "Internal storage capacity", "label": "128 GB"}]
     source.other_variant = {
         "id": "gid://shopify/ProductVariant/66", "title": "USB Drive 32GB 64GB 128GB 256GB",

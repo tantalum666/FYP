@@ -1,6 +1,8 @@
 import { LiveFlightCheckout, startsFlightCheckout } from "./LiveFlightCheckout";
 import { useLiveFlightReview } from "./useLiveFlightReview";
 import { SharedSignOut } from "./SharedAccess";
+import { DayFocus } from "./DayFocus";
+import { ScheduleChoices } from "./ScheduleChoices";
 import { Modal } from "../components/Dialogs";
 import { FlightChoices, OrderCard, OtherOrders } from "./CommerceConversation";
 import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef, type CalendarFlightChoice, type CommerceReview } from "./commercePresentation";
@@ -527,9 +529,11 @@ export function AssistantPanel({
   const turnText = (turn: { body: string; jobId?: string }) => {
     if (!immersive || expanded || !turn.jobId) return turn.body;
     const job = jobs.find((item) => item.id === turn.jobId);
+    const failure = job?.result?.query_failure;
     return job
-      ? `${job.result?.query_failure === "access_denied"
-        ? t("Search failed · site refused access", "查询失败 · 网站拒绝访问")
+      ? `${failure === "access_denied" ? t("Search failed · site refused access", "查询失败 · 网站拒绝访问")
+        : failure === "needs_owner" ? t("Needs your input", "等待你接手")
+        : failure ? t("No verified result", "未查到可核实的结果")
         : jobStateLabel(job.state, t)} · ${job.request.title}`
       : t(
           "Open the conversation for this action’s details.",
@@ -571,6 +575,10 @@ export function AssistantPanel({
     ) : null;
   const language = t("en", "zh");
   const voiceActive = microphone;
+  const interruptSpeech = data?.voice.provider === "openai_live";
+  const interruptLabel = interruptSpeech
+    ? t("Stop speaking and keep listening", "停止播报，继续聆听")
+    : t("Stop speaking", "停止播报");
   const [liveCamera, setLiveCamera] = useState(false);
   const [rtcStandby, setRtcStandby] = useState(false);
   const [extendedCall, setExtendedCall] = useState(false);
@@ -611,6 +619,9 @@ export function AssistantPanel({
     otherMic &&
     !wake.enabled &&
     !voiceActive;
+  const endCallLabel = wake.enabled
+    ? t("End conversation and listen for Alice again", "结束交谈，恢复叫名监听")
+    : t("Turn off microphone and switch to text", "关闭麦克风并改用文字");
   useEffect(() => {
     const revision = data?.voice.config_revision;
     if (
@@ -631,6 +642,7 @@ export function AssistantPanel({
     voiceRevision.current = revision;
   }, [data?.voice.config_revision, wake.disable, t]);
   function endVoice() {
+    if (immersive && audio.current) showDelivery("neutral");
     setVoiceActivity(undefined);
     setCapturing(false);
     setExtendedCall(false);
@@ -865,9 +877,13 @@ export function AssistantPanel({
       const googleRefreshEpoch = scope ? pending?.refreshEpoch : undefined;
       const submittedFiles = pendingHttp.current?.files ?? [];
       const userText = pendingHttp.current?.display ?? submitted;
-      const id = Date.now();
+      // Timestamps order entries, but two replies can share a timestamp.
+      // Keep the card, receipt and restored marker on one unique reply.
+      const id = crypto.randomUUID();
+      const replyId = result.history_ids?.[1] ?? `reply:${id}`;
+      const at = result.history_at ?? new Date().toISOString();
       chatFiles.sent(pendingHttp.current?.fileKeys ?? []);
-      setReply(result.google_refresh_scope || result.approval_summary ? null : result);
+      setReply(result.google_refresh_scope || result.approval_summary || result.day_focus ? null : result);
       if (immersive && !suspended)
         showDelivery(result.kind === "reply" ? replyDelivery(result.delivery, result.message) : "neutral");
       conversationId.current = result.conversation_id;
@@ -883,11 +899,11 @@ export function AssistantPanel({
       }
       if(result.conversation_id && result.live_flight_checkout){
         receiveFlight(result.conversation_id,result.live_flight_checkout,{
-          id: result.history_ids?.[1] ?? id+1, at: result.history_at ?? new Date(id).toISOString(),
+          id: replyId, at,
         });
         if(immersive && !suspended) onExpandedChange?.(true);
       }
-      if ((result.hotel_checkout || result.trip_plan || result.personal_plan) && immersive && !suspended) onExpandedChange?.(true);
+      if ((result.hotel_checkout || result.trip_plan || result.personal_plan || result.schedule_options || result.day_focus) && immersive && !suspended) onExpandedChange?.(true);
       const card = result.shopping_order
         ? { ...result.shopping_order, kind: "shop" as const }
         : result.flight_booking
@@ -895,7 +911,7 @@ export function AssistantPanel({
           : null;
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
-      const privateOverview = !!result.approval_summary;
+      const privateOverview = !!(result.approval_summary || result.day_focus || result.schedule_options);
       const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || result.trip_plan || result.personal_plan || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
@@ -910,12 +926,12 @@ export function AssistantPanel({
         result.permission_error ? new ApiError(result.permission_error) : null,
       );
       if (result.catalog_handle && result.conversation_id) {
-        rememberCatalogue(result.catalog_handle,result.conversation_id,taskId,result.history_ids?.[1] ?? id+1);
+        rememberCatalogue(result.catalog_handle, result.conversation_id, taskId, replyId);
       }
       const newTurns: ConversationTurn[] = [
           {
-            id: result.history_ids?.[0] ?? id,
-            at: result.history_at ?? new Date(id).toISOString(),
+            id: result.history_ids?.[0] ?? `message:${id}`,
+            at,
             role: "user" as const,
             body: userText,
             googleRefreshEpoch,
@@ -925,8 +941,8 @@ export function AssistantPanel({
             approvalTask: privateOverview ? taskId ?? null : undefined,
           },
           {
-            id: result.history_ids?.[1] ?? id + 1,
-            at: result.history_at ?? new Date(id).toISOString(),
+            id: replyId,
+            at,
             role: "assistant" as const,
             googleRefreshEpoch,
             body:
@@ -949,9 +965,11 @@ export function AssistantPanel({
             catalogHandle: result.catalog_handle,
             tripPlan: result.trip_plan,
             personalPlan: result.personal_plan,
+            scheduleOptions: result.schedule_options,
             commerceChat: privateChat,
             approvalTask: privateOverview ? taskId ?? null : undefined,
             approvalSummary: result.approval_summary,
+            dayFocus: result.day_focus,
             kind: result.kind,
             jobId: result.job?.id,
             browserProposal: result.proposal?.kind === "browser_research" ? result.proposal.id : undefined,
@@ -1264,7 +1282,7 @@ export function AssistantPanel({
           return old.some(turn=>turn.id === original.id)
             ? old.map(turn=>turn.id === original.id ? updated : turn) : [...old,updated];
         }
-        return [...old,{id: Date.now(), role:"assistant", body:"", jobId}];
+        return [...old,{id: `job:${jobId}`, at: new Date().toISOString(), role:"assistant", body:"", jobId}];
       });
     }
   }
@@ -1299,17 +1317,19 @@ export function AssistantPanel({
   }
   function finishTranscript(interrupted = false, work?: TurnWork) {
     const speech = speechText.current;
-    const id = Date.now();
+    const id = crypto.randomUUID();
+    const at = new Date().toISOString();
     setTurns((old) =>
       [
         ...old,
         ...(speech.user
-          ? [{ id, role: "user" as const, body: speech.user }]
+          ? [{ id: `speaker:${id}`, at, role: "user" as const, body: speech.user }]
           : []),
         ...(speech.assistant
           ? [
               {
-                id: id + 1,
+                id: `spoken:${id}`,
+                at,
                 turn_work: work,
                 role: "assistant" as const,
                 body:
@@ -1448,6 +1468,7 @@ export function AssistantPanel({
         if (event.type === "turn_complete" || event.type === "interrupted")
           setVoiceState("listening");
         if (event.type === "turn_complete" || event.type === "interrupted") {
+          if (immersive && event.type === "interrupted") showDelivery("neutral");
           spokenDelivery.finish();
           if (event.turn_work && Number.isSafeInteger(event.caption_group)) {
             const id = `voice:${transcriptSession}:${event.caption_group}:assistant`;
@@ -1516,13 +1537,13 @@ export function AssistantPanel({
           });
           if (immersive && !suspended) onExpandedChange?.(true);
         }
-        if (event.type === "personal_plan" && event.personal_plan && event.conversation_id &&
+        if (event.type === "personal_plan" && (event.personal_plan || event.schedule_options) && event.conversation_id &&
             event.conversation_id === conversationId.current && owner.current) {
           const anchor=spokenReplyAnchor(transcriptSession,event.caption_group);
           setTurns(old=>{
             const {turns:located,reply}=placeCardAtReply(old,anchor);
             return located.map(turn=>turn===reply?{...turn,commerceChat:event.conversation_id,
-              personalPlan:event.personal_plan,offerNotice:event.message}:turn).slice(-40);
+              personalPlan:event.personal_plan,scheduleOptions:event.schedule_options,offerNotice:event.message}:turn).slice(-40);
           });
           if (immersive && !suspended) onExpandedChange?.(true);
         }
@@ -1743,7 +1764,10 @@ export function AssistantPanel({
   const latestOffers = new Map<string, ConversationTurn>();
   for (const turn of visibleTurns) {
     if (turn.hotelReview) latestOffers.set(turn.hotelReview.id, turn);
-    if (turn.catalogHandle) latestOffers.set(turn.catalogHandle.token, turn);
+    if (turn.catalogHandle) {
+      if (turn.catalogHandle.replaces) latestOffers.delete(turn.catalogHandle.replaces);
+      latestOffers.set(turn.catalogHandle.token, turn);
+    }
     if (turn.orderKey && turn.commerceChat === activeChat) latestOffers.set(turn.orderKey, turn);
   }
   const focusTurn = focusedOrderTurn(visibleTurns, orderRows);
@@ -1790,16 +1814,41 @@ export function AssistantPanel({
     ? homeOrder.kind === "flight" && homeOrder.calendar_preview
       ? t("Review flight calendar times", "核对航班日程")
       : orderStatus(homeOrder, t)
-    : hasChoices && focusTurn ? focusTurn.body : (lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn) : latestAssistantReply(visibleTurns.filter(turn => !home.saved.some(saved => saved.id === turn.id))));
+    : hasChoices && focusTurn ? focusTurn.body
+    : lastTurn?.jobId && !lastTurn.body ? turnText(lastTurn)
+    : latestAssistantReply(visibleTurns, turns);
   function turnBody(turn: ConversationTurn) {
+    if (turn.scheduleOptions && turn === lastTurn && turn.commerceChat === activeChat && privateOrdersVisible) {
+      return <ScheduleChoices options={turn.scheduleOptions} t={t} message={turn.offerNotice || turn.body}
+        disabled={busy || !!text.trim() || suspended} send={(message, personal) => {
+          if (voiceActive) endVoice();
+          void send(null, { message, personal });
+        }} />;
+    }
+    if (turn.dayFocus) {
+      if (!privateOrdersVisible || suspended) return null;
+      if (turn !== lastTurn) return <p>{turn.body}</p>;
+      return <DayFocus focus={turn.dayFocus} summary={turn.body} t={t} onOpenTask={onOpenTask}
+        revision={data?.tasks.revision}
+        refresh={() => void send(null, {message: t("Recheck today’s priorities", "重新核对今天的安排")})}
+        disabled={busy || voiceActive || !!text.trim()} />;
+    }
     if (turn.personalPlan && privateOrdersVisible && !suspended) {
       const plan=turn.personalPlan;
-      const current=turn===lastTurn && (!turn.commerceChat||turn.commerceChat===activeChat);
-      const showSummary=current && plan.stage!=="saved" && plan.stage!=="preference_saved";
+      const durable = plan.stage === "saved" || !!plan.plans?.length;
+      const restored = durable && turn === lastTurn && !!data?.chat_instance && !activeChat && !!turn.commerceChat;
+      const current=turn===lastTurn && (restored || !turn.commerceChat||turn.commerceChat===activeChat);
+      // Saved rows refresh independently on another device. A count in the
+      // original sentence can be stale as soon as one of them is withdrawn.
+      const showSummary=current && !plan.plans?.length && plan.stage!=="saved" && plan.stage!=="preference_saved";
       return <>
+        {restored && <button type="button" className="text-button" disabled={busy || !!text.trim() || !!pendingMessage}
+          onClick={() => void send(null, { message: t("My saved plans", "我的安排") })}>
+          {t("Refresh my plans", "刷新我的安排")}
+        </button>}
         {showSummary && <p data-quote-list="true">{turn.offerNotice||turn.body}</p>}
         <PersonalPlanCard key={plan.id} t={t} card={plan} current={current} parent={taskId} chat={activeChat}
-          disabled={!current || busy || orderActions.busy || !!pendingMessage || !!text.trim()}
+          disabled={!current || restored || busy || orderActions.busy || !!pendingMessage || !!text.trim()}
           inspect={()=>{ followLatest.current=false; }}
           send={(message,personal)=>{if(voiceActive)endVoice();void send(null,{message,personal});}}
           changed={updated=>{
@@ -2117,6 +2166,7 @@ export function AssistantPanel({
       </div>
       {view === "purchases" && privateOrdersVisible && !suspended &&
         <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} focus={purchaseFocus}
+          onOpenCalendar={onOpenCalendar}
           onRepeat={(id) => {setView("chat");void send(null, {message:t("Reprice this shopping order", "重新核对这张购物单的现价"), repeatShop:id});}} />}
       {view === "followups" && canReviewFindings && (
         <InitiativeHistory t={t} renderFinding={row => renderFinding(row, true)}
@@ -2191,15 +2241,12 @@ export function AssistantPanel({
           {(!immersive || expanded) && !reconnecting && outgoingText && (
             <div className="assistant-turn user"><p>{outgoingText}</p></div>
           )}
-          {immersive && !expanded && (openOrder
-            ? <button type="button" className="assistant-latest commerce-open" aria-live="polite" onClick={()=>onExpandedChange?.(true)}>
-                {homeAnswer} <span aria-hidden="true"> ›</span>
-              </button>
-            : <HomeCaption
-                text={liveMessage || speechText.current.assistant ||
+          {immersive && !expanded && (
+            <HomeCaption
+                text={openOrder ? homeAnswer : liveMessage || speechText.current.assistant ||
                   (!speechText.current.user ? homeAnswer : "")}
-                preview={compactHome && !voiceActive && !liveMessage ? {
-                  label: t("Read the latest reply", "查看最新回复"),
+                preview={openOrder || (!voiceActive && !liveMessage) ? {
+                  label: openOrder ? t("Review in conversation", "在对话中核对") : t("Read the latest reply", "查看最新回复"),
                   open: () => {
                     followLatest.current = true;
                     onExpandedChange?.(true);
@@ -2403,17 +2450,17 @@ export function AssistantPanel({
                   )}
                 <button
                   className="icon-button"
-                  aria-label={t("Stop speaking", "停止播报")}
-                  title={t("Stop speaking", "停止播报")}
-                  onClick={() => audio.current?.interrupt()}
+                  aria-label={interruptLabel}
+                  title={interruptLabel}
+                  onClick={() => audio.current?.interrupt(interruptSpeech)}
                   disabled={voiceState === "connecting"}
                 >
                   <Square size={17} />
                 </button>
                 <button
                   className="assistant-mic end-call"
-                  aria-label={t("Turn off microphone and switch to text", "关闭麦克风并改用文字")}
-                  title={t("Turn off microphone and switch to text", "关闭麦克风并改用文字")}
+                  aria-label={endCallLabel}
+                  title={endCallLabel}
                   onClick={() => void switchToText()}
                 >
                   <MicOff size={20} />
