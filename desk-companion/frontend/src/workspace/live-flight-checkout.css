@@ -7,6 +7,20 @@
 }
 .live-flight-checkout p {
   margin: 0;
+  text-wrap: pretty;
+}
+.live-flight-checkout header p {
+  text-wrap: balance;
+}
+.live-flight-checkout .flight-party {
+  white-space: nowrap;
+}
+.live-flight-checkout .flight-route {
+  display: inline-block;
+  max-width: 100%;
+}
+.phone-app .live-flight-checkout button {
+  min-height: 44px;
 }
 .other-flight-fares[open] {
   display: grid;

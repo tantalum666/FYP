@@ -115,6 +115,18 @@ def test_shopify_checkout_does_not_multiply_when_the_composer_updates(store_page
     page.get_by_role("link", name="继续测试付款").wait_for()
     assert receipt.locator(".shopify-test-guide").count() == 1
     assert page.locator(".shopify-test-guide:visible").count() == 1
+    # A failed second provider check cannot leave the previous verification
+    # label or a resumable invoice on the visible receipt.
+    page.route("**/purchases/shopify/**", lambda r: r.fulfill(
+        status=409, json={"error": {"code": "PURCHASE_ORIGINAL_UNAVAILABLE"}},
+    ), times=1)
+    verify.click()
+    page.get_by_text("暂未取得原商户的最新回执。", exact=False).wait_for()
+    assert "已从原商户核验" not in receipt.inner_text()
+    assert "上次记录" in receipt.inner_text()
+    assert receipt.get_by_role("link").count() == 0
+    verify.click()
+    receipt.get_by_role("link", name="继续测试付款").wait_for()
 
 
 def test_alert_requires_approval_and_survives_reopening_on_phone(store_page):
@@ -150,3 +162,31 @@ def test_alert_requires_approval_and_survives_reopening_on_phone(store_page):
     assert row.count() == 1 and "39.99" in row.inner_text()
     assert not page.locator(".shopify-test-guide, .shopping-payment").count()
     assert [a["id"] for a in request.get(watches).json()["watches"]] == [active[0]["id"]]
+
+
+def test_repeated_timestamp_retains_turns_and_only_the_new_quantity_card(store_page):
+    from datetime import UTC, datetime
+    from playwright.sync_api import expect
+
+    page, _ = store_page
+    page.clock.set_fixed_time(datetime.now(UTC))
+    box = page.get_by_role("textbox", name="向助理发送消息")
+    send = page.get_by_role("button", name="发送消息", exact=True)
+
+    def message(text):
+        box.fill(text)
+        with page.expect_response("**/api/assistant/messages/stream") as posted:
+            send.click()
+        assert posted.value.ok
+        posted.value.finished()
+
+    message("帮我找两本笔记本")
+    expect(page.locator(".real-product-choice")).to_have_count(1)
+    message("改成三本")
+    expect(page.locator(".assistant-turn.user")).to_have_count(2)
+    expect(page.locator(".real-product-choice")).to_have_count(1)
+    message("就第一款")
+    expect(page.locator(".assistant-turn.user")).to_have_count(3)
+    expect(page.locator(".real-product-detail")).to_contain_text("数量 3")
+    expect(page.locator(".real-product-detail")).to_contain_text("HK$74.97")
+    expect(page.locator(".real-product-choice")).to_have_count(1)

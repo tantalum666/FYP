@@ -13,8 +13,14 @@ export type PlanControl = {
     | "orders"
     | "reschedule"
     | "habit"
+    | "adjust"
     | "alternatives";
   number?: number;
+};
+export type ScheduleOptions = {
+  id: string;
+  expires: string;
+  choices: { sessions: number; minutes: number }[];
 };
 export type Decide = {
   action: "save" | "stop" | "undo" | "check" | "renew" | "step" | "complete";
@@ -47,6 +53,7 @@ type Order = {
   currency: string;
   verified_at?: string;
   charged_minor?: number;
+  payment_basis?: "captured" | "intent_and_booking";
   held_minor?: number;
   refund_minor?: number;
 };

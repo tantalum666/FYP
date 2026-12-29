@@ -34,6 +34,14 @@ def priced_choices(view, brand):
     return lowest, match or lowest, "value" if match else "lowest"
 
 
+def test_requested(brief, words):
+    return brief.test_checkout is True or bool(
+        re.search(
+            r"测试|沙盒|演练|模拟|測試|不要真|test (?:card|pay|order)|sandbox|rehears", words, re.I
+        )
+    )
+
+
 def shopping(runtime, principal, chat, brief, scope, facts, zh, words, key, guard):
     def say(en, cn):
         return cn if zh else en
@@ -60,11 +68,7 @@ def shopping(runtime, principal, chat, brief, scope, facts, zh, words, key, guar
     if due and due <= now:
         raise Missing("When will you need the items?", "希望哪天之前买齐？")
     draft = Draft(title)
-    test_only = brief.test_checkout is True or bool(
-        re.search(
-            r"测试|沙盒|演练|模拟|測試|不要真|test (?:card|pay|order)|sandbox|rehears", words, re.I
-        )
-    )
+    test_only = test_requested(brief, words)
     prepared = [
         shopping_defaults(
             facts,

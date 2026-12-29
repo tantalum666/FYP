@@ -48,7 +48,7 @@ function useTestCard() {
 }
 
 export function NuiteeSandboxCard<
-  View extends { id?: string; version?: number; state: string },
+  View extends { id?: string; version?: number; state: string; can_retry_test_card?: boolean },
 >({
   view,
   chat,
@@ -57,6 +57,7 @@ export function NuiteeSandboxCard<
   t,
   onUpdate,
   onRecover,
+  disabled = false,
   kind = "flight",
 }: {
   view: View;
@@ -66,7 +67,8 @@ export function NuiteeSandboxCard<
   t: Translate;
   kind?: "flight" | "hotel";
   onUpdate: (chat: string, next: View) => void;
-  onRecover?: () => void;
+  onRecover: () => Promise<void>;
+  disabled?: boolean;
 }) {
   const { frame, origin, confirm } = useTestCard();
   const [loaded, setLoaded] = useState(false);
@@ -96,6 +98,11 @@ export function NuiteeSandboxCard<
   }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [uncertain, setUncertain] = useState(false);
+  const pendingCheck = view.state === "card_pending" && !view.can_retry_test_card;
+  useEffect(() => {
+    if (pendingCheck || uncertain) setLoaded(false);
+  }, [pendingCheck, uncertain]);
   const sending = useRef(false);
   const alive = useRef(true);
   const price = formatCurrencyMinor(amount, currency);
@@ -118,11 +125,12 @@ export function NuiteeSandboxCard<
     };
   }, []);
   async function pay() {
-    if (sending.current || !view.id || !loaded) return;
+    if (sending.current || !view.id || !loaded || disabled || uncertain) return;
     sending.current = true;
     setBusy(true);
     setMessage("");
     const path = "/assistant/" + kind + "-checkouts/" + view.id;
+    let needsReview = true;
     try {
       const result = await request<{ view: View; card?: CardSession }>(
         path + "/test-card",
@@ -144,17 +152,19 @@ export function NuiteeSandboxCard<
       }
       const cardResult = await confirm(result.card);
       if (!alive.current) return;
-      onUpdate(
-        chat,
-        await request<View>(path + "/actions", {
-          method: "POST",
-          body: JSON.stringify({
-            action: "status",
-            conversation_id: chat,
-            version: result.view.version,
-          }),
+      // The original intent now owns this decision, even if status is lost.
+      onUpdate(chat, result.view);
+      needsReview = false;
+      const next = await request<View>(path + "/actions", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "status",
+          conversation_id: chat,
+          version: result.view.version,
         }),
-      );
+      });
+      if (!alive.current) return;
+      onUpdate(chat, next);
       if (
         cardResult === "error" ||
         cardResult === "unknown" ||
@@ -168,20 +178,43 @@ export function NuiteeSandboxCard<
         );
       }
     } catch {
-      if (alive.current) {
-        onRecover?.();
-        setMessage(
-          t(
-            "Check the original booking before retrying.",
-            "请先查回原订单，再决定是否重试。",
-          ),
-        );
+      if (alive.current && needsReview) {
+        setUncertain(true);
       }
     } finally {
       sending.current = false;
       if (alive.current) setBusy(false);
     }
   }
+  if (pendingCheck) {
+    // The surrounding booking already has a status action. Do not present
+    // another approval while the provider could be processing the first.
+    return <p role="status">{busy ? t("Checking payment…", "正在核对付款…") : t(
+      "Payment is unverified. Check the original order. No need to pay again.",
+      "付款结果还没核实。请查回原订单，不用再付款。",
+    )}</p>;
+  }
+  if (uncertain) return <>
+    <p role="status">{t(
+      "I lost the payment response. Check the original order before continuing.",
+      "没收到付款结果。请先核对原订单，不用再付款。",
+    )}</p>
+    <button type="button" className="secondary" disabled={busy || disabled} onClick={async () => {
+      setBusy(true);
+      try {
+        await onRecover();
+        if (alive.current) setUncertain(false);
+      } catch {
+        if (alive.current) setMessage(t(
+          "Still unavailable. Check Purchases when connected.",
+          "暂时查不到。恢复连接后可在购买记录里核验。",
+        ));
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    }}>{t("Check original order", "查回原订单")}</button>
+    {message && <p role="status">{message}</p>}
+  </>;
   return (
     <>
       {origin && (
@@ -199,7 +232,7 @@ export function NuiteeSandboxCard<
       <button
         type="button"
         className="primary"
-        disabled={!loaded || busy || !window.isSecureContext}
+        disabled={disabled || !loaded || busy || !window.isSecureContext}
         onClick={() => void pay()}
       >
         {busy ? t("Checking payment…", "正在核对付款…") : confirmation}

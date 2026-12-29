@@ -9,7 +9,7 @@ import unicodedata
 from .calendar import iso
 from . import checkout_handoff
 from .conversation import Conversations, task_context
-from .flight_booking import agency_checkout, nuitee_checkout
+from .flight_booking import agency_checkout, issued_calendar, nuitee_checkout
 from .flight_booking.nuitee_sandbox import AGENCY_SETTLEMENT
 from .store import DomainError
 
@@ -156,7 +156,10 @@ def describe(source, row, stamp, *, detail=False):
     if source == "hotel":
         stay = row["stay"]
         quote = row["quote"]
-        paid = row["state"] == "completed" and receipt.get("paid") is True
+        received = amount(receipt.get("amount_received_minor"))
+        paid = (row["state"] == "completed" and receipt.get("paid") is True
+                and approved is not None and quote.get("amount_minor") == approved
+                and ("amount_received_minor" not in receipt or received == approved))
         result.update(
             provider="nuitee_hotel",
             hotel_name=quote["name"],
@@ -168,6 +171,11 @@ def describe(source, row, stamp, *, detail=False):
         )
         if paid:
             result["status"] = "hotel_paid"
+            # charged_minor remains the matched payment total for older clients.
+            # Only the optional received amount is independent evidence of capture.
+            result["payment_basis"] = "captured" if received is not None else "intent_and_booking"
+            if received is not None:
+                result["amount_received_minor"] = received
         elif receipt.get("confirmation"):
             result["status"] = "hotel_confirmed"
         if detail:
@@ -344,6 +352,10 @@ def read_row(runtime, principal, task_id, source, ident):
         if not row:
             raise DomainError("PURCHASE_NOT_FOUND", 404)
         data=json.loads(row["data"])
+        # A saved calendar entry belongs to the owner, independent of which
+        # login can manage the ticket. Never expose an unconfirmed preview.
+        if source == "air" and (data.get("itinerary_calendar") or {}).get("state") == "saved":
+            data["_saved_events"] = issued_calendar.display(runtime.live_flight_checkouts, data, conn=db)
         if row["owner"] == owner and source=="air" and data.get("active") and data.get("settlement")==AGENCY_SETTLEMENT and (
             data["state"]=="completed" or data.get("cancellation")
         ):
@@ -381,7 +393,7 @@ def verify_original(runtime, source, row):
         session = service.nuitee.unseal(row["card_session"])
         if not session.get("intent"):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
-        paid = service.agency_card.read(session, offer)
+        paid = service.read_original_payment(session, offer)
         ticket = (
             agency_checkout.ticket_receipt(
                 service.nuitee, session, offer, service._offer_query(row, offer)
@@ -428,6 +440,7 @@ def detail(runtime, principal, task_id, source, ident, refresh=False):
                 runtime.shop_catalogue.dev_orders._write_row(db, {**row, "_serial": serial})
     return {
         **describe(source, row, stamp, detail=True),
+        **row.get("_saved_events", {}),
         **({"test_checkout_url": checkout_url} if source == "shopify" and checkout_url else {}),
         **({"review_conversation":row["_review_conversation"]} if row.get("_review_conversation") else {}),
         "verified_at": iso(runtime.store.clock()) if refresh else None,

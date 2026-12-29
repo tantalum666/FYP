@@ -15,6 +15,7 @@ function conversation() {
   let start: () => () => void;
   let resize: () => void;
   let list = false;
+  let longAnswer = false;
   let disconnected = false;
   const exports: Record<string, any> = {};
   const react = {
@@ -40,16 +41,36 @@ function conversation() {
   };
   const reply = {
     getBoundingClientRect: () => ({ top: 190 + 1500 - box.scrollTop }),
-    querySelector: () => list ? { getBoundingClientRect: () => ({ top: 190 + 1560 - box.scrollTop }) } : null,
+    querySelector: (selector: string) => {
+      if (list && selector.includes("data-quote-list"))
+        return { getBoundingClientRect: () => ({ top: 190 + 1560 - box.scrollTop }) };
+      if (longAnswer && selector.includes("p:last-child"))
+        return { offsetHeight: 830, getBoundingClientRect: () => ({ top: 190 + 1520 - box.scrollTop }) };
+      return null;
+    },
   };
   props.ref.current = box;
   props.children.props.ref.current = { lastElementChild: reply };
   const stop = start!();
   return {
     box, props, following, resize: () => resize!(), setList: (visible: boolean) => { list = visible; },
+    showAnswer: () => { longAnswer = true; },
     stop: () => { stop(); assert.ok(disconnected); },
   };
 }
+
+test("a long final reply starts on its first line and does not pull back a reader", () => {
+  const { box, props, resize, showAnswer, stop } = conversation();
+  box.scrollHeight = 2360;
+  showAnswer();
+  resize();
+  assert.equal(box.scrollTop, 1512);
+  props.onWheel({ currentTarget: box, deltaY: 85 });
+  box.scrollTop += 85;
+  resize();
+  assert.equal(box.scrollTop, 1597);
+  stop();
+});
 
 test("the first item stays visible when a delayed quote replaces a short reply", () => {
   const { box, props, setList, resize, stop } = conversation();

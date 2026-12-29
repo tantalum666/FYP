@@ -4,11 +4,11 @@ import asyncio
 import hashlib
 import json
 import os
-import re
 from dataclasses import replace
 
 from .application_runtime import read_regular
 from .browser_policy import digest
+from .browser_report import decode, failure as managed_query_failure  # noqa: F401
 from .calendar import iso
 from .commerce_quotes import read_quote
 from .flight_search import uses_flight_connector
@@ -21,31 +21,6 @@ from .provider_policy import OPENAI_BROWSER_MODELS
 from .openai_spend import HOSTED_BROWSER, TEXT_SESSION, managed_estimate, token_estimate
 from .managed_browser_auth import ManagedBrowserAuth
 from .store import DomainError, encode
-
-
-_ACCESS_DENIED = re.compile(
-    r"\b(?:returned|showed|displayed|received|encountered)[^.!?\n]{0,45}\b(?:access denied|403 forbidden)\b"
-    r"|(?:官网|網站|网站|网页|網頁|页面|頁面)[^。！？\n]{0,25}(?:拒绝访问|拒絕存取|访问被拒|訪問被拒)",
-    re.I,
-)
-_RESULT_MISSING = re.compile(
-    r"\bbefore I could (?:search|check|verify|look)|\b(?:availability|rates?) (?:remains?|are|is) unknown"
-    r"|\b(?:could not|couldn.t|unable to) (?:search|check|verify|find|access|read)"
-    r"|(?:未能|不能|无法|無法|未查到|没有查到)(?:查|核实|核實|读取|讀取|结果|結果|报价|報價|房价|房價)",
-    re.I,
-)
-
-
-def managed_query_failure(result):
-    """A verified report can still explicitly document a blocked lookup."""
-    if not result or result.get("quality") != "not_goal_completion":
-        return None
-    receipt = result.get("readback") or {}
-    report = receipt.get("report")
-    if not receipt.get("quote") and isinstance(report, str):
-        if _ACCESS_DENIED.search(report) and _RESULT_MISSING.search(report):
-            return "access_denied"
-    return None
 
 
 class ManagedBrowserExecutor(ComputerUseExecutor):
@@ -233,6 +208,8 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
             receipt["report"] = receipt["quote"]["note"]
             if connector:
                 receipt["source"] = "kiwi_mcp"
+        else:
+            receipt.update(decode(result["report"]))
         write_file(directory, "receipt.json", encode(receipt).encode())
 
     def verify(self, request):
@@ -244,6 +221,7 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
         quote = None
         if request.get("quote_request"):
             quote = read_quote(request, evidence["report"], evidence["observed_at"])
+        original = {"report": quote["note"]} if quote else decode(evidence["report"])
         valid = (
             result["job_id"] == request["artifact_id"]
             and result["scope"] == self.scope
@@ -253,7 +231,8 @@ class ManagedBrowserExecutor(ComputerUseExecutor):
             )
             and result["evidence_sha256"] == hashlib.sha256(evidence_raw).hexdigest()
             and result.get("quote") == quote
-            and result["report"] == (quote["note"] if quote else evidence["report"])
+            and result["report"] == original["report"]
+            and result.get("lookup") == original.get("lookup")
             and bool(result["report"].strip())
             and evidence["session_deleted"] is True
             and evidence["deletion_readback"] is True

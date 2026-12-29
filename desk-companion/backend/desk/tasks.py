@@ -20,6 +20,16 @@ OPEN = {"todo", "in_progress", "waiting"}
 MAX_NEW_FOLLOWUPS = 3
 
 
+def priority_order(task, *, horizon=None):
+    """Rank the visible queue as the assistant would, before applying a screen limit."""
+    due = task.get("due_at")
+    later = bool(due and horizon and due >= horizon and not task.get("followup"))
+    return (
+        bool(task.get("redacted")), task["status"] == "waiting",
+        later, not bool(due), due or "", not bool(task.get("followup")),
+    )
+
+
 def followup_notice(data, held: bool) -> dict:
     """Local check-in copy plus the rule that made this nudge fire."""
     if data["status"] == "waiting":
@@ -333,8 +343,8 @@ class TaskService:
                            "is_sample":bool(row["is_sample"]), "due_at":self._due_at(task), "visibility": task["visibility"]})
         return result
 
-    def listing(self, query="", include_closed=False, display=False, conceal_private=False, *, include_samples=True):
-        with self.store.connection() as conn:
+    def listing(self, query="", include_closed=False, display=False, conceal_private=False, *, include_samples=True, conn=None):
+        with self.store.read_snapshot(conn) as conn:
             hide = self.store.settings(conn)["hide_private"]
             if display:
                 posture = self.runtime.posture.snapshot()
@@ -556,22 +566,27 @@ class TaskService:
         for notice in notices:
             notifier.publish(notice, quiet=False)
 
-    def snapshot(self):
-        result = self.listing(display=True)
+    def snapshot(self, *, conceal_private=False):
+        result = self.listing(display=True, conceal_private=conceal_private)
         active = result["tasks"]
-        followed = [t for t in active if t["follow_up_enabled"] and not t["paused"]]
+        usable = [t for t in active if not t["paused"] and not t.get("is_sample")]
+        today = datetime.fromisoformat(result["server_time"]).astimezone(ZoneInfo(result["timezone"]))
+        horizon = iso((today + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0))
+        preview = sorted(usable, key=lambda task: priority_order(task, horizon=horizon))
+        followed = [t for t in usable if t["follow_up_enabled"]]
         return {
+            "revision": result["revision"],
             "active_count": len(active),
             "followed_count": len(followed),
             "followed_preview": followed[:3],
             "due_count": sum(bool(t["followup"]) for t in active),
             "attention": [t for t in active if t["followup"]][:3],
-            "preview": active[:3],
+            "preview": (preview or [t for t in active if t.get("is_sample") and not t["paused"]])[:3],
         }
 
-    def export(self):
+    def export(self, conn=None):
         # Business snapshot: task definitions plus the latest 20 progress records per task.
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             tasks = [self.view(r) for r in conn.execute("SELECT * FROM tasks")]
             evidence = []
             for task in tasks:

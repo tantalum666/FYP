@@ -58,6 +58,7 @@ class Supplier:
         self.kg = 23
         self.intent = "requires_payment_method"
         self.amount_received = None
+        self.intent_details = {}
         self.intent_amount = 120000
         self.intent_currency = "hkd"
         self.ticketed = False
@@ -114,6 +115,7 @@ class Supplier:
                     "currency": self.intent_currency,
                     "status": self.intent,
                     "amount_received": self.amount_received,
+                    **self.intent_details,
                 },
             )
         assert req.url.host == "api.liteapi.travel" and req.headers["X-API-Key"].startswith("sand_")
@@ -227,6 +229,18 @@ def lane(tmp_path, monkeypatch):
         return res.json()
 
     return c, path, chat, review, pay, act, supplier
+
+
+def test_interrupted_hosted_payment_needs_an_unfunded_original_for_retry(lane):
+    client, path, chat, review, pay, act, supplier = lane
+    pending = pay(review)["view"]
+    assert pending["state"] == "card_pending" and not pending.get("can_retry_test_card")
+    assert act(pending, "status")["can_retry_test_card"] is True
+    assert not client.get(path, params={"conversation_id": chat}).json().get("can_retry_test_card")
+    supplier.intent = "processing"
+    assert not act(pending, "status").get("can_retry_test_card")
+    assert "card" not in pay(pending)
+    assert supplier.prebooks == 1 and not supplier.orders
 
 
 def test_ticket_and_processor_capture_are_independently_reconciled(lane):
@@ -394,6 +408,19 @@ def test_changed_card_amount_waits_for_the_buyer(lane, field, changed, original)
     supplier.ticketed = True
     result = pay(restored)
     assert "card" not in result and len(supplier.orders) == supplier.prebooks == 1
+
+
+def test_partial_hosted_authorization_stops_before_booking_and_needs_reconfirmation(lane):
+    _, _, _, review, pay, act, supplier = lane
+    start = pay(review)["view"]
+    supplier.intent = "requires_capture"
+    supplier.intent_details["amount_capturable"] = 60000
+    stopped = act(start, "status")
+    assert stopped["reason"] == "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED"
+    assert not stopped["receipt"].get("held_minor") and not supplier.orders
+    supplier.intent_details["amount_capturable"] = 120000
+    restored = act(stopped, "status")
+    assert restored["state"] == "reconfirm_original" and not supplier.orders
 
 
 def test_payment_frame_cannot_use_minimal_or_authenticated_desk_api(lane, tmp_path):

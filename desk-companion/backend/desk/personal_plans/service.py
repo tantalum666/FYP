@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from ..conversation import Conversations, preceding_user
 from ..planning_scope import Scope, plan_scope
+from ..preference_scope import another_buyer, opted_out
 from ..store import DomainError
 from ..turn_activity import note_tool
 from ..trip_planning.presentation import say
@@ -36,6 +37,18 @@ def before(chat, voice_turn=None):
 
 def answer(card, zh):
     return {**say(message(card, zh)), "kind": "personal_plan", "personal_plan": card}
+
+
+def adjustments(entry, zh):
+    shortage = entry.draft.shortage
+    return {
+        **say(shortage.zh if zh else shortage.en, clarify=True),
+        "schedule_options": {
+            "id": entry.id,
+            "choices": [{"sessions": s, "minutes": m} for s, m in shortage.options],
+            "expires": entry.deadline.isoformat(),
+        },
+    }
 
 
 def expired():
@@ -78,7 +91,15 @@ class PersonalPlans:
         topic, ref = before(chat, voice_turn)
         if topic == "personal" and "第" in words:
             current = self._entry(ref)
-            if current and current.draft.items:
+            if current and current.draft.shortage:
+                match = re.fullmatch(r"(?:那就|选|按|用|试试|就)?第([一二12])(?:个|种|个方案|种方案)(?:吧)?[。！]?", words.strip())
+                if match:
+                    index = 0 if match[1] in "一1" else 1
+                    options = current.draft.shortage.options
+                    if index < len(options):
+                        count, minutes = options[index]
+                        return Brief(kind="revise", sessions=count, minutes=minutes)
+            elif current and current.draft.items:
                 topic = "shopping_lines"
         return intent.direct(
             words,
@@ -173,7 +194,7 @@ class PersonalPlans:
         if not chat:
             return None
         try:
-            if entry.scope == self.scope(principal, chat):
+            if not entry.draft.shortage and entry.scope == self.scope(principal, chat):
                 return self.card(entry, principal, zh)
         except DomainError:
             return None
@@ -218,6 +239,9 @@ class PersonalPlans:
                 entry = self._entry(replay, scope)
                 if not entry:
                     raise expired()
+                if entry.draft.shortage:
+                    guard()
+                    return adjustments(entry, zh)
                 return answer(self.card(entry, principal, zh), zh)
             if re.search(
                 r"不要(?:查|看|安排|跟进|保存|记录|记住)|先别查|不用(?:查|安排|记住)|别看.{0,4}日历|"
@@ -319,6 +343,11 @@ class PersonalPlans:
                 return shopping.open_item(
                     runtime, principal, chat, entry.draft.items[control.number - 1], zh
                 )
+            if control.action == "adjust":
+                if not entry or not entry.draft.shortage or not control.number or control.number > len(entry.draft.shortage.options):
+                    raise expired()
+                count, minutes = entry.draft.shortage.options[control.number - 1]
+                request = Brief(kind="revise", sessions=count, minutes=minutes)
             if reload_preview and entry and entry.draft.tracking:
                 progress("Getting a fresh quote for the original pair…", "正在复查原航班和房型…")
                 return travel.resume(runtime, principal, scope, entry.draft.tracking, guard, zh)
@@ -418,7 +447,16 @@ class PersonalPlans:
                 request = request.model_copy(update={"title": info["title"]})
             else:
                 request = Brief(kind="list")
-        facts = runtime.memory.active_facts()
+        discard_prices = False
+        if request.kind in {"meal", "project", "shopping"}:
+            if opted_out(words) or (
+                request.items and another_buyer(words) and not any(item.skip_defaults for item in request.items)
+            ):
+                request = request.model_copy(update={"skip_defaults": True})
+            # A new opt-out invalidates a price derived from a previous default.
+            if request.skip_defaults and entry and not entry.brief.skip_defaults:
+                discard_prices = True
+        facts = () if request.skip_defaults and request.kind in {"meal", "project", "shopping"} else runtime.memory.active_facts()
         if request.kind == "list":
             with self.store.connection() as db:
                 plans = records.listing(runtime, db, principal, parent)
@@ -486,10 +524,7 @@ class PersonalPlans:
             request = intent.ground_dates(
                 request, words, agenda.local_now(runtime, scope.timezone).date()
             )
-            draft = agenda.schedule(runtime, principal, request, scope, facts, zh, replacement)
-            note_tool("plan_calendar", "ok")
             if request.items:
-                guard()
                 compare = re.search(
                     r"买|買|采购|購|购物|比价|比價|查价|报价|查一下|比一比|"
                     r"\b(?:buy|price|shop|order|purchase|compare)\b",
@@ -500,14 +535,27 @@ class PersonalPlans:
                     r"不要买|别买东西|不用查价|don't shop", words, re.I
                 ):
                     request = request.model_copy(update={"items": None, "budget_hkd": None})
-                    if replacement:
-                        agenda.preserve_progress(draft, replacement)
-                elif retained_items and not re.search(
+                elif shopping.test_requested(request, words):
+                    request = request.model_copy(update={"test_checkout": True})
+            draft = agenda.schedule(runtime, principal, request, scope, facts, zh, replacement)
+            if draft.shortage:
+                # Retain only the scoped request and safe options. There is no
+                # task or payment decision to approve. A revision rechecks time.
+                guard()
+                note_tool("plan_calendar", "partial")
+                if retained_items and entry:
+                    draft.items = list(entry.draft.items)
+                    draft.summary = dict(entry.draft.summary)
+                return adjustments(self._cache(scope, request, draft), zh)
+            note_tool("plan_calendar", "ok")
+            if request.items:
+                guard()
+                if retained_items and not re.search(
                     r"重新比价|重查价格|刷新报价|重新查价|重新选商品|reprice|compare again|refresh prices",
                     words,
                     re.I,
                 ):
-                    prices = shopping.unchanged(runtime, principal, chat, entry, request, facts, zh)
+                    prices = shopping.unchanged(runtime, principal, chat, None if discard_prices else entry, request, facts, zh)
                     shopping.include_items(draft, prices, zh)
                 else:
                     progress(

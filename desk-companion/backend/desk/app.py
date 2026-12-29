@@ -239,6 +239,7 @@ def create_app(
                 "X-Operation-Id",
                 "X-Desk-Native",
                 "X-Desk-Wake-Audio",
+                "X-Desk-Login",
             ],
         )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
@@ -261,6 +262,15 @@ def create_app(
             )
 
         origin = request.headers.get("origin")
+        if shared and request.url.path.startswith("/api/") and "x-desk-login" in request.headers:
+            from .shared_desk import login_tag
+
+            # This is a stale-client guard only. All authentication and the
+            # operation's own authorization checks are still required below.
+            token = request.cookies.get(COOKIE)
+            if not token or request.headers.getlist("x-desk-login") != [login_tag(token)]:
+                return JSONResponse({"error": {"code": "AUTH_REQUIRED"}}, status_code=401,
+                                    headers={"Cache-Control": "no-store"})
         if origin:
             if origin not in allowed_origins:
                 access_log(403)
@@ -355,9 +365,13 @@ def create_app(
         )
 
     def session_payload(request, principal):
+        from .shared_desk import login_tag
+
         with store.connection() as conn:
             return {
                 "username": "owner",
+                **({"login_tag": login_tag(request.cookies[COOKIE])}
+                   if shared and principal["kind"] == "owner" else {}),
                 "settings": store.settings(conn),
                 "principal": principal,
                 "local_preview": local_preview(request),
@@ -380,9 +394,14 @@ def create_app(
 
     @app.get("/api/session-mode")
     def session_mode(request: Request):
+        from .shared_desk import login_tag
+
+        token = request.cookies.get(COOKIE)
+        signed_in = bool(shared and store.session_valid(token))
         return {
             **({"shared_service": True, "test_card_origin": shared.card,
-                "signed_in": store.session_valid(request.cookies.get(COOKIE))} if shared else {}),
+                "signed_in": signed_in} if shared else {}),
+            **({"login_tag": login_tag(token)} if signed_in else {}),
             "local_preview": local_preview(request),
             "automatic_owner": automatic_owner(request),
         }
@@ -482,7 +501,7 @@ def create_app(
         )
         with store.connection() as conn:
             snapshot = store.snapshot(start, end, conn=conn)
-            if hide_when_away:
+            if hide_when_away or principal["kind"] != "owner":
                 from .calendar import redact
 
                 snapshot["occurrences"] = [redact(o, True) for o in snapshot["occurrences"]]
@@ -493,31 +512,34 @@ def create_app(
         snapshot["device"] = services.device_status()
         return snapshot
 
-    @app.post("/api/events", dependencies=[Depends(authenticated)])
+    @app.post("/api/events", dependencies=[Depends(authenticated), Depends(owner)])
     def create_events(payload: CreateEvents, key=Depends(operation_id)):
         return store.create(payload, key)
 
-    @app.get("/api/events/{event_id}", dependencies=[Depends(authenticated)])
-    def read_event(event_id: str):
+    @app.get("/api/events/{event_id}")
+    def read_event(event_id: str, principal=Depends(authenticated)):
         with store.connection() as conn:
-            return store.event(conn, event_id)
+            event = store.event(conn, event_id)
+            if event["visibility"] == "private" and principal["kind"] != "owner":
+                raise DomainError("EVENT_NOT_FOUND", 404)
+            return event
 
-    @app.post("/api/events/{event_id}/actions", dependencies=[Depends(authenticated)])
+    @app.post("/api/events/{event_id}/actions", dependencies=[Depends(authenticated), Depends(owner)])
     def event_action(event_id: str, payload: EventAction, key=Depends(operation_id)):
         return store.event_action(event_id, payload, key)
 
-    @app.post("/api/reminders/{reminder_id}/actions", dependencies=[Depends(authenticated)])
+    @app.post("/api/reminders/{reminder_id}/actions", dependencies=[Depends(authenticated), Depends(owner)])
     def reminder_action(reminder_id: str, payload: ReminderAction, key=Depends(operation_id)):
         return store.reminder_action(reminder_id, payload, key)
 
-    @app.post("/api/settings", dependencies=[Depends(authenticated)])
+    @app.post("/api/settings", dependencies=[Depends(authenticated), Depends(owner)])
     def settings(payload: SettingsInput, key=Depends(operation_id)):
         saved = store.update_settings(payload, key)
         if payload.hide_private:
             services.mail_replies.conceal()
         return saved
 
-    @app.get("/api/records", dependencies=[Depends(authenticated)])
+    @app.get("/api/records", dependencies=[Depends(authenticated), Depends(owner)])
     def records(
         kind: str = "all", source: str = "all", start: date | None = None, end: date | None = None
     ):
@@ -527,7 +549,7 @@ def create_app(
             )
         }
 
-    @app.get("/api/records.csv", dependencies=[Depends(authenticated)])
+    @app.get("/api/records.csv", dependencies=[Depends(authenticated), Depends(owner)])
     def records_csv(
         kind: str = "all", source: str = "all", start: date | None = None, end: date | None = None
     ):

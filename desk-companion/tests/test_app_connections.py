@@ -150,7 +150,8 @@ def test_missing_permission_and_unverified_identity_do_not_connect(tmp_path):
     assert a.flow_status(flow["flow_id"], token)["status"] == "failed"
 
 
-def test_app_routes_expose_catalog_and_callback_result_without_tokens_or_password_entry(tmp_path):
+def test_app_routes_expose_catalog_and_callback_result_without_tokens_or_password_entry(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     app = create_app(tmp_path, password="fixture", scheduler=False)
     runtime = app.state.runtime
     configure(runtime.outbound_mail.auth)

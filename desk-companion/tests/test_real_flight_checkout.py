@@ -173,7 +173,8 @@ class Supplier:
 
 
 @pytest.fixture
-def desk(tmp_path):
+def desk(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     def app():
         a = create_app(
             tmp_path,

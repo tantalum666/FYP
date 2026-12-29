@@ -1,5 +1,13 @@
 # Group 2 · Personal agent delivery status
 
+## 29 December · Daily use candidate
+
+The candidate in `23df9b9e` adds a checked next action for today, schedule alternatives, continuation after an interruption and per-login review of outstanding work. It also corrects a privacy issue affecting paired displays. The installed versions have separate status in the [handoff](../../handoff.md).
+
+A phone can update a checklist while the device screen reviews the day. To see the result, ask “今天先做什么？我只有15分钟”, mark a step on the phone and select **Check again** on the original screen. The end of the original window stays fixed. For a booking, transfer the chosen review in Purchases. The receiving device still needs the owner's explicit confirmation.
+
+The [verification record](../../output/qa/2026-12-29-alice-daily/verification.md) separates a local ARM64 service and browser clients, an iOS simulator, playback of a real wake recording, simulated provider responses and read-only checks on original merchant test records. The physical two-device check remains open. No live order or paid inference was initiated for this run.
+
 ## 27 December · Approved plans and continuity
 
 The [ordinary conversation](personal-plans.md) now supports owner-reviewed preferences, a shared checklist and calendar, activities with material purchases, and checks on approved itineraries across sessions. Planning and order verification use separate permissions. Original test orders have payment evidence. No new production booking or charge is part of this work. See [calendar, model, supplier and device checks](../../output/qa/2026-12-27-personal-agent/verification.md).

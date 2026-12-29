@@ -26,6 +26,7 @@ import {
 } from "./PlanDetails";
 import "./personal-plan.css";
 import { useSharedDesk } from "./SharedAccess";
+import { useWorkspace } from "./WorkspaceContext";
 
 type Props = {
   card: PersonalPlan;
@@ -37,6 +38,8 @@ type Props = {
   send: PlanAction;
   inspect: () => void;
   changed: (value: PersonalPlan) => void;
+  expanded?: boolean;
+  onRead?: (value: PersonalPlan) => void;
 };
 const path = (id: string) => "/assistant/plans/" + encodeURIComponent(id);
 
@@ -99,8 +102,14 @@ function PlanReview({
   send,
   inspect,
   changed,
+  expanded = true,
+  onRead,
 }: Props) {
   const shared = useSharedDesk();
+  const revision = useWorkspace().data?.tasks.revision;
+  const readGeneration = useRef(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [card, setCard] = useState(source);
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
@@ -113,7 +122,7 @@ function PlanReview({
   const [expired, setExpired] = useState(false);
   const lock = useRef(false);
   const saved = card.stage === "saved";
-  const ready = current && !pending && !disabled;
+  const ready = current && !pending && !disabled && !refreshFailed;
   const ongoing =
     saved && !["cancelled", "completed"].includes(card.status || "");
   const close = () => setUndo(false);
@@ -122,6 +131,7 @@ function PlanReview({
   const money = (n: number) => formatCurrencyMinor(n, "HKD", t);
   function act(action: Decide) {
     if (lock.current || !ready) return;
+    readGeneration.current++;
     lock.current = true;
     inspect();
     close();
@@ -146,7 +156,10 @@ function PlanReview({
         setCard(res);
         changed(res);
       })
-      .catch((e) => setError(issue(e, t)))
+      .catch((e) => {
+        setError(issue(e, t));
+        if (saved) setRetry(n => n + 1);
+      })
       .finally(() => {
         setPending("");
         lock.current = false;
@@ -165,30 +178,34 @@ function PlanReview({
     };
   }, [draft, card.expires, current]);
   useEffect(() => {
-    if (!current || !ongoing || card.kind !== "trip") return;
+    if (!current || !ongoing || !expanded) return;
     const controller = new AbortController();
     const update = () => {
       if (document.hidden || lock.current) return;
+      const generation = ++readGeneration.current;
       const query = parent ? "?task_id=" + encodeURIComponent(parent) : "";
       void request<PersonalPlan>(path(card.id) + query, {
         signal: controller.signal,
       })
         .then((next) => {
-          if (!lock.current && !controller.signal.aborted)
-            setCard((old) =>
-              (old.version || 0) > (next.version || 0) ? old : next,
-            );
+          if (lock.current || controller.signal.aborted || generation !== readGeneration.current) return;
+          if (next.id !== card.id || next.stage !== "saved" || (next.version ?? 0) < (card.version ?? 0)) return;
+          setCard(next);
+          setRefreshFailed(false);
+          onRead?.(next);
         })
         .catch(() => {
-          /* An older receipt remains dated, never promoted to a fresh check. */
+          if (!controller.signal.aborted && generation === readGeneration.current) setRefreshFailed(true);
         });
     };
+    // Reuse the existing workspace revision. No timer or fetch per collapsed row.
+    update();
     document.addEventListener("visibilitychange", update);
     return () => {
       controller.abort();
       document.removeEventListener("visibilitychange", update);
     };
-  }, [current, ongoing, card.kind, card.id, parent]);
+  }, [current, ongoing, expanded, card.id, card.version, parent, revision, retry, onRead]);
   if (dismissed)
     return (
       <small>
@@ -568,8 +585,8 @@ function PlanReview({
             <div className="agenda-actions">
               <small>
                 {t(
-                  "Cancel this task and remove its unedited calendar entries? Orders are unaffected.",
-                  "取消待办并移除本次添加的日程？不会取消订单。",
+                  "Cancel this task and remove future entries only? Past and ongoing sessions and orders stay unchanged.",
+                  "取消待办并移除未开始的日程？已开始的日程和订单都会保留。",
                 )}
               </small>
               <button
@@ -586,6 +603,14 @@ function PlanReview({
           )}
         </div>
       )}
+      {refreshFailed && (
+        <div className="agenda-alert" role="alert">
+          {t("Showing the last saved version. Check again before editing.", "这里是上一次保存的内容，请重新核对后再修改。")}
+          <button type="button" onClick={() => setRetry(n => n + 1)}>
+            {t("Check again", "重新核对")}
+          </button>
+        </div>
+      )}
       {pending && (
         <small role="status">
           {pending === "check"
@@ -599,6 +624,28 @@ function PlanReview({
         </div>
       )}
     </section>
+  );
+}
+
+function SavedRow(props: Props & {index: number}) {
+  const {card, index, t, inspect} = props;
+  const [expanded, setExpanded] = useState(index === 0);
+  const [lastRead, setLastRead] = useState(card);
+  const item = (lastRead.version ?? 0) > (card.version ?? 0) ? lastRead : card;
+  return (
+    <details open={expanded} onToggle={e => {
+      setExpanded(e.currentTarget.open);
+      if (e.currentTarget.open && index > 0) inspect();
+    }}>
+      <summary>
+        <span>{index + 1} · {item.title}</span>
+        <small>
+          {item.status === "completed" ? t("Done", "已完成")
+            : item.status === "cancelled" ? t("Removed", "已撤回") : item.due?.slice(0, 10)}
+        </small>
+      </summary>
+      <PlanReview {...props} expanded={expanded} onRead={setLastRead} />
+    </details>
   );
 }
 
@@ -622,27 +669,7 @@ export function PersonalPlanCard(props: Props) {
   return (
     <div className="agenda-list" data-quote-list="true">
       {card.plans.map((item, i) => (
-        <details
-          key={item.id}
-          open={i === 0}
-          onToggle={(e) => {
-            if (e.currentTarget.open && i > 0) inspect();
-          }}
-        >
-          <summary>
-            <span>
-              {i + 1} · {item.title}
-            </span>
-            <small>
-              {item.status === "completed"
-                ? t("Done", "已完成")
-                : item.status === "cancelled"
-                  ? t("Removed", "已撤回")
-                  : item.due?.slice(0, 10)}
-            </small>
-          </summary>
-          <PlanReview {...props} card={item} />
-        </details>
+        <SavedRow key={item.id} {...props} card={item} index={i} />
       ))}
       <div className="agenda-actions">
         <button

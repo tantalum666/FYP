@@ -86,10 +86,12 @@ export function ContinuedCheckout({
   item,
   t,
   onReturn,
+  onOpenCalendar,
 }: {
   item: Continued;
   t: Translate;
   onReturn: () => void;
+  onOpenCalendar?: (ref: string, dateHint?: string) => void;
 }) {
   const [view, setView] = useState<LiveCheckout>();
   const [failed, setFailed] = useState(false);
@@ -119,6 +121,7 @@ export function ContinuedCheckout({
           view={view}
           t={t}
           canTestPayment
+          onOpenCalendar={onOpenCalendar}
           chat={item.chat}
           onUpdate={(chat, next) => {
             if (chat === item.chat && next.id === item.id)

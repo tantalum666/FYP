@@ -19,6 +19,7 @@ export type HotelCheckout = {
   id: string;
   version: number;
   state: "offers" | "review" | "card_pending" | "submitting" | "confirmed" | "completed";
+  can_retry_test_card?: boolean;
   stay: { checkin: string; checkout: string; adults: number };
   city?: string | null;
   currency: "HKD";
@@ -57,9 +58,13 @@ export function HotelSandboxCheckout({
   const [expired, setExpired] = useState(false);
   const [checkin, setCheckin] = useState("");
   const [checkout, setCheckout] = useState("");
-  const accept = useCallback((next: HotelCheckout) => {
+  const accept = useCallback((next: HotelCheckout, passive = false) => {
     if (next.id !== id) return;
-    setView(current => current && current.id === id && current.version > next.version ? current : next);
+    // A periodic GET sees only the saved state. A status action also reads
+    // the original processor. Keep its result until a new check or version.
+    setView(current => current && current.id === id &&
+      (current.version > next.version || (passive && current.version === next.version))
+      ? current : next);
   }, [id]);
   const pending = view && ["card_pending", "submitting", "confirmed"].includes(view.state);
 
@@ -72,7 +77,7 @@ export function HotelSandboxCheckout({
       try {
         const next = await request<HotelCheckout>(path + "?conversation_id=" + encodeURIComponent(chat),
           { signal: controller.signal });
-        if (!controller.signal.aborted) accept(next);
+        if (!controller.signal.aborted) accept(next, !manual);
       } catch (error) {
         if (!controller.signal.aborted && (manual || (error instanceof ApiError && error.code==="HOTEL_NOT_FOUND")))
           setIssue({ code: error instanceof ApiError ? error.code : "CONNECTION_LOST", action: "load" });
@@ -174,9 +179,11 @@ export function HotelSandboxCheckout({
       <strong>{t("Nuitée hotel sandbox", "Nuitée 酒店沙盒")}{view?.city && ` · ${view.city}`}</strong>
       {!view && !issue && <p role="status">{t("Loading test options…", "正在读取测试选项…")}</p>}
       {view && <>
-        <p>{view.stay.checkin} → {view.stay.checkout} · {t(
-          `1 room · ${view.stay.adults} adult(s)`, `1 间房 · ${view.stay.adults} 位成人`,
-        )}</p>
+        <p className="hotel-stay">
+          <span>{view.stay.checkin} → {view.stay.checkout}</span>
+          <span>{t(`1 room · ${view.stay.adults} ${view.stay.adults === 1 ? "adult" : "adults"}`,
+            `1 间房 · ${view.stay.adults} 位成人`)}</span>
+        </p>
         {view.state === "offers" && <>
           {view.reason === "unpaid_review_closed" && <p role="status">{t(
             "The previous test payment did not complete. Choose a rate for a fresh review.",
@@ -236,7 +243,15 @@ export function HotelSandboxCheckout({
             "报价已过期，请先查回原测试付款状态。")}</p> :
           (view.state === "review" || view.state === "card_pending") && <NuiteeSandboxCard
             kind="hotel" view={view} chat={chat} amount={view.quote.amount_minor} currency={view.currency}
-            t={t} onUpdate={(_, next) => accept(next)} onRecover={() => setReadVersion(v => v + 1)}
+            t={t} disabled={busy} onUpdate={(_, next) => accept(next)} onRecover={async () => {
+              try {
+                accept(await request<HotelCheckout>(path + "?conversation_id=" + encodeURIComponent(chat)));
+              } catch (error) {
+                if (error instanceof ApiError && error.code === "HOTEL_NOT_FOUND")
+                  setIssue({ code: error.code, action: "load" });
+                throw error;
+              }
+            }}
           />}
         </>}
         {view.receipt && <p role="status">

@@ -110,18 +110,27 @@ def comparison_message(view, zh):
     currency = view["query"]["currency"]
     if pick := comparison.get("value_pick"):
         total = pick["subtotal_minor"] * money_unit(currency)
+        lowest = comparison.get("lowest_price", [])
+        delta = ""
+        if len(lowest) == 1 and pick["number"] != lowest[0]:
+            alt = next(o for o in view["offers"] if o["number"] == lowest[0])
+            gap = total - alt["amount_minor"] * pick["quantity"] * money_unit(currency)
+            delta = (f"比第 {lowest[0]} 款多 {currency} {gap}" if zh else
+                     f"That's {currency} {gap} more than option {lowest[0]}")
+            if alt.get("rating"):
+                n = alt["rating"]["count"]
+                delta += (f"，后者有 {n} 条评价" if zh else
+                          f", which has {n} {'rating' if n == 1 else 'ratings'}")
+            delta += "。" if zh else ". "
         if zh:
             return (
                 f"我会先看第 {pick['number']} 款，{pick['quantity']} 件小计 {currency} {total}，"
-                f"评分 {pick['value']:g}/5，共 {pick['count']} 条。"
-                f"在 {pick['compared']} 款同币种、有评分的商品中，它的价格不高于中位数，"
-                "评分和评价数都不低于中位数。运费和税费另计。"
+                f"评分 {pick['value']:g}/5，共 {pick['count']} 条。{delta}运费和税费另计。"
             )
         return (
             f"I'd start with option {pick['number']}. For {pick['quantity']}, the subtotal is "
             f"{currency} {total}. It has {pick['value']:g}/5 from {pick['count']} ratings. "
-            f"Among {pick['compared']} rated options in {currency}, the price is at or below the median "
-            "and both rating and review count are at least the median. Delivery and tax are extra."
+            f"{delta}Delivery and tax are extra."
         )
     parts = []
     if comparison["priced"] >= 2 and len(comparison.get("lowest_price", [])) == 1:

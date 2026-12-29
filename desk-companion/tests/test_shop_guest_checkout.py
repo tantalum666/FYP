@@ -219,6 +219,21 @@ def test_new_or_unavailable_item_never_opens_a_real_seller_checkout(guest, chang
     assert open_guest(c, path, scope).status_code == 409 and not m.calls
 
 
+@pytest.mark.parametrize("change", ["title", "variant", "options"])
+def test_guest_handoff_stops_on_same_price_product_change(guest, change):
+    client, _, shop, merchant, path, scope = guest
+    if change == "title":
+        shop.title = "Cover for a notebook"
+    elif change == "variant":
+        shop.variant_title = "B5 red"
+    else:
+        shop.options = [{"name": "Colour", "label": "Red"}]
+    response = open_guest(client, path, scope)
+    assert response.status_code == 409 and not merchant.calls
+    view = client.get(path.split("/choices/")[0], params=scope).json()
+    assert "checked_offer" not in view and view["comparison"]["count"] == 0
+
+
 @pytest.mark.parametrize(
     "patch,error",
     [

@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator, model_validator
 
 from ..schemas import StrictModel
+from ..preference_scope import no_defaults
 from ..shopify_catalog_provider import CatalogQuery
 from .preferences import Preference
 
@@ -29,6 +30,7 @@ Kind = Literal[
 
 
 class Item(StrictModel):
+    skip_defaults: bool | None = no_defaults(item=True)
     query: str = Field(
         min_length=1, max_length=85, description="Product keywords only, in English."
     )
@@ -44,6 +46,7 @@ class Item(StrictModel):
 
 class Brief(StrictModel):
     kind: Kind
+    skip_defaults: bool | None = no_defaults()
     title: str | None = Field(
         None, max_length=72, description="Concise user goal, no instructions."
     )
@@ -145,6 +148,7 @@ class Control(StrictModel):
         "orders",
         "reschedule",
         "habit",
+        "adjust",
         "alternatives",
     ]
     number: int | None = Field(None, strict=True, ge=1, le=10)

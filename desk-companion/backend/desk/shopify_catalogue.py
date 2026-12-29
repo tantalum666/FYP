@@ -42,8 +42,15 @@ class Search:
     test_checkouts: dict = field(default_factory=dict)
     last_guest: tuple[int, int] | None = None
     checked_offer: dict | None = None
+    inspection: int = 0
     verified: dict = field(default_factory=dict)
     test_only: bool = False
+    replaces: str | None = None
+
+    def withdraw(self, number):
+        self.inspection += 1
+        self.checked_offer = None
+        self.verified[number] = {**self.rows[number - 1]["offer"], "available": None}
 
     def use_test_checkout(self):
         # Narrow this list's checkout permissions, without changing the query
@@ -116,14 +123,19 @@ class ShopCatalogue:
 
     def _snapshot(self, token, record):
         offers = [{"number": n, **record.verified.get(n, row["offer"])} for n, row in enumerate(record.rows, 1)]
+        if record.query.unit_limit() is not None:
+            for offer in offers:
+                offer["within_budget"] = record.query.within_budget(offer)
         return {
             "token": token,
+            **({"replaces": record.replaces} if record.replaces else {}),
             "query": {**record.query.model_dump(exclude_none=True),
                       **({"test_checkout": True} if record.test_only else {})},
             "observed_at": record.checked,
             "expires": record.expires,
             "scanned": record.scanned,
             "page": 1 + len(record.seen_cursors),
+            **({"test_store_connected": self.dev_orders.enabled} if record.test_only else {}),
             "has_more": bool(record.cursor) and not record.limited,
             "limited": record.limited,
             **(
@@ -136,7 +148,7 @@ class ShopCatalogue:
             **({"checked_offer": record.checked_offer} if record.checked_offer else {}),
         }
 
-    def search(self, principal, chat, query, operation, language, *, brand=None):
+    def search(self, principal, chat, query, operation, language, *, brand=None, previous=None):
         scope = self._scope(principal, chat)
         token = hashlib.sha256(encode(["public-shop", scope, operation]).encode()).hexdigest()[:32]
         with self.lock:
@@ -178,6 +190,17 @@ class ShopCatalogue:
                 if prior.query != query or prior.scope != scope:
                     raise DomainError("OPERATION_ID_CONFLICT", 409)
                 return self._snapshot(token, prior)
+            # Retire an unselected list only after a successful replacement.
+            # Never remove the route to an order already started on that list.
+            old = self.rows.get(previous)
+            variant = {"quantity", "size", "color"}
+            if (old and old.scope == scope and previous != token
+                    and not old.checked_offer and not old.test_checkouts and not old.guests
+                    and old.query != query
+                    and old.test_only == bool(query.test_checkout)
+                    and old.query.model_dump(exclude=variant) == query.model_dump(exclude=variant)):
+                entry.replaces = previous
+                del self.rows[previous]
             self.rows[token] = entry
             if len(self.rows) > 32:
                 self.rows.popitem(last=False)
@@ -240,20 +263,20 @@ class ShopCatalogue:
                 row.checked_offer = None
             return self._snapshot(token, row)
 
-    def resize_test(self, principal, chat, token, number, count):
+    def resize_selection(self, principal, chat, token, number, count):
         """Keep the displayed order and original expiry, then recheck the exact SKU."""
         scope = self._scope(principal, chat)
         with self.lock:
             row = self.rows.get(token)
-            if (not row or row.scope != scope or row.deadline <= self.clock() or not row.test_only
-                    or not 1 <= number <= len(row.rows) or row.test_checkouts
-                    or type(count) is not int or not 1 <= count <= 20):
+            if (not row or row.scope != scope or row.deadline <= self.clock()
+                    or not 1 <= number <= len(row.rows) or row.test_checkouts or row.guests
+                    or type(count) is not int or not 1 <= count <= (20 if row.test_only else 99)):
                 return None
             # Clearing old handles blocks stale clicks. A draft or checkout
             # reference cannot be copied to a different subtotal.
-            query = row.query.model_copy(update={"quantity": count, "test_checkout": True})
+            query = row.query.model_copy(update={"quantity": count})
             changed = replace(row, query=query, guests={}, last_guest=None, checked_offer=None,
-                              test_checkouts={}, verified={})
+                              test_checkouts={}, verified=row.verified.copy(), replaces=token)
             new = hashlib.sha256(encode(["shop-resize", token, number, count]).encode()).hexdigest()[:32]
             self.rows.pop(token)
             self.rows[new] = changed
@@ -268,6 +291,8 @@ class ShopCatalogue:
             if not 1 <= number <= len(entry.rows):
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             selected = entry.rows[number - 1]
+            entry.inspection += 1
+            inspection = entry.inspection
             entry.checked_offer = None
         latest = self.api.inspect(selected, entry.query, entry.language)
         if self._scope(principal, chat) != scope:
@@ -275,8 +300,10 @@ class ShopCatalogue:
         with self.lock:
             if self.rows.get(token) is not entry or entry.deadline <= self.clock():
                 raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
+            if entry.inspection != inspection:
+                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             if latest is None:
-                entry.verified[number] = {**selected["offer"], "available": None}
+                entry.withdraw(number)
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             offer = dict(latest["offer"])
             unit_ok = entry.query.max_unit_minor is None or (
@@ -316,6 +343,34 @@ class ShopCatalogue:
             entry.checked_offer = checked
             return {**checked, "comparison": self._snapshot(token, entry)["comparison"]}
 
+    def _recheck(self, token, entry, number, choice, inspection):
+        """Both checkouts must still refer to the item the buyer reviewed."""
+        selected = entry.rows[number - 1]
+        latest = self.api.inspect(selected, entry.query, entry.language)
+        with self.lock:
+            if self.rows.get(token) is not entry or entry.deadline <= self.clock():
+                raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
+            if inspection != entry.inspection:
+                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            # A first guest request can refer directly to the original list.
+            # Once any review begins, only its current completed item is valid.
+            approved = entry.checked_offer if inspection else selected["offer"]
+            if (not approved or approved.get("number", number) != number
+                    or approved["available"] is not True
+                    or (choice.unit_minor, choice.currency) != (approved["amount_minor"], approved["currency"])
+                    or not entry.query.within_budget(approved, choice.quantity)):
+                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            # A merchant can change a size, variant or product without
+            # changing the identifier, price, or its own account.
+            if (not latest or latest["ids"][1:] != selected["ids"][1:]
+                    or latest["domain"] != selected["domain"]
+                    or latest["offer"]["available"] is not True
+                    or any(latest["offer"].get(k) != approved.get(k)
+                           for k in ("title", "variant", "seller", "options", "amount_minor", "currency"))):
+                entry.withdraw(number)
+                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            return latest
+
     def test_checkout(self, principal, chat, token, number, choice=None):
         scope = self._scope(principal, chat)
         with self.lock:
@@ -325,7 +380,7 @@ class ShopCatalogue:
             checked = entry.checked_offer
             if (not checked or checked["number"] != number or not checked["test_checkout_available"]):
                 raise DomainError("SHOPIFY_TEST_REVIEW_REQUIRED", 409)
-            selected = entry.rows[number - 1]
+            inspection = entry.inspection
             previous = entry.test_checkouts.get(number)
             if choice is not None:
                 if (not choice.confirm_test_draft or choice.checked_at != checked["checked_at"]
@@ -334,7 +389,7 @@ class ShopCatalogue:
                     raise DomainError("SHOPIFY_TEST_REVIEW_REQUIRED", 409)
                 entry.use_test_checkout()
 
-        def guard():
+        def guard(*, reserved=None):
             if self._scope(principal, chat) != scope:
                 raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
             with self.lock:
@@ -342,24 +397,18 @@ class ShopCatalogue:
                     raise DomainError("SHOPIFY_QUOTE_EXPIRED", 410)
                 if entry.checked_offer is not checked:
                     raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+                if reserved:
+                    entry.test_checkouts[number] = checked["test_order"] = reserved
 
         if choice is None:
             if not previous:
                 raise DomainError("SHOP_CHECKOUT_NOT_OPEN", 404)
             result = self.dev_orders.read(principal, chat, previous, guard)
         else:
-            latest = self.api.inspect(selected, entry.query, entry.language)
-            if (not latest or latest["ids"][1:] != selected["ids"][1:]
-                    or latest["domain"] != selected["domain"] or latest["offer"]["available"] is not True
-                    or latest["offer"]["amount_minor"] != choice.unit_minor
-                    or latest["offer"]["currency"] != choice.currency
-                    or not entry.query.within_budget(latest["offer"], choice.quantity)):
-                raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+            self._recheck(token, entry, number, choice, inspection)
             guard()
             result = self.dev_orders.start(principal, chat, token, number, choice, guard)
         guard()
-        with self.lock:
-            entry.test_checkouts[number] = checked["test_order"] = result["id"]
         return result
 
     def checkout(self, principal, chat, token, number, quantity, *, choice=None):
@@ -371,12 +420,14 @@ class ShopCatalogue:
             if entry.test_only or not 1 <= number <= len(entry.rows) or not 1 <= quantity <= 20:
                 raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
             selected = entry.rows[number - 1]
+            inspection = entry.inspection
             ref = entry.guests.get((number, quantity))
             if ref and ref.busy:
                 raise DomainError("SHOP_CHECKOUT_BUSY", 409)
             if choice is None and (not ref or not ref.checkout_id):
                 raise DomainError("SHOP_CHECKOUT_NOT_OPEN", 404)
-            if not ref:
+            fresh = ref is None
+            if fresh:
                 ref = entry.guests[number, quantity] = GuestReference()
             ref.busy = True
 
@@ -391,26 +442,12 @@ class ShopCatalogue:
             if ref.checkout_id:
                 ident, data = self.guest.read(selected, quantity, ref.checkout_id)
             else:
-                latest = self.api.inspect(selected, entry.query, entry.language)
-                if (
-                    not latest
-                    or latest["ids"][1:] != selected["ids"][1:]
-                    or not selected["domain"]
-                    or latest["domain"] != selected["domain"]
-                ):
-                    raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
-                offer = latest["offer"]
-                if (
-                    offer["available"] is not True
-                    or (choice.unit_minor, choice.currency)
-                    != (offer["amount_minor"], offer["currency"])
-                    or not entry.query.within_budget(offer, quantity)
-                ):
-                    raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+                latest = self._recheck(token, entry, number, choice, inspection)
                 guard()
                 with self.lock:
-                    if entry.test_only:
+                    if entry.test_only or not selected["domain"] or entry.inspection != inspection:
                         raise DomainError("SHOPIFY_OPTION_CHANGED", 409)
+                    fresh = False  # Retain the original key even if the merchant response is lost.
                     entry.last_guest = number, quantity
                 ident, data = self.guest.create(latest, quantity, entry.query.country, ref.key)
             guard()
@@ -423,6 +460,8 @@ class ShopCatalogue:
         finally:
             with self.lock:
                 ref.busy = False
+                if fresh and entry.guests.get((number, quantity)) is ref:
+                    entry.guests.pop((number, quantity))
 
 
 _DIRECT = re.compile(
@@ -496,6 +535,9 @@ def recent_test_shop(turns):
 
 
 def catalogue_reply(view, message, *, start_at=None, show_test=False):
+    # The next turn can refer to this displayed position, not a recomputed
+    # recommendation or a variant guessed by the model.
+    pick = view.get("comparison", {}).get("value_pick") if not view.get("checked_offer") else None
     return {
         "kind": "real_shop_catalog",
         "mode": "local",
@@ -503,10 +545,48 @@ def catalogue_reply(view, message, *, start_at=None, show_test=False):
         "message": message,
         "catalog_handle": {
             **{k: view[k] for k in ("token", "query", "observed_at", "expires")},
+            **({"replaces": view["replaces"]} if view.get("replaces") else {}),
+            **({"suggested_number": pick["number"]} if pick else {}),
             **({"start_at": start_at} if start_at else {}),
             **({"show_test": True} if show_test else {}),
         },
     }
+
+
+def review_selection(runtime, principal, chat, token, choice, zh, *, number, quantities, suggestion, test):
+    """Resolve a reference against the originating list before changing quantity."""
+    from .offer_review import OfferChoice
+
+    catalog = runtime.shop_catalogue
+    view = (catalog.review_test(principal, chat, token, number) if test
+            else catalog.read(principal, chat, token))
+    if not view:
+        return {"kind": "clarify", "mode": "local", "saved": False, "message":
+                "这组报价已过期，请重新查价。" if zh else "These offers expired. Check prices again."}
+    if choice.product_reference == "recommendation":
+        current = view["comparison"].get("value_pick", {}).get("number")
+        if not suggestion or suggestion != current or (number and number != suggestion):
+            return catalogue_reply(view, "这组报价没有可确认的原推荐，请按序号选一款。" if zh else
+                                   "I can't confirm the earlier recommendation. Choose an option by number.")
+        number = suggestion
+    if not number:
+        number = (view.get("checked_offer") or {}).get("number")
+    if not number or number > len(view["offers"]):
+        return catalogue_reply(view, "请告诉我要核对第几款。" if zh else "Which option should I check?")
+    if quantities and quantities != {view["query"].get("quantity") or 1}:
+        changed = catalog.resize_selection(
+            principal, chat, token, number, next(iter(quantities)) if len(quantities) == 1 else None
+        )
+        if not changed and (view.get("checked_offer") or {}).get("test_order"):
+            return catalogue_reply(view, "这款已有测试草稿，请到购买记录核验原单。数量未更改。" if zh else
+                                   "Check the original test draft in Purchases. Its quantity hasn't changed.")
+        if not changed:
+            return catalogue_reply(view, "请核对已有草稿和数量。测试付款一次可选 1 至 20 件。" if zh else
+                                   "Check the existing draft and quantity. Test checkout accepts 1 to 20 units.")
+        token = changed
+    # Recheck the merchant, price and exact variant. This cannot submit a draft.
+    resolved = OfferChoice(category="product", action="inspect", number=number)
+    return review_option(runtime, principal, chat, token, resolved, zh)
 
 
 def review_option(runtime, principal, chat, token, choice, zh):
@@ -520,7 +600,19 @@ def review_option(runtime, principal, chat, token, choice, zh):
         return clarify("这组商品报价已过期，请在原卡查询当前售价。" if zh else
                        "These offers expired. Check current prices on the original card.")
     if choice.action == "compare":
-        return catalogue_reply(view, comparison_message(view, zh))
+        # Asking for advice should compare more than the first few returned
+        # hits. Keep the first search fast and never replace its numbering.
+        warning = ""
+        if (view["has_more"] and view["page"] == 1 and view["comparison"]["priced"] < 10
+                and not view.get("checked_offer") and not view.get("guest_draft")):
+            try:
+                view = catalogue.more(principal, chat, token, view["page"])
+            except DomainError as error:
+                if error.code not in {"SHOPIFY_RATE_LIMIT", "SHOPIFY_CATALOG_UNAVAILABLE", "SHOPIFY_CATALOG_UNVERIFIED"}:
+                    raise
+                warning = ("下一批暂时读不到，先比较原来的报价。" if zh
+                           else "I couldn't load the next batch. Comparing the original offers. ")
+        return catalogue_reply(view, warning + comparison_message(view, zh))
     if choice.action == "test_checkout":
         if not catalogue.dev_orders.enabled:
             return catalogue_reply(view, dev_unavailable(zh))
@@ -599,13 +691,21 @@ def dev_unavailable(zh):
 
 
 def present(runtime, principal, chat, key, query, language, *, voice_turn=None, words=""):
+    from . import catalog_keywords, offer_review
+    from .conversation import preceding_user
+
     query = CatalogQuery.model_validate(query)
+    if (runtime.shop_orders.shopify_only and chat and not chat.attachment_ids
+            and not _SKIP_TEST_SHOP.search(words)
+            and catalog_keywords.practice(preceding_user(chat, voice_turn).get("text", ""))):
+        # An answer to "what would you like to test?" starts a real lookup,
+        # never an invoice from a live seller. It is not a global preference.
+        query = query.model_copy(update={"test_checkout": True})
+    ref = (offer_review.spoken_offer(chat, voice_turn) or offer_review.previous(chat, voice_turn)
+           if chat and not chat.attachment_ids else None)
     # A delegated change of payment mode may arrive as the same search with
     # test_checkout set. Keep the exact variant and numbering on the desk.
     if query.test_checkout and chat and not chat.attachment_ids:
-        from . import offer_review
-
-        ref = offer_review.spoken_offer(chat, voice_turn) or offer_review.previous(chat, voice_turn)
         if ref and ref[0] == "product":
             current = runtime.shop_catalogue.read(principal, chat, ref[1])
             if current and not current["query"].get("test_checkout") and (
@@ -616,8 +716,17 @@ def present(runtime, principal, chat, key, query, language, *, voice_turn=None, 
     try:
         applied = {}
         if chat and not chat.attachment_ids and runtime.personal_context.visible(principal):
-            query, applied = shopping_defaults(runtime.memory.active_facts(), query, words)
+            from .preference_scope import another_buyer, opted_out
+            skip = bool(query.skip_defaults or opted_out(words) or another_buyer(words))
+            query, applied = shopping_defaults(() if skip else runtime.memory.active_facts(), query, words)
+            # Keep the decision, never the recipient, on this search. A
+            # quantity-only continuation must not reapply the owner's size.
+            if skip:
+                query = query.model_copy(update={"skip_defaults": True})
+        else:
+            query = query.model_copy(update={"skip_defaults": None})
         view = runtime.shop_catalogue.search(principal, chat, query, key, language,
+                **({"previous": ref[1]} if ref and ref[0] == "product" else {}),
                 **({"brand": applied["brand"]} if applied.get("brand") else {}))
     except DomainError as error:
         if error.code not in {
