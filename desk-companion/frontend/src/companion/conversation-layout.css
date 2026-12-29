@@ -122,8 +122,9 @@
   .alice-home.conversation-expanded .phone-assistant.expanded { animation: enter-conversation .19s ease-out; }
 }
 @keyframes enter-conversation {
-  from { opacity: .35; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  /* Actions are already interactive during entrance. Keep their hit targets still. */
+  from { opacity: .65; }
+  to { opacity: 1; }
 }
 
 /* The phone root is already the visual viewport. Fill it, including
@@ -163,6 +164,35 @@
 .alice-home-phone .alice-month-dates > span { font-size: 12px; }
 .alice-home-phone .alice-month-dates .outside { opacity: .55; }
 .alice-home-phone .alice-agenda-tasks { margin-top: 6px; }
+/* Use the resident portrait camera in the remaining space above the keyboard. */
+.alice-home-phone .alice-scene[data-closeup] {
+  container: alice-portrait / size;
+  overflow: hidden;
+  mask-image: linear-gradient(black 78%, transparent);
+}
+.alice-home-phone .alice-scene[data-closeup] > img {
+  height: 280%;
+  top: 0;
+}
+.alice-home-phone .alice-scene[data-closeup]:has(> img) {
+  /* The mask creates a new compositing group for the dark-backed still. */
+  mix-blend-mode: screen;
+}
+@container alice-portrait (height < 58px) {
+  .alice-scene .alice-hello { inset-block: 0; }
+}
+@container alice-portrait (height < 44px) {
+  .alice-scene > * { display: none; }
+}
+@media (orientation: portrait) {
+  /* Native keyboards can shrink the view itself, leaving no keyboard-open flag. */
+  .alice-home-phone:is(.keyboard-open, :has(.phone-assistant.compact textarea:is(:focus, :not(:placeholder-shown)))) .alice-scene {
+    bottom: calc(var(--alice-conversation-space, 180px) - 4px);
+  }
+  .alice-home-phone .phone-assistant.compact .assistant-composer textarea {
+    max-height: clamp(40px, calc(var(--phone-viewport-height, 100dvh) - var(--alice-header-inset) - 274px), 120px);
+  }
+}
 .alice-home-phone .phone-assistant.compact .assistant-conversation,
 .alice-home-device .phone-assistant.compact .assistant-conversation {
   inset-block-end: 100%;
@@ -182,6 +212,9 @@
   }
 }
 @media (max-width: 600px) and (max-height: 725px) {
+  .alice-home-phone .alice-scene[data-closeup] {
+    top: max(70px, calc(env(safe-area-inset-top) + 60px));
+  }
   .alice-home-phone .alice-home-header { padding: max(10px, env(safe-area-inset-top)) 16px 0; }
   .alice-home-phone .alice-home-header nav button {
     width: 48px;

@@ -13,6 +13,7 @@ export function AliceScene({
   voiceState,
   listening = false,
   classroom = false,
+  closeup = false,
   obscured,
   connection,
   onPlan,
@@ -25,6 +26,7 @@ export function AliceScene({
   voiceState: string;
   listening?: boolean;
   classroom?: boolean;
+  closeup?: boolean;
   obscured: boolean;
   connection: "online" | "offline" | "connecting";
   onPlan: () => void;
@@ -36,12 +38,13 @@ export function AliceScene({
   const [hello, setHello] = useState(0);
   return (
     <>
-      <div className="alice-scene" aria-hidden={obscured}>
+      <div className="alice-scene" data-closeup={closeup || undefined} aria-hidden={obscured}>
         {failed || !motion ? (
           <img src="/avatars/alice/phone-fallback.jpg" alt="" />
         ) : (
           <A1Canvas
             active={active}
+            framing={closeup ? "face" : "full"}
             action={hello ? "Wave" : "Idle"}
             nonce={hello}
             state={connection === "online" ? voiceState : "idle"}

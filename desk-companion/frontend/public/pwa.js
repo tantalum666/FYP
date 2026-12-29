@@ -7,6 +7,14 @@
     document.querySelector("meta[name=theme-color]")?.setAttribute("content", "#121f2b");
   }
   document.write('<link rel="manifest" href="' + manifest + '">');
+  // A hashed entry module can fail before React has a chance to mount.
+  // Keep fragment-based sharing links intact on a user-initiated retry.
+  document.addEventListener?.("DOMContentLoaded", () => {
+    document.getElementById("alice-retry")?.addEventListener("click", (event) => {
+      event.preventDefault();
+      location.reload();
+    });
+  }, { once: true });
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js").then(async () => {

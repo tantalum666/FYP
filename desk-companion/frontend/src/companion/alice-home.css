@@ -616,7 +616,7 @@
 }
 .alice-home-phone .alice-scene {
   position: absolute;
-  inset: 100px -100px 180px 40px;
+  inset: max(100px, calc(env(safe-area-inset-top) + 74px)) -100px 180px 40px;
   width: auto;
   height: auto;
 }
@@ -933,7 +933,7 @@
 
 @media (max-height: 720px) and (max-width: 600px) {
   .alice-home-phone .alice-scene {
-    top: 82px;
+    top: max(82px, calc(env(safe-area-inset-top) + 60px));
     bottom: 160px;
   }
   .alice-home-phone .alice-agenda-tasks {

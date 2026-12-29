@@ -269,6 +269,7 @@ export function PhoneApp() {
     >
       <PhoneHome
         t={t}
+        closeup={innerWidth <= 600 && environment.viewport.height < 520}
         classroom={data?.classroom_commerce === true}
         active={
           environment.visible && !environment.blocked && !conversation && !panel
