@@ -1,6 +1,10 @@
 # Group 2 · Personal agent delivery status
 
-## 29 December · Daily use candidate
+## 29 December · Daily services
+
+The first merged release, `af908474`, reached the [ordinary Mac desk and the independent shared service](operator-guide.md). Both retain their own owner data and voice settings. The [release checks](../../output/qa/2026-12-29-alice-release/verification.md) distinguish running versions, actual model and audio tests, merchant lookups and earlier test transactions. The [handoff](../../handoff.md) names the latest verified build on each service.
+
+## 29 December · Earlier isolated candidate
 
 The candidate in `23df9b9e` adds a checked next action for today, schedule alternatives, continuation after an interruption and per-login review of outstanding work. It also corrects a privacy issue affecting paired displays. The installed versions have separate status in the [handoff](../../handoff.md).
 

@@ -227,14 +227,17 @@ class TextSessions:
             if not self.cleanup_pool and not self.stopping:
                 self.cleanup_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="session-close")
 
-    def _close_session(self, api, marker, sid, turn, usage_ids):
+    def _close_session(self, api, marker, sid, turn, usage_ids, *, background=False):
         # Reuse the original, authenticated transport. Only identifiers are
         # needed to cancel, settle usage and verify deletion after a tool reply.
-        api.deadline = time.monotonic() + 5
+        metered = bool(self.runtime.openai_spend.path and turn and usage_ids)
+        # The durable reaper already gives the single background closer 45s.
+        # Inline teardown keeps its original deadline, even under contention.
+        api.deadline = time.monotonic() + (18 if background and metered else 5)
         try:
             def capture_cost():
-                if self.runtime.openai_spend.path and turn and usage_ids:
-                    usage = api.terminal_usage(sid, turn)
+                if metered:
+                    usage = api.terminal_usage(sid, turn, background=background)
                     if usage:
                         self.record_usage(usage_ids[0], usage)
                         self.runtime.openai_spend.usage(usage_ids, token_estimate(usage), final=True)
@@ -254,7 +257,7 @@ class TextSessions:
             self.sessions.finish(marker, turn, key, False, retiring=defer)
             if defer:
                 self.pending_cleanup = self.cleanup_pool.submit(
-                    self._close_session, api, marker, sid, turn, usage_ids
+                    self._close_session, api, marker, sid, turn, usage_ids, background=True
                 )
                 return
         self._close_session(api, marker, sid, turn, usage_ids)

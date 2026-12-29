@@ -128,14 +128,33 @@ class SessionAPI:
                 return None
             raise
 
-    def terminal_usage(self, sid, turn_id):
+    def terminal_usage(self, sid, turn_id, *, background=False):
+        """Cancellation can precede both the terminal state and its usage receipt."""
         if not isinstance(turn_id, str) or not TURN_ID.fullmatch(turn_id):
             return None
+        # Never sleep on the response path. The existing background closer
+        # leaves part of its time budget for deletion and confirmation.
+        delays = (0, 0.4, 0.85, 1.65, 2.45, 2.5, 3.1) if background else (0,)
+        deadline = min(self.deadline - 2, time.monotonic() + 14) if background else min(
+            self.deadline, time.monotonic() + 1.5
+        )
         try:
-            turn = self.request("GET", f"/{sid}/turns/{turn_id}", deadline=time.monotonic() + 1.5)
-            if (turn.get("id") == turn_id and turn.get("session_id", sid) == sid and
-                    not turn.get("subagent_id") and turn.get("status") in {"completed", "cancelled", "failed"}):
-                return turn.get("usage")
+            for delay in delays:
+                if time.monotonic() + delay >= deadline:
+                    break
+                if delay:
+                    time.sleep(delay)
+                if time.monotonic() >= deadline:
+                    break
+                turn = self.request("GET", f"/{sid}/turns/{turn_id}", deadline=deadline)
+                if (not isinstance(turn, dict) or turn.get("id") != turn_id
+                        or turn.get("session_id", sid) != sid or turn.get("subagent_id")):
+                    break
+                if turn.get("status") in {"completed", "cancelled", "failed"}:
+                    if turn.get("usage") is not None:
+                        return turn["usage"]
+                elif turn.get("status") not in {"in_progress", "requires_action", "queued"}:
+                    break
         except (httpx.HTTPError, TimeoutError, ValueError):
             pass
         return None
@@ -156,13 +175,27 @@ class SessionAPI:
                 # A metering failure leaves its reservation intact. Remote
                 # cleanup must still run, even if the local database is busy.
                 pass
-        try:
-            self.request("DELETE", "/" + sid)
-        except httpx.HTTPStatusError as error:
-            if error.response.status_code != 404:
-                raise
-        except httpx.TransportError:
-            pass
+        for attempt in range(2):
+            try:
+                self.request("DELETE", "/" + sid)
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code == 409:
+                    # A cancel acknowledgement can race with backend execution.
+                    # Only retry deletion of this verified idle session. All
+                    # other conflicts retain the durable receipt for reap().
+                    if attempt or time.monotonic() + 1 >= self.deadline:
+                        return False
+                    current = self.snapshot(sid)
+                    if current is None:
+                        return True
+                    if current.get("id") != sid or current.get("status") != "idle":
+                        return False
+                    continue
+                if error.response.status_code != 404:
+                    raise
+            except httpx.TransportError:
+                pass
+            break
         return self.snapshot(sid) is None
 
 
