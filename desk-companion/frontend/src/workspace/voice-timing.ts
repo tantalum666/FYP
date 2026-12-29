@@ -100,9 +100,13 @@ export class PlaybackSchedule {
   rebuffers = 0;
   largestGapMs = 0;
   private lead = 0.16;
-  reserve(now: number, duration: number): number {
+  private afterCue = false;
+  reserve(now: number, duration: number, completeCue = false): number {
     const remaining = this.nextTime - now;
-    if (!this.nextTime) this.nextTime = now + this.lead;
+    // A complete local greeting needs no network jitter buffer. Keep the
+    // first streamed reply after it, without counting connection time as a gap.
+    if (!this.nextTime) this.nextTime = now + (completeCue ? 0 : this.lead);
+    else if (this.afterCue) this.nextTime = Math.max(this.nextTime, now + this.lead);
     else if (remaining < 0.008) {
       this.rebuffers++;
       this.largestGapMs = Math.max(
@@ -118,10 +122,12 @@ export class PlaybackSchedule {
     if (start + duration - now > 30) throw new Error("AUDIO_CONNECTION_SLOW");
     this.nextTime += duration;
     this.packets++;
+    this.afterCue = completeCue;
     return start;
   }
   reset() {
     this.nextTime = 0;
+    this.afterCue = false;
   }
   report() {
     return {

@@ -1,5 +1,19 @@
 # Group 2 · Desktop conversation and local media
 
+## 27 December · Review a plan in its own turn
+
+The composer, voice transcripts and reopened conversation use the same plan card. A past plan collapses when the owner changes topic. Use **My plans** for current progress. An explicit reference can reopen an approved itinerary by city after restart. An ordinal alone cannot reach into unrelated history. Review the proposed calendar entries, tasks and monitoring period before confirming. [Examples and limits](personal-plans.md).
+
+## 26 December · Trip cards
+
+In the normal conversation, a broad trip request opens one comparison. A tab changes the preview and tells this owner's active conversation which option is on screen. Selecting an option rechecks the calendar. Earlier comparisons collapse after the topic changes. A failed sync indicates that the number must be specified. A new price search supersedes earlier positions. [Examples and defaults](trip-planning.md).
+
+## 26 December · Responding during a call
+
+On the ordinary assistant page, the capture indicator appears when local capture is available. The caller can speak while Alice connects. The tool status follows the current turn and clears when the tool returns, the owner interrupts, or the turn changes. The conversation distinguishes microphone activity, cloud standby, checking a selection and delivered audio. A quoted amount must pass the same checks as before. A card can be available first.
+
+Camera and microphone controls contain the optional one-call standby and local video preview. On a compatible active call, **Share live video** sends the selected stream only after server acknowledgement. The stop control stays visible. The private price alert view keeps the active microphone controls available. Hardware, embedded browser support and foreground restrictions still apply. [Voice lifecycle](openai-alice-wake.md) · [Field checks](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 ## 26 December · Voice replies and selection
 
 In Assistant style, select an available preview before saving. Changing the selection stops the previous clip. Only Save voice updates the next call. The calendar and assistant preferences set reply timing. Users who pause between a date, destination or quantity can choose the setting that waits longer.

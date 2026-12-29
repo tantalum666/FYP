@@ -1,5 +1,9 @@
 # Group 2｜个人 Agent 研究总入口与实现对照
 
+**12 月 28 日 · Mac 关机后的使用**　本人从手机或 Pi 直连独立服务，已保存的旅行和原单可以读回。普通交易先走供应商，网页比较使用单独授权的托管浏览器，允许在当前设备打开原公开网址。此路径不依赖 Mac 或 Skydive。已观察 Shopify 测试付款、Nuitée 测试住宿确认和机票出票、原 Stripe 测试扣款。既有 11 月仅预授权的记录保留原含义。[跨设备操作](../desk-companion/docs/shared-desk.md) · [本次验证](../output/qa/2026-12-27-alice-everywhere/verification.md)。
+
+**12 月 27 日 · 从目标到后续核对**　日常对话可以在同一条项目请求里安排准备时间、比较要采购的物品，保留勾选进度。已选旅行可另行批准日历、机酒价格复查和行前提醒。重复选择先作为偏好建议。复用现有日历、TaskService、记忆、商户核验与通知。长期研究中的真实付款、跨商家统一结算和自动联系他人仍有各自的授权与供应商要求。[使用说明](../desk-companion/docs/personal-plans.md) · [复测记录](../output/qa/2026-12-27-personal-agent/verification.md)。
+
 **11 月 27 日机票代扣**　Booked AI 与 Mastercard 有真实扣款出票案例。Atlas 的第三方接口支持余额支付和出票回查，两个离线样例已验证。支付宝委托支付和 Etraveli 的生产代付各有签约条件。用户要求扣旅客本人银行卡，Nuitée 沙盒现已在 Alice 普通对话内完成测试卡预授权和电子客票签发。Stripe 最终扣款仍待核实。Atlas 的证据覆盖余额支付。[本次出票与支付回查](../output/qa/2026-11-27-nuitee-traveller-card/verification.md)。[供应商资格、扣款与验收范围](../output/qa/2026-11-27-delegated-travel-payments/verification.md#one-supplier-for-the-owners-card)。
 
 **11 月 26 日旅行连接与付款授权**　携程问道、美团酒旅、飞猪和 Kiwi 提供旅行查询。Etraveli 的开发者 MCP 分级开放行李选择和当笔付款链接。LetsFG 个人助手的逐单官网确认、保存的付款方式和无真卡沙盒分别有据可查。[官方来源及接口实测](../output/qa/2026-11-26-travel-connectors/verification.md)。

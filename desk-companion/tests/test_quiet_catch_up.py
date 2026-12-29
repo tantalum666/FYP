@@ -86,6 +86,7 @@ class RefundShop(Shop):
 def desk(tmp_path, monkeypatch):
     monkeypatch.setenv("DESK_WEB_PUSH", "0")
     monkeypatch.setenv("DESK_WOO_SANDBOX_CONFIG", "/synthetic-unused")
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
     clock = [START]
 

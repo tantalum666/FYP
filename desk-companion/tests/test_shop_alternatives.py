@@ -66,6 +66,7 @@ def test_basket_and_flight_options_keep_their_own_reviews_in_one_chat(desk):
     chat, shopping = start(client)
     day = (runtime.store.clock().date() + timedelta(days=7)).isoformat()
     flight = Sandbox(day)
+    runtime.letsfg_enabled = True  # Explicit legacy sandbox for this mixed-basket exercise.
     runtime.flight_bookings.enabled = True
     runtime.flight_bookings.provider = LetsFG(httpx.MockTransport(flight))
     session.next_calls = [("sandbox_flight_quote", {

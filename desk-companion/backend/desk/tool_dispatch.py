@@ -39,6 +39,7 @@ class ToolDispatcher:
         self.slots = asyncio.Semaphore(2)
         self.closed = False
         self.generation = 0
+        self.review_only = False
 
     def _enqueue(self, event, result):
         try:
@@ -129,9 +130,15 @@ class ToolDispatcher:
             self._audit_reject(event, "TOOLS_BUSY")
             self._enqueue(event, {"error": "TOOLS_BUSY", "saved": False})
             return
-        grant = self.runtime.permissions.capture(self.principal, self.task_id) if self.principal else None
+        grant = (self.runtime.permissions.capture(self.principal, self.task_id)
+                 if self.principal and not self.review_only else None)
         call = Invocation(event, signature, grant=grant)
         self.calls[call_id] = call
+        if self.review_only and event.get("name") in ("mail_followup_stop", "computer_job_cancel"):
+            # These tools would modify running work without creating a draft.
+            # Emergency stop for physical outputs remains available.
+            refusal = {"error": "TOOL_NOT_ALLOWED", "saved": False,
+                       "message": "Use the on-screen control to stop this task."}
         if refusal is not None:
             self._audit_reject(event, refusal["error"])
             call.result = refusal
@@ -157,6 +164,9 @@ class ToolDispatcher:
             call_key = "voice/" + hashlib.sha256(
                 (self.session_id + call.event["id"]).encode()
             ).hexdigest()
+            needs_identity = call.event["name"] in {"plate_summary", "connected_app_query"} or (
+                voice_quote_allowed(call.event["name"], self.classroom_quotes)
+            )
             result = execute_tool(
                 self.runtime,
                 call.event["name"],
@@ -164,14 +174,15 @@ class ToolDispatcher:
                 call_key,
                 scope=self.session_id + "\n" + call.event["id"],
                 allow_memory=self.allow_memory,
-                principal=self.principal if voice_quote_allowed(call.event["name"], self.classroom_quotes) else None,
+                principal=self.principal if needs_identity else None,
                 language=self.language,
                 channel="voice",
             )
         with call.lock:
             from .capabilities import CAPABILITIES
             capability = CAPABILITIES.get(call.event["name"])
-            if not call.cancelled.is_set() and call.grant is not None and capability and capability.risk == "draft":
+            if (not self.review_only and not call.cancelled.is_set() and call.grant is not None
+                    and capability and capability.risk == "draft"):
                 result = self.runtime.permissions.apply_reply(
                     result, call.grant, language=self.language, cancelled=call.cancelled.is_set,
                 )

@@ -47,7 +47,7 @@ export function IssuedTestTicket({ fare, receipt, estimate, t, busy, check, quot
         ? receipt.ticket_holders.map(person => <div key={person.ticket_number}>{person.name} · {person.ticket_number}</div>)
         : receipt.ticket_numbers?.join(", ")}</dd></div>
     </dl>
-    <div className="ticket-payment"><div><b>{t("Verified charge", "已核实扣款")}</b><small>{t("FYP test merchant", "FYP 演示商户")} · Visa 4242</small></div>
+    <div className="ticket-payment"><div><b>{t("Verified charge", "已核实扣款")}</b><small>{t("Stripe test merchant", "Stripe 测试商户")} · Visa 4242</small></div>
       <strong>{formatCurrencyMinor(receipt.charged_minor!, receipt.currency ?? fare.currency)}</strong>
     </div>
     {receipt.supplier_settled_minor != null && <p>

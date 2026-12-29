@@ -16,6 +16,52 @@ def config():
     return VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fictional-key", "marin")
 
 
+def caption(role, text, start, end):
+    return {"type": "session." + role + "_transcript.delta", "delta": text,
+            "start_ms": start, "end_ms": end}
+
+
+def test_sparse_first_utterance_does_not_resume_half_an_acknowledgement():
+    protocol = OpenAILiveProtocol()
+    packet = {"type": "session.output_audio.delta", "delta": base64.b64encode(b"\x00\x10" * 480).decode()}
+    protocol.events(caption("input", "查机票", 0, 800))
+    protocol.events(caption("output", "我来", 900, 1200))
+    protocol.withhold_phrase(1200)
+    assert not protocol.events(packet)
+    assert not protocol.events(caption("output", "查查", 1200, 1600))
+    assert not protocol.events(packet)
+    answer = protocol.events(caption("output", "航班查到了", 1900, 2350))
+    assert answer[0]["text"] == "航班查到了" and protocol.events(packet)[0]["type"] == "audio"
+
+
+def test_clear_speech_keeps_the_call_but_drops_superseded_tools_and_captions():
+    protocol = OpenAILiveProtocol()
+    packet = {"type": "session.output_audio.delta", "delta": base64.b64encode(b"\x00\x10" * 480).decode()}
+    def delegated(event):
+        return protocol.events({"type": "response.event", "delegation_id": "previous", "event": event})
+
+    first = protocol.events(caption("input", "查日历", 0, 900))[0]
+    delegated({"type": "response.created", "response": {"id": "old-call"}})
+    assert protocol.interrupt_speech()["type"] == "session.instructions.append"
+    assert not protocol.events(packet)
+    assert not protocol.events(caption("output", "尾句", 900, 1040))
+    assert not protocol.events(caption("input", "迟到的旧词", 100, 650))
+    assert not protocol.events(packet)
+    following = protocol.events(caption("input", "等等，改明天", 1080, 1400))[0]
+    assert following["caption_group"] != first["caption_group"]
+    assert protocol.input_words == "等等，改明天"
+    assert not delegated({"type": "response.function_call_arguments.done", "name": "calendar_query",
+                          "call_id": "retired", "arguments": "{}"})
+    assert not protocol.events(caption("output", "旧回复", 909, 1020))
+    assert not protocol.events(packet)
+    finished = delegated({"type": "response.completed", "response": {
+        "id": "old-call", "status": "completed", "usage": {"input_tokens": 10, "output_tokens": 2},
+    }})
+    assert [e["type"] for e in finished] == ["usage"]
+    assert protocol.events(caption("output", "明天", 1450, 1810))
+    assert protocol.events(packet)[0]["type"] == "audio"
+
+
 def test_matching_wake_cue_is_immediate_but_cannot_finish_live_turn_or_trigger_second_greeting(tmp_path):
     import wave
     from voice_fixtures import Provider, Socket
@@ -219,6 +265,25 @@ def test_live_backend_completion_never_claims_speech_completion_and_dedupes():
     assert protocol.poll() is None
     output = protocol.result(first[0], {"saved": False})
     assert output[0]["type"] == "response.item.create"
+
+
+def test_late_input_fragments_after_standby_cannot_recomplete_the_previous_answer():
+    now = [2.0]
+    model = OpenAILiveProtocol(clock=lambda: now[0])
+    model.events({"type": "session.output_transcript.delta", "delta": "Five."})
+    now[0] = 4
+    assert model.poll()["type"] == "turn_complete"
+    model.events({"type": "session.paused"})
+    now[0] = 95
+    model.events({"type": "session.resumed"})
+    for fragment in ["Now add", " six."]:
+        model.events({"type": "session.input_transcript.delta", "delta": fragment})
+        now[0] += 3
+        assert model.poll() is None
+    model.events({"type": "session.output_transcript.delta", "delta": "Eleven."})
+    now[0] += 2
+    assert model.poll()["type"] == "turn_complete"
+    assert model.poll() is None
 
 
 def test_live_duration_snapshots_replace_and_finalization_is_explicit():
@@ -576,7 +641,8 @@ def test_an_unheard_acknowledgement_does_not_cancel_the_rest_of_a_spoken_trip():
 
 
 @pytest.mark.parametrize("late_tail", [False, True, "continuous", "stop_during_gap"])
-def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, late_tail):
+@pytest.mark.parametrize("supplier", ["letsfg", "nuitee"])
+def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, monkeypatch, late_tail, supplier):
     from datetime import datetime, timezone
 
     from desk.flight_booking.itinerary_text import expects_fare_lookup
@@ -589,11 +655,15 @@ def test_complete_spoken_flight_releases_only_the_full_grounded_reply(tmp_path, 
     assert not expects_fare_lookup("十二月十号香港飞羽田，东京那天的天气怎样")
 
     async def run():
+        monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", supplier)
         runtime = create_app(
             tmp_path, password="fixture", scheduler=False,
             clock=lambda: datetime(2026, 12, 6, tzinfo=timezone.utc),
         ).state.runtime
-        runtime.letsfg_auth.account = lambda: {"connected": True, "version": "active"}
+        if supplier == "nuitee":
+            runtime.live_flight_checkouts.production_rates.keys = {"private": "prod_" + "p" * 22}
+        else:
+            runtime.letsfg_auth.account = lambda: {"connected": True, "version": "active"}
         def start_market(*args, **kwargs):
             assert kwargs["start_only"]
             return {"state": "searching", "market": {"destination": ["HND"]}, "choices": []}

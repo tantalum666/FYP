@@ -1,5 +1,15 @@
 # Group 2 · Shared Alice home
 
+## 29 December · Conversation and return
+
+On a screen at least 940 CSS pixels wide and 480 high the expanded conversation can sit beside Alice. Narrow layouts prioritize the active conversation. The composer stays reachable above the phone keyboard. The newest answer starts at a readable position and the user can still scroll back. Expanding a message or opening a task keeps the current draft. A price card belongs to its original reply. Changing subjects leaves an earlier plan or review available in context without keeping it at the bottom.
+
+A submitted message appears immediately. Only the original operation can be recovered if transport fails. Saved language choice takes precedence over a previously bookmarked initial language. Check the long captions, unavailable service states and two-device path in the [visual review](../../output/qa/2026-12-29-alice-daily/verification.md#u1).
+
+Check the entry stylesheet before exposing private controls. A failed transfer can load the same file one more time. If a required file stays unavailable, offer a manual reload without resubmitting any conversation or checkout. Opening the conversation changes opacity while keeping active controls stationary.
+
+On a short phone viewport, the portrait camera fits between the safe area and the visible composer. A growing draft scrolls inside the field. A space too small for the greeting target keeps the composer and navigation accessible and hides the greeting. The full view returns on the same canvas when space permits. [Mobile checks](../../output/qa/2026-12-29-alice-daily/verification.md#u3)
+
 ## Web home layout · 6 December
 
 The regular Web home keeps the composer at the bottom and reserves a band for captions. Speech captions show up to two wrapped lines at a time. The finished reply has a one-line preview that opens the full conversation. The toolbar shows a reminder only while a cue is available. Open it for the full text and the same conversation, task or acknowledgement actions. On a narrow Web window, the calendar and to-do sections sit side by side with one preview each. [Browser checks](../../output/qa/2026-12-06-home-density/verification.md).

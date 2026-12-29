@@ -132,7 +132,9 @@ class LiveFareSpeech:
         audio = self.audio if correct else []
         if not correct and self.review_sentence:
             self.unspoken_reviews += 1
-            caption["text"] += (" 金额未播报，请看卡片。" if hkd.chinese(text)
+            # Normalizing a price-only Chinese sentence can leave just HK$ and
+            # digits. Select the notice language from the original sentence.
+            caption["text"] += (" 金额未播报，请看卡片。" if hkd.chinese(self.review_sentence)
                                 else " See the card for the amount. It was not read aloud.")
             # Only a locally verified, non-numeric notice can replace rejected PCM.
             turn_id = event.get("turn_id")

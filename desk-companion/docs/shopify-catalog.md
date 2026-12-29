@@ -1,5 +1,33 @@
 # Shopify shopping in Alice
 
+## 29 December · Choosing an item and checking it again
+
+A new desk can use the public catalog before a development store is connected. “现在我想测试买东西” starts a practice request. Reply with the item, color, size and quantity over several turns. A practice list stays in test mode even if payment is unavailable. A flight settlement profile alone cannot enable the earlier test shop. Only an explicitly configured legacy shop without a Shopify profile retains its older basket path.
+
+For “哪款性价比最高”, a small first page with fewer than ten comparable prices can request one more page. The previous numbers stay put. The original expiration, currency and quantity still apply. A partial read stays identifiable. Review counts and ratings describe this selection. Shipping, taxes and artwork on a white shirt can still be unknown.
+
+For a T-shirt or USB drive, Alice looks for evidence of the product type in the listing title. Unrecognized names may be excluded. A capacity match alone cannot turn a memory card into a USB drive. Conflicting sizes or pack counts are excluded. A later selection takes precedence over an earlier response that arrives late. Before creating an unpaid checkout or test draft, Alice compares seller, variant, product and option labels, currency, availability, amount and budget again. If the item changed, reselect it. If a draft already exists, check the original record first.
+
+[Original test transaction and current catalog checks](../../output/qa/2026-12-29-alice-daily/verification.md#c1)
+
+## 28 December · Finish a test draft on another device
+
+On the [shared service](shared-desk.md), an unambiguous “第二款，两件，用测试卡” can open the selected variant review in one turn. A quantity update keeps the seller and original expiry. Selecting the listing and approving a draft remain separate. A second owner login can open Purchases and check the same development-store draft. Only an eligible unpaid original can provide the continuation URL. Once paid, checking the original returns the receipt. No new draft or live seller checkout is created by a status read. Product search results stay with the initiating conversation. [Hosted gateway and original order verification](../../output/qa/2026-12-27-alice-everywhere/verification.md)
+
+## 27 December · Shopping lists
+
+“先核对第二项” checks the shortlisted seller for the second line of the active list. Its seller ranking can be different from its position on the list. “回到购物清单” only reopens an eligible list from the same current seller and conversation. A changed price requires a new comparison. This step does not create a draft order.
+
+Ask for up to four named items in one HKD list, including supplies for a project or group meal. Each search uses product constraints. The event title, calendar and itinerary are not part of a catalog request. Alice compares equivalent quantities in stock, totals the lines and labels any missing prices or excluded costs. A saved brand may affect local ordering. An explicit color and size win over saved defaults. A time-only correction keeps the valid offers and their original expiration. Repricing uses fresh merchant reads. The dev store accepts a separate test draft per reviewed item. [Plan workflow](personal-plans.md).
+
+## Follow a shopping request after leaving the page
+
+On an HKD result, ask Alice to let you know when matching products reach a target. Review the original search, market, size, colour, quantity, subtotal, check interval and duration. A strict ceiling below HK$200 becomes HK$199.99. A per-item ceiling applies to the selected quantity. Shipping and taxes require a separate merchant check. Changing a source clears its previous amount. Ambiguous targets require the owner to supply an amount or choose a search.
+
+Only the on-screen approval starts checks. The existing worker keeps approved buyer criteria under the current login, task and privacy generation. It re-runs the search across sellers and checks a current, available variant. Styles may vary. A product alert never persists a seller response, seller price, image or checkout URL. No cached price establishes eligibility. A match opens a one-time inbox item, and the owner can run a fresh search. Stopping the alert discards its active query. Turning off background follow-up pauses automatic checks. Quiet hours hold delivery. The alert worker runs on the selected service and needs the corresponding owner session. A shared server can process it while the Mac is off.
+
+Ask about previous alerts after changing topics. Alice reads the stored status and opens the scoped list. It never invents a new price or starts monitoring from the question. The checkout path, card approval and test gateway are independent. [Coverage](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
 In an ordinary owner conversation, describe a product or supply its options over several turns. Direct lookups include “查真实商品 A5 dotted notebook” and “Search Shopify for A5 dotted notebooks”. Shopify Global Catalog supplies real merchant offers. The selected seller owns the live checkout. Only the separately enrolled Shopify dev store can take a test payment.
 
 ## What a result count means

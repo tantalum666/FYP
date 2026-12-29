@@ -35,6 +35,7 @@ class WorkspacePreferences(StrictModel):
     tone: Literal["plain", "warm"] = "plain"
     verbosity: Literal["brief", "normal"] = "normal"
     speech_eagerness: Literal["low", "medium", "high"] = "medium"
+    voice_webrtc: bool = Field(default=True, strict=True)
     proactivity: Literal["off", "low", "normal"] = "normal"
 
     @field_validator("quiet_start", "quiet_end", "daily_brief_time", "evening_check_time")
@@ -145,7 +146,7 @@ class WorkspaceData:
     def update(self, payload, key, *, owner=True):
         # Older Web, Pi and mobile clients omit newer owner-only settings.
         # Preserve those choices and the exact operation identity for retries.
-        owner_fields = {"notification_preview", "speech_eagerness"}
+        owner_fields = {"notification_preview", "speech_eagerness", "voice_webrtc"}
         omitted = owner_fields - payload.preferences.model_fields_set
 
         def apply(conn):

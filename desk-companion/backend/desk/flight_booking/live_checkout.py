@@ -1,7 +1,7 @@
 """Owner-only checkout from an original Kiwi research receipt. Models can open a review only."""
 
 from contextlib import nullcontext
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -9,6 +9,7 @@ import os
 from .. import browser_research
 from ..calendar import iso
 from ..commerce_review import ChatReviews
+from ..shop_checkout.provider import WooSandbox
 from ..store import DomainError
 from . import checkout_source as sources
 from . import seller_verification
@@ -76,7 +77,18 @@ class LiveFlightCheckouts(ChatReviews):
         self.production_rates = NuiteeProductionRates(runtime)
         self.classroom = os.getenv("DESK_CLASSROOM_COMMERCE") == "1"
         merchant = runtime.shop_orders.classroom_provider
+        # An updated flight enrolment must not replace the merchant attached
+        # to historical store orders. Never use the archive for new effects.
+        flight_profile = os.getenv("DESK_FLIGHT_TEST_MERCHANT_CONFIG")
+        self._prior_card_for_reads = None
+        if flight_profile:
+            self._prior_card_for_reads = AgencyTestCard(merchant) if merchant else None
+            merchant = WooSandbox(flight_profile, classroom=True)
         self.agency_card = AgencyTestCard(merchant) if merchant else None
+        # Temporary CLI test merchants expire. Stop advertising their capture
+        # path for new requests, but retain the original account for lookups.
+        expiry = os.getenv("DESK_TEST_MERCHANT_EXPIRES")
+        self.test_merchant_expires = date.fromisoformat(expiry) if expiry else None
         self.lookups = None
 
     def start_lookups(self):
@@ -96,7 +108,34 @@ class LiveFlightCheckouts(ChatReviews):
 
     @property
     def test_purchase_available(self):
-        return self.agency_card is not None and bool(self.nuitee.account().get("connected"))
+        return bool(self.nuitee.account().get("connected")) and not self.test_payment_issue
+
+    @property
+    def test_payment_issue(self):
+        if self.test_merchant_expired:
+            return "SHOP_TEST_ENROLMENT_EXPIRED"
+        if not self.agency_card:
+            return "FLIGHT_CLASSROOM_NOT_CONNECTED"
+        return self.agency_card.unavailable_reason()
+
+    def read_original_payment(self, session, offer):
+        """Route only a status read by the merchant sealed at approval."""
+        for card in (self.agency_card, self._prior_card_for_reads):
+            if card is None:
+                continue
+            try:
+                account = card.account()
+            except DomainError:
+                continue
+            if session.get("merchant") == account:
+                return card.read(session, offer)
+        raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
+
+    @property
+    def test_merchant_expired(self):
+        return self.test_merchant_expires is not None and (
+            self.store.clock().astimezone(timezone.utc).date() >= self.test_merchant_expires
+        )
 
     @property
     def live_supplier(self):
@@ -162,7 +201,11 @@ class LiveFlightCheckouts(ChatReviews):
             self._write_row(db, row)
         return row
 
-    def authorize_effect(self, principal, row):
+    def authorize_effect(self, principal, row, *, purchase=False):
+        # A deferred purchase can cross the merchant deadline between approval,
+        # the bank hold and ticket issuance. Keep original receipts readable.
+        if purchase and self.test_merchant_expired:
+            raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 409)
         with self.store.connection() as db:
             valid = db.execute(
                 "SELECT 1 FROM live_flight_checkouts WHERE id=? AND serial=? AND chat!='' AND json_extract(data,'$.active')=1",
@@ -313,6 +356,8 @@ class LiveFlightCheckouts(ChatReviews):
             if price_watch_origin:
                 data["price_watch_origin"]=price_watch_origin
             if self.classroom or agency:
+                if self.test_merchant_expired:
+                    raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 409)
                 if not self.agency_card:
                     raise DomainError("FLIGHT_CLASSROOM_NOT_CONNECTED", 409)
                 provider = NUITEE
@@ -383,6 +428,11 @@ class LiveFlightCheckouts(ChatReviews):
         source = row.get("source")
         options = row.get("offers") or []
         adults = (row.get("market") or {}).get("adults", 1)
+        # Only an untouched booking may report a known pre-payment refusal.
+        # A submitted record retains its original pending or settled state.
+        issue = (self.test_payment_issue if row["state"] == "review"
+                 and row.get("settlement") == AGENCY_SETTLEMENT
+                 and row.get("approved_minor") is None and not row.get("card_session") else None)
         party = ([display_name(p) for p in FIXTURES[:adults]]
                  if row.get("settlement") == AGENCY_SETTLEMENT and type(adults) is int and 1 <= adults <= len(FIXTURES)
                  else [])
@@ -407,6 +457,10 @@ class LiveFlightCheckouts(ChatReviews):
                 "stage","final","requested_at","airline_status","card_refunded_minor","net_minor"
             }}} if row.get("cancellation") else {}),
             "connected": bool(self._account(row).get("connected")),
+            **({"test_search_available": (
+                type(adults) is int and 1 <= adults <= len(FIXTURES)
+                and bool(self.nuitee.account().get("connected"))
+            )} if row.get("market") and row.get("provider") == PRODUCTION else {}),
             "source": (
                 {k: v for k, v in source.items() if k not in {"job_id", "evidence"}}
                 if source
@@ -416,7 +470,7 @@ class LiveFlightCheckouts(ChatReviews):
                 {
                     **{k: o.get(k) for k in PUBLIC_OFFER},
                     "number": i + 1,
-                    "payable": self._payable(row, o),
+                    "payable": not issue and self._payable(row, o),
                 }
                 for i, o in enumerate(options)
             ],
@@ -432,7 +486,8 @@ class LiveFlightCheckouts(ChatReviews):
             ],
             "alternatives_checked": row.get("alternatives_checked"),
             "selected": row.get("selected"),
-            "reason": row.get("reason"),
+            "reason": issue or row.get("reason"),
+            **({"payment_unavailable": True} if issue else {}),
             **({"revised_terms": row["revised_terms"]} if row.get("revised_terms") and row["state"] == "needs_attention" else {}),
             "required_fields": row.get("required_fields", []),
             "receipt": {

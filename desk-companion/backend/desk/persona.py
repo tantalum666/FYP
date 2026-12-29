@@ -232,9 +232,9 @@ class PersonaService:
             key, {"type": "persona_reset", "expected_version": expected_version}, apply
         )
 
-    def export(self):
+    def export(self, conn=None):
         """The saved persona, or nothing when the desk is still on the built-in text."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             row = conn.execute(
                 "SELECT body, version, source, updated_at FROM assistant_persona WHERE id=1"
             ).fetchone()

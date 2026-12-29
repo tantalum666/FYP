@@ -61,8 +61,15 @@ class OpenAILiveProtocol(RealtimeProtocol):
         self.phrase_drained.set()
         self.silent_samples = 0
         self.withheld_group = None
+        self.withheld_end_ms = None
+        self.awaiting_new_speech = False
+        self.retired_speech = False
+        self.trip_readback = None
+        self.personal_readback = False
+        self.trip_readback_requests = 0
         self.last_input = None
         self.backend_finished_at = 0
+        self.provider_paused = False
         self.caption_group_open = False
         self.input_sequence = 0
         self.captions = LiveCaptionGroups()
@@ -88,9 +95,14 @@ class OpenAILiveProtocol(RealtimeProtocol):
     def drop_tail(self):
         return not self.phrase_drained.is_set()
 
-    def withhold_phrase(self):
+    def withhold_phrase(self, end_ms=None):
         """A tool receipt can arrive between two syllables of the same announcement."""
         self.withheld_group = self.input_group
+        if end_ms is not None and not self.has_silent_audio:
+            # A sparse startup stream may start with speech. If only part of
+            # the opening caption was withheld, its tail cannot be presented
+            # as the answer just because the tool happened to finish.
+            self.withheld_end_ms = end_ms
         if self.has_silent_audio:
             # Live audio has no reliable utterance-end marker. On continuous
             # streams use an actual gap in PCM, independent of network stalls.
@@ -100,6 +112,21 @@ class OpenAILiveProtocol(RealtimeProtocol):
             self.last_voiced_audio = None
         # A later currency-normalized caption must not revive withheld text.
         self.assistant_captions.pop(self.captions.groups[-1]["id"], None)
+
+    def interrupt_speech(self):
+        """Discard the rest of this answer. Keep this session's existing input."""
+        self.awaiting_new_speech = True
+        self.cancelled_responses.update(self.started_responses)
+        self.withheld_end_ms = self.withheld_group = None
+        self.trip_readback = None
+        self.fare_speech.new_input()
+        self.caption_group_open = False
+        self.last_voiced_audio = None
+        self.phrase_drained.set()
+        return self.spoken_instruction(
+            "The caller interrupted. Stop the current reply and wait silently for new user speech. "
+            "Do not resume the interrupted work or repeat its answer."
+        )
 
     def setup(self, config, instructions, *, allow_memory=True):
         self.requested_model = config.model
@@ -122,9 +149,22 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
+            prompt += (" Delegate multi-step project preparation, dinner plans, shopping lists, ongoing "
+                       "trip monitoring, saved plans and reusable personal preferences to prepare_owner_plan. "
+                       "It prepares a review only. Speak just the returned summary.")
+            prompt += (" If someone wants to go on a trip, even just '我想去东京玩', delegate plan_trip "
+                       "immediately with just the city and stated facts. Do not ask for dates first. "
+                       "Use it also to adjust or select a combined trip. Once the result arrives, "
+                       "say its single short summary, then listen. Keep the sandbox label. "
+                       "Each new comparison replaces earlier numbers. First always means first on the "
+                       "latest card. When selected is true, acknowledge it once without asking which one. "
+                       "Never describe an estimate as a booking.")
             prompt += (" Delegate requested quotes to the available hotel, shopping or flight tool. Use review_current_offer "
                        "for comparing or selecting from the current Shopify, flight or hotel list. Label test inventory "
-                       "and preserve requests for a real seller. A shopping search already includes comparison "
+                       "accurately. To monitor the current product, airfare or chosen hotel rate, delegate "
+                       "review_current_offer with action price_alert. It only prepares a review, never arms an alert. "
+                       "For progress on existing alerts, delegate price_alert_status, even after changing topics. "
+                       "Preserve requests for a real seller. A shopping search already includes comparison "
                        "evidence. Use that result directly. If only the quantity changes, keep the same product "
                        "and run one new search. Never ask for a screenshot of a list you just received. "
                        "For quotes, selections and checkout reviews, delegate before speaking. "
@@ -190,7 +230,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
         return {
             "type": "session.update",
             "event_id": uuid4().hex,
-            "session": {"delegation": {"responses": {"instructions": instructions}}},
+            "session": {"delegation": {"type": "responses", "responses": {"instructions": instructions}}},
         }
 
     def audio(self, value):
@@ -220,6 +260,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         }
 
     def result(self, call, value):
+        self.trip_readback = None
+        self.personal_readback = False
         spoken = speech_result(value)
         price = None
         review = None
@@ -244,11 +286,110 @@ class OpenAILiveProtocol(RealtimeProtocol):
             }
         ]
 
+        if (call.get("name") == "prepare_owner_plan" and self.confirmed_model
+                and value.get("state") == "personal_plan" and value.get("spoken_summary")):
+            if self.input_group is not None and call.get("_quote_group") == self.input_group:
+                self.personal_readback = True
+                self.trip_readback = (call.get("_turn_id"), self.input_sequence,
+                                      self.clock(), value["spoken_summary"])
+            # A summary appended while the old phrase is still flowing can be
+            # joined to its suppressed tail. The function output above already
+            # carries the full answer for the guarded continuation.
+            if self.drop_tail:
+                return responses
+            responses.append({
+                "type": "session.thinking.append", "event_id": uuid4().hex, "delegation_id": None,
+                "content": "This is a preview. Say this latest sentence once, keeping its day and time exactly. "
+                "Do not convert relative dates to numbers or repeat an older schedule. "
+                + value["spoken_summary"],
+            })
+        if (
+            call.get("name") == "plan_trip"
+            and (trip := value.get("current_trip"))
+            and self.confirmed_model
+        ):
+            # A follow-up can reorder the list. Tell Live the current ranking
+            # immediately, before the delegation's next response can arrive.
+            # Only desk-generated scalars are needed. Exclude dates of busy
+            # days, free-form hotel descriptions and supplier identifiers.
+            number, stops = trip["number"], trip["stops"]
+            amount = hkd.amount(trip["price_minor"])
+            if amount and type(number) is int and type(stops) is int:
+                state = "Already selected" if trip["selected"] else "Recommended"
+                source = "Sandbox estimate" if trip["sandbox"] else "Estimate"
+                if self.input_group is not None and call.get("_quote_group") == self.input_group:
+                    # A short acknowledgement can run straight into the real
+                    # answer, leaving both inside the same suppressed phrase.
+                    # Arm one readback of desk-generated facts only.
+                    if self.language == "zh" or hkd.chinese(self.input_words):
+                        choice = "已选" if trip["selected"] else "推荐"
+                        route = "往返直飞" if not stops else f"往返共中转{stops}次"
+                        label = "沙盒试算" if trip["sandbox"] else "查询估价"
+                        line = f"{choice}第{number}套，{route}，{label}{amount['spoken_zh']}，还没预订。"
+                    else:
+                        line = f"{state} option {number}. {source} {amount['display']}. Nothing booked."
+                    self.trip_readback = (
+                        call.get("_turn_id"),
+                        self.input_sequence,
+                        self.clock(),
+                        line,
+                    )
+                responses.append(
+                    {
+                        "type": "session.thinking.append",
+                        "event_id": uuid4().hex,
+                        "delegation_id": None,
+                        "content": (
+                            f"New comparison supersedes every previous option number. {state} option "
+                            f"{number}, {stops} connections. {source} {amount['display']}. Nothing booked."
+                        ),
+                    }
+                )
         if price:
             self.fare_speech.remember(price, "Nuitée 测试总价为 " if review else "Kiwi.com 报价为 ")
             if hkd.chinese(self.input_words) or (not self.input_words and self.language == "zh"):
                 responses.append(self.fare_instruction(review))
         return responses
+
+    def missed_trip_reply(self, turn):
+        if not self.trip_readback:
+            return None
+        turn_id, sequence, at, line = self.trip_readback
+        now = self.clock()
+        # A short acknowledgement before the personal plan result is not the
+        # result. Never replay if any of this result was already audible.
+        suppressed_intro = (self.personal_readback and self.withheld_group == self.input_group
+                            and turn is not None and turn.post_tool_played_ms is None
+                            and not any(turn.issued.values()) and (self.last_output or 0) <= at)
+        if (
+            turn is None
+            or turn.id != turn_id
+            or sequence != self.input_sequence
+            or (not suppressed_intro and (turn.first_received_ms is not None or turn.assistant_words_received))
+            or self.closing
+            or self.cancel_requested
+            or self.provider_paused
+            or self.fare_speech.expected
+            or (not self.personal_readback and self.withheld_group != self.input_group)
+            or (turn.wait_until is not None and now >= turn.wait_until)
+        ):
+            self.trip_readback = None
+            return None
+        if (
+            self.drop_tail
+            or turn.pending
+            or not turn.tool_delivered
+            or not self.response_idle.is_set()
+            or self.silent_samples < 24000
+            or self.backend_finished_at <= at
+            or now - self.backend_finished_at < 2
+        ):
+            return None
+        self.trip_readback = None
+        return self.spoken_instruction(
+            "Only the card reached the caller. Read this short summary once now and then listen. "
+            "Do not call tools or repeat any action.\n" + line
+        )
 
     def usage_snapshot(self):
         return {
@@ -276,7 +417,11 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 # stalled utterance. Keep the existing total and mid-speech bounds.
                 waiting = (self.fare_speech.review_sentence and not self.fare_speech.size
                            and not self.fare_speech.caption)
-                if (waiting or idle < 8) and now - started < 30:
+                # A verified review can be left silent when Live returns to
+                # standby. It cannot speak again until the next input. Finish
+                # with the reviewed card and neutral notice, never partial PCM.
+                silent_standby = waiting and self.provider_paused and self.response_idle.is_set()
+                if not silent_standby and (waiting or idle < 8) and now - started < 30:
                     return None
                 # A hard stop must not release part of a sentence, even
                 # when an earlier part happened to include the right price.
@@ -354,6 +499,9 @@ class OpenAILiveProtocol(RealtimeProtocol):
                 self.duration_breakdown = {}
                 if all(type(v) in (float, int) and math.isfinite(v) and v >= 0 for v in (active, paused)) and math.isclose(active+paused, seconds):
                     self.duration_breakdown = {"voice_active_seconds":active,"voice_paused_seconds":paused}
+                video = usage.get("video_seconds")
+                if type(video) in (float, int) and 0 <= video <= seconds:
+                    self.duration_breakdown["voice_video_seconds"] = video
                 if kind == "session.closed":
                     self.final_usage_confirmed = True
             if kind == "session.closed":
@@ -361,7 +509,14 @@ class OpenAILiveProtocol(RealtimeProtocol):
             return [{"type": "usage", "usage": self.usage_snapshot()}]
         if self.closing and kind != "response.event":
             return []
+        if kind in {"session.paused", "session.resumed"}:
+            self.provider_paused = kind == "session.paused"
+            if self.provider_paused and self.fare_speech.started is not None:
+                self.fare_speech.retried = True  # Cannot wake inference to correct a bad reading.
+            return [{"type": "rtc_standby", "active": self.provider_paused}]
         if kind == "session.output_audio.delta":
+            if self.awaiting_new_speech:
+                return []
             raw = base64.b64decode(data.get("delta", ""), validate=True)
             if len(raw) > 1000000 or len(raw) % 2:
                 raise ValueError("Invalid Live audio")
@@ -373,9 +528,11 @@ class OpenAILiveProtocol(RealtimeProtocol):
             self.silent_samples = min(24000, self.silent_samples + len(pcm)) if quiet else 0
             if quiet:
                 self.has_silent_audio = True
-            if self.drop_tail:
+            if self.drop_tail or self.withheld_end_ms is not None or self.retired_speech:
                 if self.silent_samples >= 4800:  # 200 ms at 24 kHz
                     self.phrase_drained.set()
+                    self.withheld_end_ms = None
+                    self.retired_speech = False
                 return []
             if quiet:
                 if (
@@ -395,11 +552,25 @@ class OpenAILiveProtocol(RealtimeProtocol):
             if not isinstance(text, str) or not text or len(text) > 8000:
                 return []
             role = "user" if kind == "session.input_transcript.delta" else "assistant"
-            if role == "assistant" and self.drop_tail:
+            if role == "assistant" and (self.drop_tail or self.awaiting_new_speech):
                 return []
             interval = transcript_interval(data)
+            if role == "assistant" and interval:
+                # A late caption identified as belonging to an interrupted
+                # utterance cannot introduce audio into the new turn. Audio
+                # can resume at the next current caption or actual PCM gap.
+                self.retired_speech = interval[0] < self.captions.groups[-1]["start"]
+                if self.retired_speech:
+                    return []
+            if role == "assistant" and self.withheld_end_ms is not None:
+                if not interval or interval[0] < self.withheld_end_ms + 200:
+                    if interval:
+                        self.withheld_end_ms = max(self.withheld_end_ms, interval[1])
+                    return []
+                self.withheld_end_ms = None
             group = self.captions.observe(
                 role, interval, self.clock(),
+                after_interrupt=self.awaiting_new_speech,
                 continues_clause=role == "user" and (
                     text.lstrip().startswith((",", "，", "、"))
                     or (self.withheld_group is not None and self.withheld_group == self.input_group)
@@ -407,8 +578,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
             )
             if group is None:
                 return []
-            self.caption_group_open = True
             if role == "user":
+                self.awaiting_new_speech = False
                 if group != self.input_group or (
                     self.fare_speech.suppress_tail and self.last_input is not None
                     and self.clock() - self.last_input >= 0.7
@@ -418,10 +589,14 @@ class OpenAILiveProtocol(RealtimeProtocol):
                         self.phrase_drained.set()
                     self.input_group, self.input_words = group, ""
                     self.withheld_group = None
+                    self.withheld_end_ms = None
                 self.input_words = (self.input_words + text)[-500:]
                 self.last_input = self.clock()
                 self.input_sequence += 1
             else:
+                # A new piece of input after standby is not another ending
+                # for the previous answer. Only real output opens a group.
+                self.caption_group_open = True
                 self.last_output = self.clock()
             event = {
                 "type": "transcript",
@@ -471,6 +646,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
         result = []
         if kind == "response.created":
             response_id = event["response"]["id"]
+            if self.awaiting_new_speech:
+                self.cancelled_responses.add(response_id)
             first = response_id not in self.started_responses and delegation not in self.delegations
             self.started_responses.add(response_id)
             if len(self.started_responses) > 12:
@@ -478,7 +655,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             self.delegations[delegation] = response_id
             # A silent update cancels Live's pending auto-acknowledgement.
             # Responses delegation accepts only a null delegation_id here.
-            if first and delegation and self.confirmed_model and not self.closing:
+            if first and delegation and self.confirmed_model and not self.closing and not self.awaiting_new_speech:
                 marker = uuid4().hex
                 self.pending_acknowledgements.add(marker)
                 result.append({"type": "silent_delegation", "wire": {
@@ -508,7 +685,7 @@ class OpenAILiveProtocol(RealtimeProtocol):
             event["type"] = "response.done"
             event.setdefault("response", {}).setdefault("status", kind.removeprefix("response."))
         for value in super().events(event):
-            if self.closing and value["type"] != "usage":
+            if (self.closing or self.awaiting_new_speech) and value["type"] != "usage":
                 continue
             if value["type"] == "turn_complete":
                 continue  # The backend has finished; Live may not have spoken yet.

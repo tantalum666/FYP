@@ -93,6 +93,7 @@ def send(client, words, key, chat=None):
 
 @pytest.fixture
 def desk(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
     app = create_app(
         tmp_path,
@@ -263,9 +264,12 @@ def test_parallel_searches_cannot_drop_different_bag_or_budget_constraints():
             combine(left | extra, right)
 
 def test_airport_reply_in_daily_chat_keeps_the_requested_classroom_supplier(desk, monkeypatch):
+    from desk.flight_booking.agency_card import AgencyTestCard
+    from test_classroom_flight import Merchant
+
     client, runtime, model, real_seller = desk
     checkout = runtime.live_flight_checkouts
-    checkout.agency_card = object()  # This test stops after price discovery.
+    checkout.agency_card = AgencyTestCard(Merchant())
     monkeypatch.setattr(checkout.nuitee, "account", lambda: {"connected": True, "version": "classroom"})
     seen = []
     def search(query, *, principal, search_id=None):

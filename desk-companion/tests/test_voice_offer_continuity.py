@@ -39,7 +39,8 @@ def test_voice_search_and_comparison_in_the_same_caption_share_one_list(catalog)
     assert not offer_review.spoken_offer(chat, group)
 
 
-async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rejected_review=None):
+async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rejected_review=None,
+                 readback_trace=None):
     service = runtime.voice
     service.config = VoiceConfig(
         "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin"
@@ -53,6 +54,16 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
                 self.queue.put_nowait({"type": "session.started"})
             if event["type"] == "session.close":
                 self.queue.put_nowait({"type": "session.closed", "usage": {"seconds": 2}})
+            if readback_trace is not None:
+                if event["type"] == "response.item.create":
+                    readback_trace.append("tool result")
+                    def drained():
+                        readback_trace.append("end of earlier speech")
+                        self.queue.put_nowait({"type": "session.output_audio.delta",
+                                               "delta": base64.b64encode(bytes(9600)).decode()})
+                    asyncio.get_running_loop().call_later(.08, drained)
+                elif event["type"] == "session.instructions.append":
+                    readback_trace.append("request verified price")
             if rejected_review is not None and event["type"] == "response.create":
                 for kind in ("created", "completed"):
                     self.queue.put_nowait({
@@ -94,6 +105,10 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
                     "response_id": "response",
                 }
             )
+        if readback_trace is not None:
+            for packet in (bytes(9600), b"\x11\x02"):
+                provider.queue.put_nowait({"type": "session.output_audio.delta",
+                                           "delta": base64.b64encode(packet).decode()})
         emit(
             {
                 "type": "response.completed",
@@ -117,6 +132,10 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
                 "shopping_checkout",
                 "flight_checkout",
                 "hotel_checkout",
+                "price_alert_review",
+                "price_alert_status",
+                "trip_plan",
+                "personal_plan",
             }:
                 if not expect_review and rejected_review is None:
                     self.queue.put_nowait({"type": "stop"})
@@ -138,6 +157,10 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
             "shopping_checkout",
             "hotel_checkout",
             "flight_checkout",
+            "price_alert_review",
+            "price_alert_status",
+            "trip_plan",
+            "personal_plan",
         }
     ]
     assert len(cards) == 1, browser.messages
@@ -158,6 +181,8 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
 def test_voice_uses_real_catalogue_then_rechecks_the_same_selection(catalog):  # noqa: F811
     client, runtime, shop, _ = catalog
     runtime.shop_orders.enabled = True
+    runtime.shop_orders.shopify_only = False  # Keep both catalogs available for this routing test.
+    shop.shirts()
     shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
     owner = {"kind": "owner", "session": client.cookies[COOKIE]}
     result = asyncio.run(
@@ -215,6 +240,7 @@ def test_spoken_switch_to_shopify_test_uses_the_checked_offer(catalog, call):  #
     test_store = Shopify()
     runtime.shop_catalogue.dev_orders.provider = DevStore(ACCOUNT, httpx.MockTransport(test_store.handle))
     principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    shop.shirts()
     shop.options = [{"name": "Color", "label": "White"}, {"name": "Size", "label": "XL"}]
     query = {"query": "plain short sleeve T-shirt", "quantity": 1, "country": "HK",
              "currency": "HKD", "color": "Pure White", "size": "XL"}
@@ -301,7 +327,8 @@ def test_voice_switches_only_the_previous_stay_then_reopens_without_searching(
             ],
         )
     )
-    assert "生产密钥" in actual["message"] and not requests
+    assert actual["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED" and not requests
+    assert "实时房价还没接通" in actual["message"] and "生产密钥" not in actual["message"]
     chat = actual["conversation_id"]
     # A delegate picking the flight tool cannot change a hotel request.
     tested = asyncio.run(
@@ -314,9 +341,9 @@ def test_voice_switches_only_the_previous_stay_then_reopens_without_searching(
     assert requests == ["GET", "POST"] and not runtime.live_flight_checkouts._rows(owner, chat)
 
 
-@pytest.mark.parametrize("bad_readback", [False, True])
+@pytest.mark.parametrize("bad_readback,with_tail", [(False, False), (True, False), (False, True)])
 def test_missing_checked_baggage_in_tool_arguments_uses_only_current_voice_evidence(
-    tmp_path, monkeypatch, bad_readback,
+    tmp_path, monkeypatch, bad_readback, with_tail,
 ):
     from test_nuitee_travel_mode import AgencyAir, AgencyTestCard, Merchant, opened
     from test_nuitee_card import QUERY
@@ -340,13 +367,16 @@ def test_missing_checked_baggage_in_tool_arguments_uses_only_current_voice_evide
         assert expects_flight_read(current, phrase, ("next", 1))
     assert not expects_flight_read(current, "今天天气好吗", ("next", 1))
     received = [] if bad_readback else None
+    trace = [] if with_tail else None
     if bad_readback:
         monkeypatch.setattr(runtime.voice.settings, "review_notice_audio", lambda *args: b"notice" * 3000)
     second = asyncio.run(spoken(
         runtime, owner, first["conversation_id"], "嗯，选第一个吧，帮我核对总价",
         [("review_current_offer", {"category": "flight", "action": "inspect", "number": 1})],
-        rejected_review=received,
+        rejected_review=received, readback_trace=trace, expect_review=with_tail,
     ))
+    if with_tail:
+        assert trace == ["tool result", "end of earlier speech", "request verified price"]
     if bad_readback:
         packets = [base64.b64decode(e["audio"]) for e in received if e["type"] == "audio"]
         assert packets == [b"notice" * 3000]

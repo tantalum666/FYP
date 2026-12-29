@@ -45,6 +45,30 @@ export function eventTime(event: Occurrence, zone: string, language: Language) {
     inZone(event.end, zone).toFormat("HH:mm")
   );
 }
+
+export function timeZoneName(zone: string, language: Language, at = Date.now()) {
+  if (zone === "Asia/Hong_Kong") return language === "zh" ? "香港时间" : "Hong Kong time";
+  try {
+    return new Intl.DateTimeFormat(locale(language), { timeZone: zone, timeZoneName: "long" })
+      .formatToParts(at).find((part) => part.type === "timeZoneName")?.value ?? zone;
+  } catch {
+    return zone;
+  }
+}
+
+/** Always derive the label, calendar day and clock from the same zone. */
+export function eventClock(event: Occurrence, zone: string, language: Language) {
+  const start = inZone(event.start, zone).setLocale(locale(language));
+  const end = inZone(event.end, zone).setLocale(locale(language));
+  const spansDays = start.toISODate() !== end.toISODate();
+  return {
+    date: start.toLocaleString(DateTime.DATE_HUGE),
+    zone: timeZoneName(zone, language, start.toMillis()),
+    time: !event.all_day && spansDays
+      ? `${start.toFormat("HH:mm")} – ${end.toLocaleString(DateTime.DATE_MED)} ${end.toFormat("HH:mm")}`
+      : eventTime(event, zone, language),
+  };
+}
 export function title(
   event: { title: string; redacted?: boolean },
   language: Language,

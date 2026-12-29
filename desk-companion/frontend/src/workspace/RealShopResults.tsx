@@ -14,10 +14,12 @@ export type RealShopQuery = {
   quantity?: number;
   color?: string;
   size?: string;
+  skip_defaults?: boolean;
   test_checkout?: boolean;
 };
 export type CatalogHandle = {
   token: string;
+  replaces?: string;
   query: RealShopQuery;
   observed_at: string;
   expires: string;
@@ -34,12 +36,14 @@ type Offer = {
   amount_minor: number;
   currency: string;
   available: boolean | null;
+  pattern_unverified?: boolean;
   within_budget?: boolean;
   options?: Partial<Record<"color" | "size" | "capacity", string>>;
   rating?: { value: number; count: number };
 };
 type Catalog = CatalogHandle & {
   offers: Offer[];
+  test_store_connected?: boolean;
   page: number;
   scanned: number;
   has_more: boolean;
@@ -105,11 +109,13 @@ export function RealShopResults({
   chat,
   t,
   onSearch,
+  onAlert,
 }: {
   handle: CatalogHandle;
   chat: string;
   t: Translate;
   onSearch: (query: RealShopQuery) => void;
+  onAlert?: () => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [detail, setDetail] = useState<CheckedOffer | null>(null);
@@ -126,6 +132,7 @@ export function RealShopResults({
   const [requestedTest, setRequestedTest] = useState(false);
   const testOnly = !!(requestedTest || handle.show_test || handle.query.test_checkout);
   const tradeoff = catalog?.comparison?.tradeoff;
+  const pick = catalog?.comparison?.value_pick;
   const [market, setMarket] = useState(handle.query.country);
   const [keywords, setKeywords] = useState(handle.query.query);
   const priceDigits = (cc: string) =>
@@ -314,6 +321,7 @@ export function RealShopResults({
         country: market,
         currency,
         ...(testOnly ? { test_checkout: true } : {}),
+        ...(keywords.trim() === handle.query.query && handle.query.skip_defaults ? { skip_defaults: true } : {}),
         ...(handle.query.quantity == null ? {} : { quantity: handle.query.quantity }),
         ...(keywords.trim() === handle.query.query && handle.query.color ? { color: handle.query.color } : {}),
         ...(keywords.trim() === handle.query.query && handle.query.size ? { size: handle.query.size } : {}),
@@ -331,8 +339,15 @@ export function RealShopResults({
         <strong>{t("Real shop prices", "真实商品报价")}</strong>
         <span>
           Shopify · {handle.query.country} · {handle.query.currency}
-          {testOnly && t(" · Test checkout only", " · 仅测试付款")}
+          {testOnly && (catalog?.test_store_connected === false
+            ? t(" · Price check only", " · 仅演练查价")
+            : t(" · Test checkout only", " · 仅测试付款"))}
         </span>
+        {onAlert && catalog && !expired && !error && handle.query.currency === "HKD" && (
+          <button type="button" className="text-button" onClick={onAlert}>
+            {t("Watch this search", "按条件盯价")}
+          </button>
+        )}
       </header>
       <p>
         {handle.query.query}
@@ -371,12 +386,13 @@ export function RealShopResults({
           )}
           {catalog && (
             <>
-              {catalog.comparison?.value_pick && !detail ? <p className="catalogue-price-note">
-                {t(
-                  `Start with #${catalog.comparison.value_pick.number}. Among ${catalog.comparison.value_pick.compared} rated items in ${handle.query.currency}, its price is at or below the median and both rating and review count are at least the median.`,
-                  `可先看第 ${catalog.comparison.value_pick.number} 款。在 ${catalog.comparison.value_pick.compared} 款有评分的 ${handle.query.currency} 商品里，它的价格不高于中位数，评分和评价数都不低于中位数。`,
-                )}
-              </p> : tradeoff && !detail && <p className="catalogue-price-note">
+              {pick && !detail ? <details className="catalogue-price-note">
+                <summary>{t(`Why option ${pick.number}?`, `为什么推荐第 ${pick.number} 款？`)}</summary>
+                <p>{t(
+                  `Of ${pick.compared} rated items in ${handle.query.currency}, this is the cheapest with at least the median rating and review count and a price at or below the median.`,
+                  `在 ${pick.compared} 款有评分的 ${handle.query.currency} 商品中，先选出价格不高于中位数、评分和评价数都不低于中位数的款式，再选其中最便宜的。`,
+                )}</p>
+              </details> : tradeoff && !detail && <p className="catalogue-price-note">
                 {t(
                   `For ${tradeoff.quantity}, option ${tradeoff.cheapest} saves ${amount(tradeoff.difference_minor,tradeoff.currency)} before delivery and tax. It has ${tradeoff.cheapest_count} rating(s) compared with ${tradeoff.alternative_count} for option ${tradeoff.alternative}.`,
                   `按 ${tradeoff.quantity} 件算，第 ${tradeoff.cheapest} 款比第 ${tradeoff.alternative} 款省 ${amount(tradeoff.difference_minor,tradeoff.currency)}，运费和税费另计。两款分别有 ${tradeoff.cheapest_count} 条和 ${tradeoff.alternative_count} 条评分。`,
@@ -388,6 +404,7 @@ export function RealShopResults({
                     <button
                       type="button"
                       className="real-product-choice"
+                      data-suggested={pick?.number === offer.number || undefined}
                       aria-pressed={detail?.number === offer.number}
                       disabled={busy !== null}
                       onClick={() => void inspect(offer.number)}
@@ -408,13 +425,10 @@ export function RealShopResults({
                       )}
                       <span>
                         <b>{offer.number}. {offer.title}</b>
-                        <small>{offer.seller}</small>
+                        <small>{[offer.seller, offer.options?.color, offer.options?.size, offer.options?.capacity].filter(Boolean).join(" · ")}</small>
                         {offer.available !== true && <small>{offer.available === false
                           ? t("Out of stock", "已缺货") : t("Stock not verified", "库存待核对")}</small>}
                         {offer.within_budget === false && <small>{t("Over budget", "超出预算")}</small>}
-                        {(offer.options?.color || offer.options?.size || offer.options?.capacity) && (
-                          <small>{[offer.options.color, offer.options.size, offer.options.capacity].filter(Boolean).join(" · ")}</small>
-                        )}
                         {offer.rating && (
                           <small>{offer.rating.value}/5 · {t(offer.rating.count === 1 ? "1 rating" : `${offer.rating.count} ratings`, `${offer.rating.count} 条评分`)}</small>
                         )}
@@ -424,6 +438,8 @@ export function RealShopResults({
                       </span>
                       <strong>
                         {amount(offer.amount_minor, offer.currency)}
+                        {pick?.number === offer.number &&
+                          <small className="comparison-note">{t("Value pick", "综合推荐")}</small>}
                         {quantity > 1 && <small>{t("Subtotal", "小计")} {amount(offer.amount_minor * quantity, offer.currency)}</small>}
                         {catalog.comparison && catalog.comparison.priced > 1 &&
                           catalog.comparison.lowest_price?.length === 1 && catalog.comparison.lowest_price[0] === offer.number &&
@@ -457,7 +473,7 @@ export function RealShopResults({
                   )}
                 </p>
               )}
-              {!!catalog.offers.length && (
+              {!!catalog.offers.length && !detail && (
                 <p className="catalogue-price-note">
                   {t(
                     "Select an item to verify its variant and seller. Unit prices exclude any unverified shipping or taxes.",
@@ -479,9 +495,14 @@ export function RealShopResults({
           {detail && (
             <section
               className="real-product-detail"
+              data-read-start=""
               aria-label={t("Verified merchant variant", "已核验的商家款式")}
             >
               <CheckedProduct offer={detail} quantity={quantity} t={t} />
+              {detail.pattern_unverified && <small className="catalogue-price-note">{t(
+                "The seller confirms the color. Check the product photos for prints and logos.",
+                "颜色已按商家规格核对。有无印花或标志，请再看商品图。",
+              )}</small>}
               <p>
                 {t("Current unit price", "当前单件价")}{" "}
                 <b>{amount(detail.amount_minor, detail.currency)}</b> ·{" "}
