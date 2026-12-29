@@ -6,6 +6,8 @@ After a tool has returned its answer, cancellation may reach the service before 
 
 [Usage receipts](https://developers.openai.com/api/docs/guides/agents-api/observability#save-usage-before-deleting-a-session) · [Session deletion](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/delete) · [Release observations](../../output/qa/2026-12-29-alice-release/verification.md#c1)
 
+When Alice has a local result but the spending check declines the next model call, it can still account for the admitted input. It keeps the verified tool turn during cleanup. A [turn awaiting input](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/subresources/turns/methods/retrieve) can report `waiting` while cancellation is in progress. Only a matching terminal receipt can settle the input. Alice sends no declined continuation.
+
 ## 29 December · Recovering a completed turn
 
 Keep the existing HTTP Sessions transport and the selected Sol model. If a completed root turn has no usable final output in the first read, Alice can retrieve up to four pages of items for that same turn. It verifies session, turn, authority and cursor progression, ignores unrelated output, and never resubmits a tool or payment to fill a missing response. Interruption recovery uses the original operation ID.
