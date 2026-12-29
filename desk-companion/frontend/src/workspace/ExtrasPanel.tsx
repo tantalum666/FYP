@@ -231,6 +231,45 @@ export function ExtrasPanel({ t }: { t: Translate }) {
             <option value="normal">{t("Normal", "平常")}</option>
           </select>
         </label>
+        {data?.voice.provider === "openai_live" && data.principal.kind === "owner" &&
+          form.speech_eagerness !== undefined && (
+            <label className="field">
+              <span id="voice-reply-timing-label">{t("Voice reply timing", "语音回复时机")}</span>
+              <select
+                value={form.speech_eagerness}
+                disabled={busy}
+                onChange={(e) =>
+                  change("speech_eagerness", e.target.value as WorkspacePreferences["speech_eagerness"])
+                }
+                aria-labelledby="voice-reply-timing-label"
+                aria-describedby="voice-reply-timing-hint"
+              >
+                <option value="low">{t("Give me more time", "多等一下")}</option>
+                <option value="medium">{t("Balanced", "自然")}</option>
+                <option value="high">{t("Reply sooner", "尽快回答")}</option>
+              </select>
+              <small id="voice-reply-timing-hint" className="workspace-hint">
+                {t(
+                  "Applies next call. Choose more time for pauses. Faster replies may interrupt you.",
+                  "下次通话生效。说话常停顿可选「多等一下」。「尽快回答」有时会打断你。",
+                )}
+              </small>
+            </label>
+          )}
+        {data?.voice.supports_webrtc && data.principal.kind === "owner" && (
+          <label className="field">
+            <span>{t("Voice connection", "语音连接")}</span>
+            <select value={form.voice_webrtc ? "fast" : "standard"}
+              disabled={busy} onChange={e => change("voice_webrtc", e.target.value === "fast")}>
+              <option value="fast">{t("Fast start and video", "快速接话和实时画面")}</option>
+              <option value="standard">{t("Standard audio", "普通语音")}</option>
+            </select>
+            <small className="workspace-hint">
+              {t("Preparation uses no microphone. In a call, standby still sends audio and is billed. End the call to stop.",
+                "准备连接时不开麦。通话中待机会继续传音并计费，结束通话即可停止。")}
+            </small>
+          </label>
+        )}
         <label className="field">
           {t("Proactivity", "主动程度")}
           <select

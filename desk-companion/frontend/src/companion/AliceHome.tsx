@@ -115,6 +115,7 @@ export function AliceHome({
         onCalendar={onPlan}
         onEvent={onEvent}
         onTasks={onTasks}
+        onOpenTask={onOpenTask}
       />
       <div className="alice-home-conversation" inert={obscured}>
         <ConversationWorkspace

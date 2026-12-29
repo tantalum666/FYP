@@ -177,6 +177,18 @@ test("a slow continuous speech turn keeps one microphone and socket across a res
   assert.equal(f.calls.tracksStopped, 1);
 });
 
+test("late progress from a previous query never replaces a current search", async (t) => {
+  const f = setup(t);
+  await f.start();
+  const ws = f.sockets[0];
+  ws.emit({type:"ready",continuous:true,server_turn_wait:true});
+  ws.emit({type:"turn_waiting",turn_id:2,input_end_ms:900});
+  ws.emit({type:"turn_work_wait",turn_id:2,tool_round:1,activity:"catalog",remaining_ms:52000});
+  ws.emit({type:"turn_work_wait",turn_id:1,tool_round:3,activity:"hotel",remaining_ms:1500});
+  assert.deepEqual(f.events.filter(e=>e.type==="turn_work_wait").map(e=>e.activity),["catalog"]);
+  f.audio.close();
+});
+
 test("cancel during audio resume does not subsequently request a microphone", async (t) => {
   const resume = deferred<void>();
   const f = setup(t, { resume: resume.promise });
@@ -284,6 +296,27 @@ test("provider completion waits for local playback drain; interrupt drops queued
   f.audio.interrupt();
   assert.equal(f.sources[1].onended, null);
   assert.equal(f.events.filter((e) => e.type === "turn_complete").length, 1);
+});
+
+test("a listening interruption drops in-flight speech without a second voice connection", async (t) => {
+  const f = setup(t);
+  await f.start();
+  const socket = f.sockets[0];
+  socket.emit({ type: "ready", continuous: true });
+  const packet = { type: "audio", audio: "AAAAAA==", sample_rate: 24000 };
+  socket.emit(packet);
+  f.audio.interrupt(true);
+  socket.emit(packet);
+  socket.emit({ type: "transcript", role: "assistant", text: "superseded" });
+  assert.equal(f.sources.length, 1);
+  assert.equal(f.sources[0].onended, null);
+  assert.deepEqual(socket.sent.at(-1), { type: "interrupt", continue_listening: true });
+  assert.ok(!f.events.some(event => event.text === "superseded"));
+  socket.emit({ type: "interrupted" });
+  socket.emit(packet);
+  assert.equal(f.sources.length, 2);
+  assert.equal(f.sockets.length, 1);
+  assert.equal(f.calls.tracksStopped, 0);
 });
 
 test("a fast provider can queue a complete meeting answer; excessive backlog fails explicitly", async (t) => {
@@ -545,6 +578,116 @@ test("a detected wake is explicit in the voice handshake and never inferred for 
     (f.sockets[0].sent[0] as { wake_triggered?: boolean }).wake_triggered,
     true,
   );
+  assert.equal((f.sockets[0].sent[0] as { wake_cue?: boolean }).wake_cue, true);
+  const cue = { type: "wake_cue", sample_rate: 24000,
+    audio: Buffer.from(new Int16Array(9600).fill(600).buffer).toString("base64") };
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+  for (let i = 0; i < 158; i++)
+    f.captures[0].port.onmessage?.({ data: new Int16Array(640).fill(2200).buffer });
+  assert.equal(f.sockets[0].sent.length, 1);
+  assert.equal(f.events.some(e => e.type === "ready" || e.type === "turn_complete"), false);
+  f.sockets[0].emit({ type: "ready", mode: "voice", continuous: true });
+  assert.equal(f.sockets[0].sent.filter(m => m.type === "audio").length, 158);
+  f.sockets[0].emit(cue);
+  assert.equal(f.sources.length, 1);
+});
+
+async function queuedMicrophone(t: TestContext, wake: boolean, frames = 67) {
+  const f = setup(t);
+  await f.audio.start(async () => "ticket", "zh", "ws://fixture.invalid", { wakeTriggered: wake });
+  const socket = f.sockets[0];
+  socket.onopen?.();
+  if (wake) socket.emit({ type: "wake_cue", sample_rate: 24000, audio: "AAAAAA==" });
+  // WebSocket counts encoded bytes immediately, even before the network drains them.
+  const send = socket.send.bind(socket);
+  socket.send = (value) => {
+    send(value);
+    socket.bufferedAmount += Buffer.byteLength(value);
+  };
+  const capture = (sample = 2200) =>
+    f.captures[0].port.onmessage?.({ data: new Int16Array(640).fill(sample).buffer });
+  for (let i = 0; i < frames; i++) capture(2200 + i);
+  socket.emit({ type: "ready", continuous: true, mode: "voice" });
+  return { ...f, socket, capture };
+}
+
+test("the first live frames survive a wake prebuffer still queued at ready", async (t) => {
+  const f = await queuedMicrophone(t, true);
+  assert.ok(f.socket.bufferedAmount > 64000);
+  f.capture(2400);
+  f.capture(2401);
+  assert.equal(f.socket.readyState, 1);
+  const samples = f.socket.sent.filter(m => m.type === "audio")
+    .map(m => Buffer.from(m.audio!, "base64").readInt16LE());
+  assert.deepEqual(samples, [...Array.from({ length: 67 }, (_, i) => 2200 + i), 2400, 2401]);
+  f.socket.bufferedAmount = 0;
+  f.capture();
+  f.socket.bufferedAmount = 64001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+  assert.equal(f.calls.tracksStopped, 1);
+});
+
+test("a microphone prebuffer cannot hide another full queue of live frames", async (t) => {
+  const f = await queuedMicrophone(t, false);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  for (let i = 0; i < 40; i++) f.capture();
+  assert.equal(f.socket.readyState, 3);
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("an undrained wake prebuffer cannot mask a stalled socket after a pause", async (t) => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const f = await queuedMicrophone(t, true);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  now = 2000;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("a small microphone prebuffer grants no extra upload capacity", async (t) => {
+  const f = await queuedMicrophone(t, false, 4);
+  f.socket.bufferedAmount = 64001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("a near-full wake prebuffer still respects the absolute burst limit", async (t) => {
+  const f = await queuedMicrophone(t, true, 248);
+  assert.ok(f.socket.bufferedAmount > 480000 - 64000);
+  f.capture();
+  assert.equal(f.socket.readyState, 1);
+  f.socket.bufferedAmount = 480001;
+  f.capture();
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("switching through text cannot carry an earlier prebuffer into a new capture", async (t) => {
+  const f = await queuedMicrophone(t, true);
+  const typing = f.audio.setMode("text");
+  await Promise.resolve();
+  f.socket.emit({ type: "ready", mode: "text" });
+  await typing;
+  const speaking = f.audio.setMode("voice");
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+  f.socket.emit({ type: "ready", mode: "voice", continuous: true });
+  await speaking;
+  f.captures[1].port.onmessage?.({ data: new Int16Array(640).fill(2200).buffer });
+  assert.equal(f.events.at(-1)?.code, "AUDIO_CONNECTION_SLOW");
+});
+
+test("an unsolicited cue cannot play on an ordinary microphone session", async (t) => {
+  const f = setup(t);
+  await f.start();
+  f.sockets[0].emit({ type: "wake_cue", sample_rate: 24000,
+    audio: Buffer.from(new Int16Array(9600).fill(600).buffer).toString("base64") });
+  assert.equal(f.sources.length, 0);
 });
 
 test("wake handover reacquires authorized capture before audio resume and cancels without a model ticket", async (t) => {
@@ -567,4 +710,32 @@ test("wake handover reacquires authorized capture before audio resume and cancel
   await starting;
   assert.equal(f.calls.tracksStopped, 1);
   assert.equal(f.calls.tickets, 0);
+});
+
+test("authorized wake cue plays before connection, never twice and never as a completed response",async(t)=>{
+  const f=setup(t);
+  const context=new AudioContext();
+  const input=context.createMediaStreamSource(f.stream);
+  const capture=new AudioWorkletNode(context,"desk-capture");
+  const cue=Buffer.from(new Int16Array(9600).fill(400).buffer).toString("base64");
+  let issued=0;
+  await f.audio.start(async()=>{issued++;return "unused";},"zh","wss://fixture.invalid",{
+    mode:"voice",wakeTriggered:true,
+    takeWakeInput:()=>({context,stream:f.stream,detectedAt:context.currentTime,
+      capture,input,mute:context.createGain(),cue,voiceTicket:"short-lived-ticket"}),
+  });
+  assert.equal(issued,0);
+  assert.equal(f.sources.length,1);
+  assert.equal(f.events.some(e=>e.type==="ready"),false);
+  const socket=f.sockets[0];
+  socket.onopen?.();
+  const first=socket.sent[0] as {ticket:string;wake_triggered:boolean;wake_cue:boolean};
+  assert.equal(first.ticket,"short-lived-ticket");
+  assert.equal(first.wake_triggered,true);
+  assert.equal(first.wake_cue,true);
+  socket.emit({type:"wake_cue",sample_rate:24000,audio:cue});
+  assert.equal(f.sources.length,1);
+  assert.equal(socket.sent.length,1);
+  socket.emit({type:"ready",mode:"voice"});
+  assert.equal(f.events.filter(e=>e.type==="ready").length,1);
 });

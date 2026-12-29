@@ -1,6 +1,28 @@
 # OpenAI real-time voice evaluation · Group 2
 
-## Current 21 November 2026 follow-up
+## 27 December · Plan revision
+
+Compare the recognized weekday, start time and status against the actual plan. Measure the end of the input, visible result, playback start and playback completion separately. An initial acknowledgement is insufficient. Check that a revision preserves the number of sessions, duration and unfinished checklist. Keep transcription errors even when a card appeared. [Results](../../output/qa/2026-12-27-personal-agent/verification.md).
+
+## 26 December · Travel tools in a long turn
+
+Test the same trip as a short wish, an indirect three-night weekend and a preference revision. Check calendar scope, the returned prices and arrival times, current ordering on selection and completed playback separately. A received function result or a visible card alone does not demonstrate audible speech. The regression also covers a suppressed acknowledgement that runs into the actual answer. A fresh utterance, partial playback, an interrupted call and a provider pause must all prevent a late summary. [Evidence](../../output/qa/2026-12-26-personal-trips/verification.md).
+
+## 26 December 2026 · Testing the first words and standby
+
+Use the same synthetic utterance and registered voice across standard audio and WebRTC. Separate local keyword detection, cue playback, media transmission, provider startup, control validation, card receipt and first post-tool playback. Count skipped syllables, rejected prices, an empty first answer and extra sessions as failures. A card with a neutral local notice does not establish that the numeric amount played.
+
+First leave a newly opened call silent. Then try a longer gap after speech and refer back to the prior answer. Validate resumption under the same session, the local track ending, the final provider usage event and no automatic renewal. Recheck video with a changing synthetic source, verifying the local preview and the actual sender use the same track. Confirm absence of video before approval and after stopping.
+
+In accounting, keep observed standby wall time separate from the provider's rate-adjusted billable seconds. Use the higher of billable duration at the conservative active rate and the wall-clock split. Add video overlap and delegated token usage separately. Retain the reservation on incomplete receipts. The local estimates do not determine invoice totals. [Live field evidence](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
+## 26 December 2026 · Measuring GPT-Live 1.2
+
+Use the same brief and interrupted Mandarin prompts across low, medium and high eagerness. Measure from the last audio frame, flag speech during the internal pause and retain outliers. A local wake clip says the listener heard the name. Record provider readiness, post-tool playback and usage finalization separately. Cross-check the selected provider voice, timing and model with `session.started`.
+
+The iPhone check must run from the installed WebView. Native login can succeed while the WebSocket origin is denied. A signed-in read of the workspace alone misses this condition. Check both native socket paths, failed origin and ticket cases, preview playback and the signed-in account after relaunch. [Results and limitations](../../output/qa/2026-12-26-live12/verification.md)
+
+## Historical 21 November 2026 follow-up
 
 The existing FYP key completed one new GPT-Live-1.1 acceptance using the normal desk voice ticket and synthetic Mandarin audio. The provider acknowledged the custom A3 voice and returned five billable seconds at graceful close. The earlier evaluation budgets stayed closed. [Receipt and scope](../../output/qa/2026-11-21-alice-hands-live11/verification.md).
 

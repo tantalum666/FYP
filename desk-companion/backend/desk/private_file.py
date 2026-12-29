@@ -15,7 +15,12 @@ def write_private(path, payload: str | bytes) -> None:
     data = payload.encode() if isinstance(payload, str) else payload
     fd = os.open(path, _CREATE, 0o600)
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError("Incomplete private file")
+            view = view[written:]
     except BaseException:
         os.close(fd)
         path.unlink(missing_ok=True)

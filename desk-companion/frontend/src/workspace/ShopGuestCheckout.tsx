@@ -99,6 +99,8 @@ export function ShopGuestCheckout({
   expires,
   existingQuantity,
   requestedQuantity,
+  budget,
+  budgetCurrency,
   t,
   recheck,
 }: {
@@ -109,10 +111,13 @@ export function ShopGuestCheckout({
   expires: number;
   existingQuantity?: number | null;
   requestedQuantity?: number;
+  budget?: number;
+  budgetCurrency?: string;
   t: Translate;
   recheck: () => void;
 }) {
   const [quantity, setQuantity] = useState(String(existingQuantity ?? requestedQuantity ?? 1));
+  const overBudget = budget != null && budgetCurrency === currency && unit * Number(quantity) > budget;
   const [busy, setBusy] = useState(!!existingQuantity);
   const [checkout, setCheckout] = useState<SellerCheckout | null>(null);
   const [error, setError] = useState("");
@@ -221,13 +226,18 @@ export function ShopGuestCheckout({
           <dl>
             {checkout.totals.map((v, i) => (
               <div key={i}>
-                <dt>{v.label}</dt>
+                <dt>{v.type === "total" && ["incomplete", "requires_escalation"].includes(checkout.status)
+                  ? t("Provisional total", "暂计金额") : v.label}</dt>
                 <dd>
                   {formatCurrencyMinor(v.amount_minor, checkout.currency, t)}
                 </dd>
               </div>
             ))}
           </dl>
+          {budget != null && (checkout.currency !== budgetCurrency
+            ? <p role="status">{t("The checkout currency differs from your budget.", "结账币种与预算不同，请先核对换算金额。")}</p>
+            : checkout.totals.some(v => v.type === "total" && v.amount_minor > budget) &&
+              <p role="alert">{t("The merchant’s total exceeds your order budget.", "商家返回的金额已超过整单预算。")}</p>)}
           <p role="status">{stateText(checkout, t)}</p>
           {checkout.messages.map((m, i) => (
             <div className="shop-guest-message" key={i}>
@@ -294,10 +304,11 @@ export function ShopGuestCheckout({
           <button
             className="secondary"
             type="submit"
-            disabled={busy || error === "SHOPIFY_OPTION_CHANGED"}
+            disabled={busy || overBudget || error === "SHOPIFY_OPTION_CHANGED"}
           >
             {t("Get merchant checkout details", "向商家索取结账明细")}
           </button>
+          {overBudget && <small role="alert">{t("Reduce the quantity to stay within budget.", "当前数量已超出整单预算，可调整数量。")}</small>}
           <small>
             {t(
               "Opens an unpaid guest checkout with this seller using the quantity and delivery country.",

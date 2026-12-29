@@ -68,17 +68,24 @@ def _prepared_job(runtime, proposal_id):
     return json.loads(row[0])["job"]["id"] if row else None
 
 
+def require_owner(runtime, conn, principal):
+    """Keep the browser's owner error while enforcing the shared visibility check."""
+    try:
+        runtime.personal_context.require_owner_transaction(conn, principal)
+    except DomainError as error:
+        if error.code == "OWNER_SIGN_IN_REQUIRED":
+            raise DomainError("OWNER_REQUIRED", 403) from error
+        raise
+
+
 def start(runtime, proposal_id, payload, key, *, principal, share_screen, share_itinerary=False):
     connector = uses_flight_connector(payload["browser"])
     if connector and share_itinerary is not True:
         raise DomainError("ITINERARY_SHARING_REQUIRED", 422)
     if not connector and share_screen is not True:
         raise DomainError("BROWSER_SHARING_REQUIRED", 422)
-    if not principal or principal.get("kind") != "owner" or not runtime.store.session_valid(
-        principal.get("session")
-    ):
-        raise DomainError("OWNER_REQUIRED", 403)
-    runtime.personal_context.require_visible(principal)
+    with runtime.store.connection() as db:
+        require_owner(runtime, db, principal)
     intent = BrowserResearchDraft.model_validate(payload["browser"]).intent()
     prepared = runtime.jobs.prepare(
         intent, "browser-research/prepare/" + proposal_id, principal=principal,
@@ -182,6 +189,13 @@ def status(runtime, arguments, *, session_hash=None):
     result["job"] = {
         k: job[k] for k in ("id", "state", "title", "error", "cancel_requested", "updated_at")
     }
+    if failure := (job.get("result") or {}).get("query_failure"):
+        messages = {
+            "access_denied": "The website refused access. This lookup has no verified result.",
+            "needs_owner": "The website requires the user to take over. No result was verified.",
+        }
+        return {**result, "record_verified": False, "query_failure": failure,
+                "message": messages.get(failure, "I could not verify the requested information.")}
     if job["state"] != "succeeded" or not (job.get("result") or {}).get("verified"):
         result["record_verified"] = False
         if (job.get("result") or {}).get("owner_input") and job["state"] == "running":

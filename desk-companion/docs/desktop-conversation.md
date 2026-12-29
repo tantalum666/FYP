@@ -1,5 +1,43 @@
 # Group 2 · Desktop conversation and local media
 
+## 27 December · Review a plan in its own turn
+
+The composer, voice transcripts and reopened conversation use the same plan card. A past plan collapses when the owner changes topic. Use **My plans** for current progress. An explicit reference can reopen an approved itinerary by city after restart. An ordinal alone cannot reach into unrelated history. Review the proposed calendar entries, tasks and monitoring period before confirming. [Examples and limits](personal-plans.md).
+
+## 26 December · Trip cards
+
+In the normal conversation, a broad trip request opens one comparison. A tab changes the preview and tells this owner's active conversation which option is on screen. Selecting an option rechecks the calendar. Earlier comparisons collapse after the topic changes. A failed sync indicates that the number must be specified. A new price search supersedes earlier positions. [Examples and defaults](trip-planning.md).
+
+## 26 December · Responding during a call
+
+On the ordinary assistant page, the capture indicator appears when local capture is available. The caller can speak while Alice connects. The tool status follows the current turn and clears when the tool returns, the owner interrupts, or the turn changes. The conversation distinguishes microphone activity, cloud standby, checking a selection and delivered audio. A quoted amount must pass the same checks as before. A card can be available first.
+
+Camera and microphone controls contain the optional one-call standby and local video preview. On a compatible active call, **Share live video** sends the selected stream only after server acknowledgement. The stop control stays visible. The private price alert view keeps the active microphone controls available. Hardware, embedded browser support and foreground restrictions still apply. [Voice lifecycle](openai-alice-wake.md) · [Field checks](../../output/qa/2026-12-26-alice-webrtc/verification.md)
+
+## 26 December · Voice replies and selection
+
+In Assistant style, select an available preview before saving. Changing the selection stops the previous clip. Only Save voice updates the next call. The calendar and assistant preferences set reply timing. Users who pause between a date, destination or quantity can choose the setting that waits longer.
+
+Voice and text keep the same checkout controls. A checked test item can display the test review and wait for the owner. The agent cannot submit a purchase by speaking. A list, a conflict or an expired option still needs a response. [Interaction verification](../../output/qa/2026-12-26-live12/verification.md)
+
+## 13 December · Test checkout recovery
+
+In Purchase history, select an outstanding Shopify test checkout and verify the original. The same user may resume the unpaid draft after the item cards expire. Opening an existing receipt does not create a draft. [Real checkout evidence](../../output/qa/2026-12-13-shopify-development-store/verification.md)
+
+A merchant handoff and a test draft have separate identities in the item details. Repeated typing or incoming captions must leave a single test panel. Switching to test payment hides the original seller's checkout and keeps the checked product visible for confirmation.
+
+The confirmation shows the seller's checked options and quantity. If the test gateway link is available, expand the adjacent instructions for Shopify’s simulated approval. A receipt displays the guide only after a fresh check confirms that the original draft is still unpaid.
+
+## 12 December · Product lists and speech
+
+A message appears above the composer when sent. The catalogue card shows three choices at a time. Previous and Next move through offers already received. Find more on Shopify asks for the next supplier batch. The number on an item stays attached to the same seller and variant. Selecting a different page closes the detail pane. A later search, a different login or a discarded session cannot reuse an expired price.
+
+The voice handshake can request a local acknowledgement on a wake event. The app continues to show connection progress until Live is ready. Follow-up speech stays in the existing audio graph. [Checks on desktop and at 390 pixels](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
+## 12 December · Reading and restoring quotes
+
+An owner who enables chat history can return to the questions and comparisons surrounding a quote. Only the current login can restore the private action. The newly retained shopping and flight dialogue is for display and excluded from saved model context. The latest review for each order occupies its own reply. A tall list opens at its heading. Reading earlier messages takes precedence over late fare updates. Sending a new question resumes following the latest reply. [Desktop and narrow-window checks](../../output/qa/2026-12-12-commerce-continuity/verification.md)
+
 ## 24 November · Captions and continuing a conversation
 
 The compact Home speaks in two displayed lines at a time. Streaming fragments update the current pair. A whole paragraph arriving in one packet still advances through the wrapped pairs at a readable pace. Font, zoom and viewport width determine the line breaks. Expanded Conversation retains the complete utterance.

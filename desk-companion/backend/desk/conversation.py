@@ -17,6 +17,17 @@ from .memory import MAX_MODEL
 from .store import DomainError
 
 
+def preceding_user(chat, voice_turn=None):
+    """Find the last human request before this text operation or spoken caption."""
+    for turn in reversed(getattr(chat, "items", ())):
+        if turn["role"] != "user" or turn.get("tool_context"):
+            continue
+        if voice_turn and (turn.get("voice_stream"), turn.get("voice_group")) == voice_turn:
+            continue
+        return turn
+    return {}
+
+
 @dataclass
 class Conversation:
     id: str
@@ -30,7 +41,7 @@ class Conversation:
     attachment_ids: list[str] = field(default_factory=list)
     home_generation: int | None = None
     flight_intake: tuple[str, dict] | None = None
-    hotel_turn: tuple[str, dict] | None = None
+    hotel_turn: tuple[str | tuple, dict] | None = None
     weather_turn: tuple[str, dict] | None = None
     work_receipts: dict[str, dict] = field(default_factory=dict)
 
@@ -51,11 +62,11 @@ class Conversation:
                 return args
         return None
 
-    def preceding_hotel(self):
-        if self.hotel_turn and self.items:
+    def preceding_hotel(self, voice_turn=None):
+        if self.hotel_turn:
             key, query = self.hotel_turn
-            last = self.items[-1]
-            if last.get("role") == "assistant" and last.get("operation_id") == key:
+            last = preceding_user(self, voice_turn)
+            if last and key in (last.get("operation_id"), (last.get("voice_stream"), last.get("voice_group"))):
                 return query
         return None
 

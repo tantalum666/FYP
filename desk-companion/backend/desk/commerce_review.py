@@ -11,7 +11,7 @@ from pydantic import Field
 
 from .calendar import iso
 from .conversation import Conversations
-from . import quiet_changes
+from . import checkout_handoff, quiet_changes
 from .schemas import StrictModel
 from .store import DomainError, encode
 
@@ -35,6 +35,7 @@ class ChatReviews:
     follow_requires_proactivity = True
     # SQL identifiers are fixed by the application, never supplied by a quote or caller.
     tables = {"FLIGHT": "sandbox_flight_bookings", "SHOP": "sandbox_shop_orders",
+              "SHOPIFY": "shopify_test_checkouts",
               "LIVE_FLIGHT": "live_flight_checkouts", "HOTEL": "sandbox_hotel_checkouts"}
 
     def __init__(self, runtime, kind):
@@ -46,6 +47,7 @@ class ChatReviews:
                 f"CREATE TABLE IF NOT EXISTS {self.table}(id TEXT PRIMARY KEY,owner TEXT NOT NULL,chat TEXT NOT NULL,data TEXT NOT NULL,serial INTEGER NOT NULL DEFAULT 0)"
             )
             index = {"FLIGHT": "sandbox_flight_chat", "SHOP": "sandbox_shop_chat",
+                     "SHOPIFY": "shopify_test_chat",
                      "LIVE_FLIGHT": "live_flight_chat", "HOTEL": "sandbox_hotel_chat"}[kind]
             db.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {self.table}(owner,chat)")
             db.execute(
@@ -73,6 +75,7 @@ class ChatReviews:
             self.runtime.personal_context.require_owner_transaction(db, principal)
             if validate_source:
                 validate_source(db)
+            checkout_handoff.stamp(self.runtime, db, self.kind, row)
             db.execute(
                 f"INSERT OR IGNORE INTO {self.table}(id,owner,chat,data) VALUES(?,?,?,?)",
                 (ident, owner, chat.id, encode(row)),

@@ -1,5 +1,17 @@
 # Assistant permissions and action UX · Group 2
 
+## 29 December · Login and draft boundaries
+
+An owner login is required for private event detail, calendar and reminder changes, settings, record downloads and file import. A paired calendar view receives only allowed fields, including when viewed through chat. Newly created private proposals carry their origin in storage. Changing to a display or controller cannot reveal or authorize them. Existing controller drafts remain subject to their original rules. Review or retire older unclassified drafts before handing the service to a shared display.
+
+The shared client uses a login label to discard stale responses and unresolved input after a session change. The server checks the label when supplied. The label cannot authorize requests. Ordinary cookies, device scope and object checks still apply. Browser approval uses the current owner session, while interruption can discard an undelivered internal draft. [Role, cache and logout checks](../../output/qa/2026-12-29-alice-daily/verification.md#s1)
+
+## 27 December 2026 · Bundled plan approval
+
+The new plan tool only previews. Even with Full access, scheduling the bundle, writing a typed preference and enabling ongoing checks require an owner action on the specific review. The server resolves the objects from that review. Changes to a task or a calendar entry invalidate an unsafe replacement. Approval never grants general shopping, booking, forwarding or payment permission. A checkout keeps its original approval boundary.
+
+Combined-trip checks normally end at session expiry. A separate initially unchecked option permits at most seven days of read-only checks across passive expiry. Explicit sign-out revokes that extension. Calendar coverage, expiry, revocation and the comparison fields are described in [My plans](personal-plans.md).
+
 ## 18 November 2026: standing read-only assistance
 
 The owner's newer proactive-assistance requirement adds a narrow read-only grant independent of Ask/Full software-write mode. A fresh authenticated request to follow a selected email can start the newly prepared subscription while Proactivity is Normal/Less often, without another checkbox. The captured session, task, sequence and proactivity version are rechecked; old drafts/cached replies never gain authority from a later preference change. Stopping a thread, hiding private context or switching Off fences reads/publication. Cached receipts re-read pause/stop state. This does not authorize sending, purchases, physical outputs or general writes. The manual seven-day review API remains for explicit forms and legacy requests. [Current behavior](proactive-research.md), [mail scope](mail-thread-followup.md).

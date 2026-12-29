@@ -150,6 +150,83 @@ def test_parallel_writes_are_never_selected_by_list_order(desk):
     assert not r.assistant.proposals() and not api.functions and not api.sessions
 
 
+def test_connect_recovery_before_dispatch_and_read_only_gateway_failure(desk):
+    import httpx
+
+    runtime, client, api = desk
+    failures = []
+
+    def connection(request):
+        path = request.url.path
+        if request.method == "POST" and path not in failures:
+            failures.append(path)
+            raise httpx.ConnectTimeout("before the request was sent", request=request)
+        if path.endswith("/turns") and "gateway" not in failures:
+            failures.append("gateway")
+            return httpx.Response(503, json={"error": "busy"})
+        return api(request)
+
+    runtime.text_ai.transport = httpx.MockTransport(connection)
+    first = send(client, "connect-retry").json()
+    assert first["message"] == api.final
+    second = send(client, "next-retry", "Why?", first["conversation_id"]).json()
+    assert second["message"] == api.final
+    assert len(api.creations) == len(api.followups) == 1
+    assert len(failures) == 3
+
+
+@pytest.mark.parametrize("path", ["", "/turns"])
+def test_existing_chat_recovers_a_preflight_timeout_before_sending_input(desk, path):
+    import httpx
+
+    runtime, client, api = desk
+    first = send(client, "first-question").json()
+    pending = ["/v1/agents/sessions/sess_sample1" + path]
+    def offline_once(request):
+        if request.method == "GET" and pending and request.url.path == pending[0]:
+            pending.clear()
+            raise httpx.ConnectTimeout("not connected", request=request)
+        return api(request)
+    runtime.text_ai.transport = httpx.MockTransport(offline_once)
+    answer = send(client, "more-details", "One adult", first["conversation_id"]).json()
+    assert answer["message"] == api.final and not pending
+    assert len(api.creations) == len(api.followups) == 1
+
+
+def test_unreachable_server_has_no_unknown_session_or_delivery(desk):
+    import httpx
+
+    runtime, client, api = desk
+    attempts = []
+
+    def unreachable(request):
+        attempts.append(request.method)
+        raise httpx.ConnectError("offline", request=request)
+
+    runtime.text_ai.transport = httpx.MockTransport(unreachable)
+    response = send(client, "offline").json()
+    assert response["error"] == "TEXT_INPUT_NOT_SENT"
+    assert attempts == ["POST", "POST"] and not api.creations
+    with runtime.store.connection() as db:
+        assert db.execute("SELECT count(*) FROM text_provider_sessions").fetchone()[0] == 0
+
+
+def test_logout_between_connection_attempts_does_not_send_the_message(desk):
+    import httpx
+
+    runtime, client, api = desk
+    attempts = []
+
+    def revoke(request):
+        attempts.append(request.method)
+        runtime.store.logout(client.cookies.get("desk_companion_session"))
+        raise httpx.ConnectTimeout("offline", request=request)
+
+    runtime.text_ai.transport = httpx.MockTransport(revoke)
+    assert send(client, "lost-login").status_code == 403
+    assert attempts == ["POST"] and not api.sessions
+
+
 def test_uncertain_create_after_restart_is_found_by_metadata_and_never_replayed(desk):
     r, c, api = desk
     api.lose_create = True

@@ -23,6 +23,23 @@ QUERY = {
 NOW = datetime(2030, 4, 18, 3, tzinfo=timezone.utc)
 
 
+def test_rates_request_supports_compressed_and_uncompressed_supplier_data(tmp_path):
+    import gzip
+    from desk.flight_booking.nuitee_sandbox import NuiteeSandbox
+
+    app = create_app(tmp_path, password="fixture", scheduler=False)
+    expected = {"data": [{"searchId": "original", "journeys": [{"offers": []}]}]}
+    body = json.dumps(expected).encode()
+    def handle(request):
+        assert request.headers["Accept-Encoding"] == "gzip"
+        return httpx.Response(200, stream=httpx.ByteStream(gzip.compress(body) if compressed else body),
+                              headers={"content-encoding": "gzip"} if compressed else {})
+    for compressed in (True, False):
+        supplier = NuiteeSandbox(app.state.runtime, transport=httpx.MockTransport(handle))
+        supplier.keys = {"private": "sand_" + "a" * 24, "public": "pk_test_" + "b" * 24}
+        assert supplier._request("POST", "/flights/rates", {}) == expected
+
+
 def test_ios_allows_only_the_named_local_test_frame_over_http():
     from desk.flight_booking.card_frame import HOST
 
@@ -41,6 +58,7 @@ class Supplier:
         self.kg = 23
         self.intent = "requires_payment_method"
         self.amount_received = None
+        self.intent_details = {}
         self.intent_amount = 120000
         self.intent_currency = "hkd"
         self.ticketed = False
@@ -97,6 +115,7 @@ class Supplier:
                     "currency": self.intent_currency,
                     "status": self.intent,
                     "amount_received": self.amount_received,
+                    **self.intent_details,
                 },
             )
         assert req.url.host == "api.liteapi.travel" and req.headers["X-API-Key"].startswith("sand_")
@@ -212,6 +231,18 @@ def lane(tmp_path, monkeypatch):
     return c, path, chat, review, pay, act, supplier
 
 
+def test_interrupted_hosted_payment_needs_an_unfunded_original_for_retry(lane):
+    client, path, chat, review, pay, act, supplier = lane
+    pending = pay(review)["view"]
+    assert pending["state"] == "card_pending" and not pending.get("can_retry_test_card")
+    assert act(pending, "status")["can_retry_test_card"] is True
+    assert not client.get(path, params={"conversation_id": chat}).json().get("can_retry_test_card")
+    supplier.intent = "processing"
+    assert not act(pending, "status").get("can_retry_test_card")
+    assert "card" not in pay(pending)
+    assert supplier.prebooks == 1 and not supplier.orders
+
+
 def test_ticket_and_processor_capture_are_independently_reconciled(lane):
     client, path, chat, review, pay, act, supplier = lane
     start = pay(review)
@@ -227,8 +258,16 @@ def test_ticket_and_processor_capture_are_independently_reconciled(lane):
     assert issued["state"] == "ticketed_payment_pending"
     assert issued["receipt"]["ticket_numbers"] == ["9990000000001"]
     assert "charged_minor" not in issued["receipt"]
+    assert issued["authorization_only"] is True
+    from desk.flight_booking.live_chat import describe
+
+    assert "流程已完成" in describe(issued, True)
+    (record,) = client.get("/api/assistant/purchases?kind=flights").json()["purchases"]
+    assert record["status"] == "ticketed_authorization_only"
+    assert record["held_minor"] == 120000 and record["charged_minor"] is None
     supplier.intent = "succeeded"
     unknown = act(issued, "status")
+    assert "authorization_only" not in unknown
     assert (
         unknown["state"] == "ticketed_payment_pending" and "charged_minor" not in unknown["receipt"]
     )
@@ -371,6 +410,19 @@ def test_changed_card_amount_waits_for_the_buyer(lane, field, changed, original)
     assert "card" not in result and len(supplier.orders) == supplier.prebooks == 1
 
 
+def test_partial_hosted_authorization_stops_before_booking_and_needs_reconfirmation(lane):
+    _, _, _, review, pay, act, supplier = lane
+    start = pay(review)["view"]
+    supplier.intent = "requires_capture"
+    supplier.intent_details["amount_capturable"] = 60000
+    stopped = act(start, "status")
+    assert stopped["reason"] == "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED"
+    assert not stopped["receipt"].get("held_minor") and not supplier.orders
+    supplier.intent_details["amount_capturable"] = 120000
+    restored = act(stopped, "status")
+    assert restored["state"] == "reconfirm_original" and not supplier.orders
+
+
 def test_payment_frame_cannot_use_minimal_or_authenticated_desk_api(lane, tmp_path):
     client, *_ = lane
     from desk.flight_booking import card_frame
@@ -423,7 +475,8 @@ def test_ticket_receipt_followup_stays_in_the_original_chat(lane):
     response.raise_for_status()
     data = response.json()
     assert data["live_flight_checkout"]["receipt"]["pnr"] == "ABC123"
-    assert all(text in data["message"] for text in ("9990000000001", "ABC123", "预授权", "待核实"))
+    assert all(text in data["message"] for text in ("9990000000001", "ABC123", "只做", "预授权", "流程已完成"))
+    assert "待核实" not in data["message"] and "已扣款" not in data["message"]
     assert len(supplier.orders) == 1
 
 
