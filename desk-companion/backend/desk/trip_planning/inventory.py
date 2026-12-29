@@ -26,6 +26,7 @@ class Batch:
     area_centre: tuple | None = None
     hotel_version: str | None = None
     reused: set = field(default_factory=set)
+    checked_airports: set[str] = field(default_factory=set)
 
     @property
     def hotels(self):
@@ -201,14 +202,18 @@ class Inventory:
                     batch.room_pool, batch.hotel_version = cached.room_pool, cached.hotel_version
                     batch.reused.add("hotel")
                 else:
-                    jobs[pool.submit(self._read, lambda q=stay: rooms(q), guard)] = (batch, "hotel")
+                    jobs[pool.submit(self._read, lambda q=stay: rooms(q), guard)] = (batch, "hotel", None)
                 if cached and keep_flights and cached.flights:
                     for fare in cached.flights:
                         provider.require_account(fare["account_version"])
-                    batch.flights = cached.flights
+                    # Each airport is a separate read. Adding missing fares
+                    # must not mutate an older card or repeat a successful call.
+                    batch.flights = list(cached.flights)
+                    batch.checked_airports.update(cached.checked_airports)
                     batch.reused.add("flight")
-                    continue
                 for airport in destinations:
+                    if airport in batch.checked_airports:
+                        continue
                     request = air_query(query, origin, airport, batch.window)
                     jobs[
                         pool.submit(
@@ -216,18 +221,19 @@ class Inventory:
                             lambda q=request: provider.search(q, principal=principal),
                             guard,
                         )
-                    ] = (batch, "flight")
+                    ] = (batch, "flight", airport)
 
             pending = set(jobs)
             try:
                 for future in as_completed(jobs, timeout=36):
                     pending.remove(future)
-                    batch, kind = jobs[future]
+                    batch, kind, airport = jobs[future]
                     try:
                         if kind == "hotel":
                             batch.hotel_version, batch.room_pool = future.result()
                         else:
                             batch.flights.extend(future.result()["offers"])
+                            batch.checked_airports.add(airport)
                     except (
                         DomainError,
                         ValueError,

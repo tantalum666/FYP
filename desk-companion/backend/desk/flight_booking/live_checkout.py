@@ -172,7 +172,11 @@ class LiveFlightCheckouts(ChatReviews):
             self._write_row(db, row)
         return row
 
-    def authorize_effect(self, principal, row):
+    def authorize_effect(self, principal, row, *, purchase=False):
+        # A deferred purchase can cross the merchant deadline between approval,
+        # the bank hold and ticket issuance. Keep original receipts readable.
+        if purchase and self.test_merchant_expired:
+            raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 409)
         with self.store.connection() as db:
             valid = db.execute(
                 "SELECT 1 FROM live_flight_checkouts WHERE id=? AND serial=? AND chat!='' AND json_extract(data,'$.active')=1",
@@ -419,6 +423,10 @@ class LiveFlightCheckouts(ChatReviews):
                 "stage","final","requested_at","airline_status","card_refunded_minor","net_minor"
             }}} if row.get("cancellation") else {}),
             "connected": bool(self._account(row).get("connected")),
+            **({"test_search_available": (
+                type(adults) is int and 1 <= adults <= len(FIXTURES)
+                and bool(self.nuitee.account().get("connected"))
+            )} if row.get("market") and row.get("provider") == PRODUCTION else {}),
             "source": (
                 {k: v for k, v in source.items() if k not in {"job_id", "evidence"}}
                 if source

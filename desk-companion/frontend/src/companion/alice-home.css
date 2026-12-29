@@ -49,9 +49,14 @@
   pointer-events: none;
 }
 .alice-scene > img {
-  width: 100%;
+  /* The supplied still is a landscape frame with a centred figure. Fit
+     its height like the resident camera, including on portrait screens. */
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: none;
   height: 100%;
-  object-fit: contain;
   mix-blend-mode: screen;
 }
 .alice-scene-shade {

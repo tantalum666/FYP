@@ -82,6 +82,7 @@ export type LiveCheckout = {
   refund_estimate?: { currency: string; refund_minor: number | null; penalty_minor: number | null; destination?:string;
     as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
+  test_search_available?: boolean;
   source?: Source;
   market?: Omit<Trip, "origin" | "destination"> & { origin: string[]; destination: string[] };
   routes?: { origin: string; destination: string; state: string; reason?: string }[];
@@ -200,8 +201,13 @@ export function LiveFlightCheckout({
     };
   }, []);
   const [closedReview, setClosedReview] = useState<string>();
+  const [unverifiedPurchase, setUnverifiedPurchase] = useState(false);
   const reload = async () => {
-    if (view.id) onUpdate(chat, await getFlightCheckout(chat, view.id));
+    if (!view.id) return;
+    const next = await getFlightCheckout(chat, view.id);
+    if (!alive.current) return;
+    onUpdate(chat, next);
+    setUnverifiedPurchase(false);
   };
   async function run(job: () => Promise<void>) {
     if (inFlight.current) return;
@@ -415,16 +421,20 @@ export function LiveFlightCheckout({
       {view.market && (
         <header>
           <span>{isNuitee ? t("Nuitée Connect · Test flights", "Nuitée Connect · 测试航班")
+            : production && !view.connected ? t("Nuitée · Flight search", "Nuitée · 航班查询")
             : production ? t("Nuitée Connect · Live fares", "Nuitée Connect · 实时报价")
             : t("LetsFG · Live fares", "LetsFG · 实时报价")} · </span>
-          <strong>{view.market.origin.join(" / ")} → {view.market.destination.join(" / ")}</strong>
-          <p>{[view.market.departure, view.market.return_date].filter(Boolean).join(" / ")} · {t(`${view.market.adults} adult(s)`, `${view.market.adults} 名成人`)}
-            {view.market.checked_bag_kg > 0 && t(` · requested: ${view.market.checked_bag_kg} kg checked per adult`, ` · 要求每人托运 ${view.market.checked_bag_kg} 公斤`)}</p>
+          <strong className="flight-route">{view.market.origin.join(" / ")} → {view.market.destination.join(" / ")}</strong>
+          <p>{[view.market.departure, view.market.return_date].filter(Boolean).join(" / ")} ·{" "}
+            <span className="flight-party">{t(
+              `${view.market.adults} ${view.market.adults === 1 ? "adult" : "adults"}`, `${view.market.adults} 名成人`,
+            )}</span>
+            {view.market.checked_bag_kg > 0 && t(` · ${view.market.checked_bag_kg} kg checked per adult requested`, ` · 每人需托运 ${view.market.checked_bag_kg} 公斤`)}</p>
           {view.state === "offers" && <small>{t("Departure and arrival times are local to each airport.", "起降时间均为机场当地时间。")}</small>}
         </header>
       )}
-      {view.market && !isNuitee && canTestPayment && ["source","searching","offers","market_empty","review","quote_verified","seller_only","seller_verification"].includes(view.state) && (
-        <p>{t('Say “use a test card” to see separate Nuitée test flights for this itinerary.', '说「用测试卡」可按这个行程另查 Nuitée 的测试航班。')}</p>
+      {view.market && !isNuitee && (view.test_search_available ?? canTestPayment) && ["source","searching","offers","market_empty","review","quote_verified","seller_only","seller_verification"].includes(view.state) && (
+        <p>{t('Say “use the sandbox” to check test fares for this trip.', '说「走一遍测试」可按这个行程查测试航班。')}</p>
       )}
       {src && !view.market && (
         <>
@@ -503,9 +513,9 @@ export function LiveFlightCheckout({
             )}
           </p>}
           {production && !view.connected ? <p role="status">{t(
-            "A production Nuitée key with Flights access is required for live prices.",
-            "查真实票价需要 Nuitée Connect 生产密钥和 Flights 权限。",
-          )}</p> : isNuitee && !view.connected ? <p>{t("Nuitée sandbox is not connected on this desk.", "这台设备尚未连接 Nuitée 沙盒。")}</p> : view.connected ? (
+            "Live fares aren't connected. Your trip details are here. Nothing was booked or charged.",
+            "实时票价还没接通。已保留这次行程，没有订票或扣款。",
+          )}</p> : isNuitee && !view.connected ? <p role="status">{t("Test fares aren't connected. Nothing was booked.", "测试票价还没接通，没有订票。")}</p> : view.connected ? (
             <button
               type="button"
               className="primary"
@@ -570,7 +580,7 @@ export function LiveFlightCheckout({
         <small key={r.origin + r.destination}>{r.origin} → {r.destination} · {
           r.state === "no_verified_offer" ? t("No matching fare", "暂无符合条件的报价") :
           r.reason === "FLIGHT_NUITEE_TEST_PARTY" ? t("Choose one or two test adults", "可选择一位或两位测试成人") :
-          r.reason === "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" ? t("Check Nuitée production access", "请核对 Nuitée 生产航班权限") :
+          r.reason === "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" ? t("No access to live fares", "暂时无权查询实时票价") :
           r.reason === "LETSFG_CONNECT_REQUIRED" ? t("Reconnect LetsFG", "需要重新连接 LetsFG") :
           t("Fare unavailable", "未能核实票价")}</small>)}
       {view.state === "market_empty" && (
@@ -626,8 +636,8 @@ export function LiveFlightCheckout({
         </p>
       )}
       {view.state === "quote_verified" && <p role="status">{t(
-        "Fare verified. Production payment still needs to be connected.",
-        "报价已核实，生产付款仍待接入。",
+        "Fare verified. Live payment isn't available. Nothing was booked.",
+        "报价已核实。目前不能支付真实票款，还没有订票。",
       )}</p>}
       {view.state === "seller_only" && view.provider === "letsfg" && view.reason === "checked_baggage_unverified" && !!view.market?.checked_bag_kg && (
         <p role="status">{t(
@@ -646,17 +656,23 @@ export function LiveFlightCheckout({
             <p>{t("Test travellers", "测试旅客")} {(view.test_travellers ?? ["John Doe"]).join(t(", ", "、"))} · {t("Visa ending 4242", "Visa 尾号 4242")}</p>
             <p>{t("The test merchant captures your Stripe test payment after Nuitée Air issues the ticket.", "Nuitée Air 签发测试客票后，测试商户通过 Stripe 核实扣款。")}</p>
             <p>{t("Alice will finish this order if you close the page.", "确认后可以关闭页面，Alice 会继续办理这笔订单。")}</p>
+            {unverifiedPurchase ? <button type="button" className="secondary" disabled={busy}
+              onClick={() => void run(reload)}>{t("Check original booking", "查回原订单")}</button> :
             <button type="button" className="primary" disabled={busy} onClick={() => void run(async () => {
+              setUnverifiedPurchase(true);
               const next = await request<LiveCheckout>(`${root}/${view.id}/agency-test-purchase`, {
                 method: "POST", headers: { Prefer: "respond-async" }, body: JSON.stringify({ conversation_id: chat, version: view.version,
                   amount_minor: selected.total_minor, currency: selected.currency, confirm_purchase: true }),
               });
-              if (alive.current) onUpdate(chat, next);
-            })}>{busy ? t("Rechecking your fare…", "正在核对最终票价…") : t("Confirm test purchase", "确认测试付款并出票")} · {currency(selected.total_minor, selected.currency)}</button>
+              if (alive.current) {
+                onUpdate(chat, next);
+                setUnverifiedPurchase(false);
+              }
+            })}>{busy ? t("Rechecking your fare…", "正在核对最终票价…") : t("Confirm test purchase", "确认测试付款并出票")} · {currency(selected.total_minor, selected.currency)}</button>}
           </> : <>
             <p>{t("Nuitée sandbox can issue a test ticket with a card authorization only. No payment is captured.",
               "Nuitée 托管测试仅预授权，可签发测试客票，不会完成扣款。")}</p>
-            <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} />
+            <NuiteeSandboxCard view={view} chat={chat} amount={selected.total_minor} currency={selected.currency} t={t} onUpdate={onUpdate} onRecover={reload} disabled={busy} />
           </>}
         </>
       )}
@@ -844,13 +860,13 @@ export function LiveFlightCheckout({
           )}
         </p>
       )}
-      {view.state === "ticketed_payment_pending" && <p role="status">{view.authorization_only
+      {view.state === "ticketed_payment_pending" && <p role="status" data-read-start>{view.authorization_only
         ? t("Test ticket issued. Nuitée’s flight sandbox finishes with a card authorization.", "测试票已出票。Nuitée 航班沙盒只做预授权，流程已完成。")
         : t("Test ticket issued. Card capture pending.", "测试票已出票，实扣待核实。")}</p>}
-      {agency && view.state === "processing" && <p role="status">{receipt?.held_minor != null
+      {agency && view.state === "processing" && <p role="status" data-read-start>{receipt?.held_minor != null
         ? t("Test Visa authorized. Alice is checking ticket issuance with Nuitée.", "测试 Visa 已预授权，Alice 正在向 Nuitée 核对出票结果。")
         : t("Purchase approved. Alice is checking the test payment.", "已收到购票确认，Alice 正在核对测试付款。")}</p>}
-      {view.state === "paid_pending_ticket" && <p role="status">{t("Test card charged. Ticket issuance pending.", "测试卡已扣款，等待票号。")}</p>}
+      {view.state === "paid_pending_ticket" && <p role="status" data-read-start>{t("Test card charged. Ticket issuance pending.", "测试卡已扣款，等待票号。")}</p>}
       {receipt?.ticket_numbers?.map(number => <p key={number}>{t("Test e-ticket", "测试电子客票号")} <b>{number}</b></p>)}
       {receipt?.last_verified && <p role="status">{t("Showing the last verified receipt while the original order is being checked.", "正在重查原订单，以下金额来自上次核实。")}</p>}
       {receipt?.pnr && (

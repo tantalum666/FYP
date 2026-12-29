@@ -46,6 +46,7 @@ class OwnerSearch(StrictModel):
 
 class PlateQuery(StrictModel):
     window: Literal["today", "week"]
+    focus_minutes: int | None = Field(default=None, strict=True, ge=1, le=240)
 
 
 class OwnerClockArgs(StrictModel):
@@ -56,8 +57,12 @@ def owner_clock(runtime) -> dict:
     return {"saved": False, **_public(_bounds(runtime))}
 
 
-def plate_summary(runtime, arguments: dict) -> dict:
-    window = PlateQuery.model_validate(arguments).window
+def plate_summary(runtime, arguments: dict, *, principal=None) -> dict:
+    from .day_focus import select
+    from .trip_planning.availability import remote_busy
+
+    query = PlateQuery.model_validate(arguments)
+    window = query.window
     bounds = _bounds(runtime)
     start, end = (
         (bounds["today_start"], bounds["today_end"])
@@ -67,8 +72,21 @@ def plate_summary(runtime, arguments: dict) -> dict:
             bounds["week_end_at"],
         )
     )
-    snapshot = runtime.store.snapshot(start, end)
-    tasks = _plate_tasks(runtime, start, end)
+    remote, state = (), "not_checked"
+    if window == "today" and principal and principal.get("session"):
+        # The existing grant lets us request only free/busy times. Never project
+        # remote titles or turn a connection error into claimed free time.
+        remote, state = remote_busy(runtime, principal, start, end)
+        with runtime.store.connection() as db:
+            runtime.personal_context.require_owner_transaction(db, principal)
+            if runtime.store.settings(db)["timezone"] != bounds["timezone"]:
+                raise DomainError("PROVIDER_CONTEXT_CHANGED", 409)
+    with runtime.store.connection() as db:
+        snapshot = runtime.store.snapshot(start, end, conn=db)
+        tasks = _plate_tasks(runtime, start, end, db)
+        if snapshot["settings"]["timezone"] != bounds["timezone"]:
+            raise DomainError("PROVIDER_CONTEXT_CHANGED", 409)
+    rows = [o for o in snapshot["occurrences"] if o.get("origin") != "sample"]
     occurrences = [
         {
             "id": item.get("id"),
@@ -77,15 +95,25 @@ def plate_summary(runtime, arguments: dict) -> dict:
             "end": item.get("end"),
             "redacted": bool(item.get("redacted")),
         }
-        for item in snapshot["occurrences"][:12]
+        for item in rows[:12]
     ]
+    priority = {}
+    if window == "today" and not snapshot["settings"]["hide_private"]:
+        bounds["only_now"] = query.focus_minutes is not None
+        bounds["now"] = runtime.store.clock().astimezone(ZoneInfo(bounds["timezone"])).isoformat()
+        priority["focus"] = select(bounds, tasks, rows, query.focus_minutes or 25, google=state, remote=remote)
+        priority["focus"]["revision"] = snapshot["revision"]
+    if principal and principal.get("session"):
+        with runtime.store.connection() as db:
+            runtime.personal_context.require_owner_transaction(db, principal)
     return {
+        **priority,
         "saved": False,
         "window": window,
         "timezone": bounds["timezone"],
         "start": bounds["today"] if window == "today" else bounds["week_start"],
         "end": bounds["today"] if window == "today" else bounds["week_end"],
-        "tasks": tasks,
+        "tasks": tasks[:12],
         "occurrences": occurrences,
     }
 
@@ -235,9 +263,9 @@ def _memory(runtime, query: str) -> list[dict]:
     return rank_rows(query, candidates, limit=_LIMIT)
 
 
-def _plate_tasks(runtime, start: datetime, end: datetime) -> list[dict]:
+def _plate_tasks(runtime, start: datetime, end: datetime, db) -> list[dict]:
     chosen = []
-    for task in runtime.tasks.listing()["tasks"]:
+    for task in runtime.tasks.listing(include_samples=False, conn=db)["tasks"]:
         if task.get("paused"):
             continue
         due = task.get("due_at")
@@ -246,8 +274,13 @@ def _plate_tasks(runtime, start: datetime, end: datetime) -> list[dict]:
         if due:
             due_at = datetime.fromisoformat(due.replace("Z", "+00:00")).astimezone(UTC)
             in_window = start.astimezone(UTC) <= due_at < end.astimezone(UTC)
-        if not (in_window or task.get("overdue") or undated):
+        if not (in_window or task.get("overdue") or undated or task.get("followup")):
             continue
+        steps = task.get("steps", [])
+        step = next((s["title"] for s in steps if not s["done"]), "")
+        written = task.get("next_step", "").strip()
+        if not step and not any(s["title"].strip().casefold() == written.casefold() for s in steps):
+            step = written
         chosen.append(
             {
                 "id": task["id"],
@@ -256,11 +289,11 @@ def _plate_tasks(runtime, start: datetime, end: datetime) -> list[dict]:
                 "overdue": bool(task.get("overdue")),
                 "undated": undated,
                 "status": task["status"],
-                "next_step": "" if task.get("redacted") else task.get("next_step", ""),
+                "next_step": "" if task.get("redacted") else step,
+                **({"checklist_done": True} if steps and not step and not task.get("redacted") else {}),
+                "followup": bool(task.get("followup")),
                 "waiting_for": "" if task.get("redacted") else task.get("waiting_for", ""),
                 "redacted": bool(task.get("redacted")),
             }
         )
-        if len(chosen) >= 12:
-            break
     return chosen

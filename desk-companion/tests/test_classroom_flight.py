@@ -179,6 +179,7 @@ class Merchant:
 @pytest.fixture
 def agency(tmp_path, monkeypatch):
     monkeypatch.setenv("DESK_CLASSROOM_COMMERCE", "1")
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
     air, merchant = AgencyAir(), Merchant()
 
@@ -715,6 +716,8 @@ def test_original_issued_ticket_saves_a_private_event_only_after_current_calenda
                                                    "version": version, "action": name})
     assert action("calendar_save", paid["version"]).status_code == 409
     first = action("calendar_preview", paid["version"]).json()
+    detail = "/api/assistant/purchases/air/" + paid["id"]
+    assert "itinerary_calendar" not in client.get(detail).raise_for_status().json()
     direction, = first["itinerary_calendar"]["directions"]
     assert direction["fit"] == "clear" and direction["timezone"] == "Asia/Hong_Kong"
     assert not any(s in str(direction) for s in ("ABC123", "9990000000001", "John", "Doe"))
@@ -730,6 +733,7 @@ def test_original_issued_ticket_saves_a_private_event_only_after_current_calenda
     assert action("calendar_save",fresh["version"]).json()["itinerary_calendar"] == saved["itinerary_calendar"]
     entry, = saved["itinerary_calendar"]["directions"]
     assert entry["ref"].startswith("calendar:") and entry["status"] == "saved"
+    assert client.get(detail).json()["itinerary_calendar"] == saved["itinerary_calendar"]
     ident = entry["ref"].split(":")[1]
     with store.connection() as db:
         row = store.event(db,ident)
@@ -740,6 +744,7 @@ def test_original_issued_ticket_saves_a_private_event_only_after_current_calenda
                                          occurrence_key=entry["ref"].split(":",2)[2]), "later-remove")
     reopened = action("calendar_save",fresh["version"]).json()
     assert reopened["itinerary_calendar"]["directions"] == [{"direction":"outbound","status":"removed"}]
+    assert client.get(detail).json()["itinerary_calendar"] == reopened["itinerary_calendar"]
     assert (airline.orders, merchant.writes) == original_dispatch
 
 

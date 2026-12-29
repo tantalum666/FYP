@@ -113,6 +113,7 @@ class AgencyTestCard:
             and intent.get("id") == ident
             and intent.get("livemode") is False
             and intent.get("capture_method") == "manual"
+            and type(intent.get("amount")) is int
             and intent.get("amount") == offer["total_minor"]
             and intent.get("currency") == offer["currency"].lower()
             and (intent.get("metadata") or {}).get("alice_review") == session["binding"]
@@ -137,6 +138,7 @@ class AgencyTestCard:
                 and charge.get("payment_intent") == ident
                 and charge.get("livemode") is False
                 and charge.get("paid") is True
+                and type(charge.get("amount")) is int
                 and charge.get("amount") == offer["total_minor"]
                 and charge.get("currency") == intent["currency"]
                 and card.get("last4") == "4242"
@@ -146,13 +148,16 @@ class AgencyTestCard:
             )
             if status == "requires_capture":
                 verified(
-                    intent.get("amount_capturable") == offer["total_minor"]
+                    type(intent.get("amount_capturable")) is int
+                    and intent.get("amount_capturable") == offer["total_minor"]
                     and charge.get("captured") is False
                 )
                 receipt["held_minor"] = offer["total_minor"]
             else:
                 verified(
-                    intent.get("amount_received") == offer["total_minor"]
+                    type(intent.get("amount_received")) is int
+                    and type(charge.get("amount_captured")) is int
+                    and intent.get("amount_received") == offer["total_minor"]
                     and charge.get("captured") is True
                     and charge.get("amount_captured") == offer["total_minor"]
                 )

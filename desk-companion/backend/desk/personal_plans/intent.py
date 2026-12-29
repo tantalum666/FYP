@@ -64,7 +64,8 @@ def parse(text, prior, today):
     if re.fullmatch(
         r"(?:帮我|打开|看看|查一下|查看|我想看|显示|接着|继续|回到|说说| )*"
         r"(?:我的安排|我(?:的)?(?:已保存|保存的|正在跟进的)(?:计划|安排|行程)|之前的安排|正在跟进的计划|行程跟进|跟进进度)(?:吧|怎么样了|有变化吗)?"
-        r"|(?:show |review )?(?:my )?(?:saved|active) plans",
+        r"|(?:show |review )?(?:my )?(?:saved|active) plans"
+        r"|(?:show |show me |i want to know about )?my plans",
         text,
     ):
         return Brief(kind="list")
@@ -78,6 +79,11 @@ def parse(text, prior, today):
         text,
     ):
         return Brief(kind="orders")
+    if prior == "trip" and re.fullmatch(
+        r"(?:那就|帮我|请|开始|先)*(?:准备(?:一下)?这(?:次|趟)(?:行程|旅行)|行前准备(?:与跟进)?)(?:吧)?"
+        r"|(?:please )?prepare (?:this trip|& monitor)", text,
+    ):
+        return Brief(kind="trip", watch="跟进" in text or "monitor" in text)
     if re.fullmatch(
         r"(?:帮我|请|把|这趟|这套|这个|这次|的|机酒|行程|旅行|方案|一起|一下|继续| )*(?:跟进|盯着|保存|留意|盯价|做出行准备|安排一下|记下来|记下|帮我安排|提醒我准备)(?:这套|这个|这次|这趟|的|机酒|行程|方案|旅行|一下|吧|价格|出发前提醒我|降价告诉我|日历变化|有变化告诉我|[, ])*(?:吧)?|(?:track|save|watch) (?:this|the) (?:trip|itinerary)",
         text,
@@ -97,6 +103,16 @@ def parse(text, prior, today):
             return Brief(kind="item", number=read_count(m[1]))
         prior = "personal"
     if prior == "personal":
+        if m := re.fullmatch(
+            r"(?:那就|不如|还是|那|改成|换成|只|再|排|安排|改为|压缩到|缩短到|每次|每段|只要|[, ])*"
+            r"(?:(?P<count>[一二两三四五六七八1-8])(?:次|段)(?:准备|练习)?[, ]*(?:每次|每段)?)?"
+            r"(?:(?P<half>半(?:个)?小时)|(?P<length>[一二两三四五六七八九十\d]{1,3})(?P<unit>小时|分钟))"
+            r"(?:吧|好了|就好|[ ,]*(?:其他|其余)(?:照旧|不变))?", text
+        ):
+            length = 30 if m["half"] else read_count(m["length"]) * (60 if m["unit"] == "小时" else 1)
+            return Brief(kind="revise", minutes=length, sessions=read_count(m["count"]) if m["count"] else None)
+        if m := re.fullmatch(r"(?:把)?(?:截止日期|截止时间|截止日|期限)(?:改|延|推迟|换)(?:到|成|为)" + WHEN + HOUR + r"(?:吧)?", text):
+            return Brief(kind="revise", day=day_of(m["day"], today), at=clock(m))
         if re.fullmatch(
             r"(?:请|帮我|再|给|这份|清单|商品|一起|的| )*(?:重新比价|重查价格|重新选商品|compare again)",
             text,

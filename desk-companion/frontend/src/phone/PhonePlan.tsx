@@ -4,7 +4,7 @@ import {
   ChevronRight,
   Plus,
 } from "lucide-react";
-import { dayISO, eventTime, locale, title } from "../dates";
+import { dayISO, eventTime, locale, timeZoneName, title } from "../dates";
 import type { EventInput, Language, Occurrence, Translate } from "../types";
 import { useDraftState } from "../components/DraftGuard";
 import { TaskDeadline, deadlinesOn } from "../components/TaskDeadline";
@@ -170,7 +170,7 @@ export function PhonePlan({
             )}
           </div>
           <p className="phone-zone">
-            {zone}
+            {timeZoneName(zone, language, anchor.toMillis())}
             {offline ? t(" · May be out of date", " · 可能不是最新状态") : ""}
           </p>
         </>

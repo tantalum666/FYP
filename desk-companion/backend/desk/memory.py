@@ -552,9 +552,9 @@ class MemoryService:
             apply,
         )
 
-    def export(self):
+    def export(self, conn=None):
         """Non-deleted facts and their correction history. Forgotten facts stay out."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             memories = [
                 {
                     "id": row["id"],

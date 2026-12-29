@@ -33,6 +33,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   cloud_standby?: boolean;
   activity?: "hotel" | "flight" | "catalog" | "review" | "alerts" | "trip" | "plan";
   personal_plan?: import("./personalPlan").PersonalPlan;
+  schedule_options?: import("./personalPlan").ScheduleOptions;
   trip_plan?: import("./TripPlan").TravelPlan;
   video?: boolean;
   request_id?: number;
@@ -89,6 +90,7 @@ export class VoiceAudio {
   private completedTurnId: number | undefined;
   private ready = false;
   private continuous = false;
+  private interruptPending = false;
   private inputMarkers = false;
   private timeoutReceipt = false;
   private serverTurnWait = false;
@@ -370,6 +372,11 @@ export class VoiceAudio {
       );
   }
   private receive(event: VoiceEvent) {
+    if (event.type === "interrupted") this.interruptPending = false;
+    if (this.interruptPending && (
+      event.type === "audio" || event.type === "turn_complete" ||
+      (event.type === "transcript" && event.role === "assistant")
+    )) return;
     if (event.type === "vision" && this.rtc) {
       // A delayed acknowledgement must never restart a cancelled share.
       if (event.active && event.request_id === this.visionGeneration)
@@ -666,6 +673,7 @@ export class VoiceAudio {
     const scheduled = this.playbackSchedule.reserve(
       context.currentTime,
       buffer.duration,
+      event.type === "wake_cue",
     );
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -744,11 +752,14 @@ export class VoiceAudio {
     this.marks = [];
     this.turn = null;
   }
-  interrupt() {
+  interrupt(keepListening = false) {
     this.clearPlayback();
     this.clearTurn();
-    if (this.socket?.readyState === WebSocket.OPEN)
-      this.socket.send(JSON.stringify({ type: "interrupt" }));
+    if (this.socket?.readyState === WebSocket.OPEN && !this.interruptPending) {
+      this.interruptPending = keepListening && this.continuous;
+      this.socket.send(JSON.stringify({ type: "interrupt",
+        ...(this.interruptPending ? { continue_listening: true } : {}) }));
+    }
   }
   private visionReady() {
     return (

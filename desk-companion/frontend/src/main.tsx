@@ -12,6 +12,7 @@ import "./web-workspace.css";
 import "./conversation-workspace.css";
 import "./phone/phone.css";
 import "./companion/alice-home.css";
+import "./companion/conversation-layout.css";
 import "./workspace/workspace-frame.css";
 import "./workspace/workspace-pages.css";
 import "./workspace/workspace-secondary.css";

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from ..schemas import StrictModel
+from ..preference_scope import another_buyer, opted_out
 from ..shopify_catalog_provider import CatalogQuery
 
 Area = Literal[
@@ -191,19 +192,17 @@ def product_category(keywords):
 
 def shopping_defaults(facts, query, words=""):
     """Explicit variants override a saved option. Brand affects ordering only, never the API query."""
+    skip = query.skip_defaults or opted_out(words) or another_buyer(words)
+    query = query.model_copy(update={"skip_defaults": None})
     category = product_category(query.query)
-    if not category or re.search(
-        r"不用偏好|不按.{0,6}习惯|忽略.{0,5}偏好|不看偏好|ignore (?:my )?(?:usual|preferences)",
-        words,
-        re.I,
-    ):
+    if skip or not category:
         return query, {}
     values = defaults(facts, category)
     if not values:
         return query, {}
     text = query.query + " " + words
     tags = {
-        "size": r"\b(?:[2-5]?x*[sml]|medium|large|small|size|any size|\d+(?:GB|TB))\b|码|尺寸|容量",
+        "size": r"(?<![a-z0-9'’])(?:[2-5]?x*[sml]|medium|large|small|size|any size|\d+(?:GB|TB))(?![a-z0-9'’])|码|尺寸|容量",
         "color": r"\b(?:red|white|black|blue|green|grey|gray|pink|purple|yellow|brown|any colou?r)\b|颜色|顏色|[白黑红蓝绿灰黄粉橙紫棕褐]色?",
         "brand": r"不限品牌|不要.{0,8}牌|品牌不限|别的牌子|其他品牌|any brand|brand doesn't matter",
     }

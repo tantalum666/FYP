@@ -1,6 +1,7 @@
 """Explicit single-owner HTTPS deployment. Never infer trust from a forwarded header."""
 
 from dataclasses import dataclass
+import hashlib
 import os
 import re
 from urllib.parse import urlsplit
@@ -9,6 +10,11 @@ from starlette.responses import Response
 from starlette.requests import Request
 
 from .flight_booking import card_frame
+
+
+def login_tag(token: str) -> str:
+    """A non-authorizing client cache label, distinct from the stored session index."""
+    return hashlib.sha256(b"alice/device-recovery/v1\0" + token.encode()).hexdigest()[:32]
 
 
 def _origin(value):

@@ -20,6 +20,7 @@ export type TripControl = {
     | "hotel"
     | "flights"
     | "refresh"
+    | "retry"
     | "connections"
     | "late"
     | "overnight";
@@ -214,7 +215,7 @@ export function TripPlan({
     choose(words, {
       id: plan.id,
       action: verb,
-      ...(verb !== "refresh" ? { number } : {}),
+      ...(verb === "select" || verb === "hotel" || verb === "flights" ? { number } : {}),
     });
   const labels = {
     recommended: t("Top pick", "推荐"),
@@ -276,6 +277,20 @@ export function TripPlan({
           {sandbox ? t("Sandbox", "沙盒试算") : t("Search prices", "查询报价")}
         </span>
       </div>
+      {!expired && current && (plan.faults.length > 0 || plan.google === "unavailable") && (
+        <div className="trip-actions trip-warning" role="status">
+          <span>{plan.google === "unavailable"
+            ? t("Calendar incomplete. Dates are provisional.", "日历尚未核实，日期仅供参考。")
+            : plan.faults.length > 1 ? t("Some quotes are missing.", "部分机酒报价未返回。")
+            : plan.faults.includes("hotel") ? t("Some room rates are missing.", "部分酒店报价未返回。")
+            : t("Some fares are missing.", "部分航班报价未返回。")}</span>
+          <button type="button" disabled={disabled || sync === "pending"}
+            onClick={() => action(plan.faults.length
+              ? t("Retry missing quotes", "补查缺失报价") : t("Recheck my calendar", "再核对日历"), "retry")}>
+            {plan.faults.length ? t("Retry missing quotes", "补查缺失报价") : t("Recheck my calendar", "再核对日历")}
+          </button>
+        </div>
+      )}
       {expired && (
         <div role="status" className="trip-warning">
           {t("These quotes expired.", "报价已过期。")}

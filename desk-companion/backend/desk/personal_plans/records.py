@@ -45,6 +45,7 @@ def receipts(runtime, principal, parent, guard, words):
                         for k in (
                             "verified_at",
                             "charged_minor",
+                            "payment_basis",
                             "held_minor",
                             "refund_minor",
                             "status",
@@ -185,7 +186,7 @@ def create(runtime, db, entry, principal, choice):
         ident = prior["id"]
     else:
         task_id = runtime.tasks.insert_task(db, task, origin="assistant_confirmed")["id"]
-    events = []
+    events = list(prior["kept"]) if prior else []
     if use_calendar:
         for event in draft.events:
             if not choice.reminders:
@@ -200,7 +201,7 @@ def create(runtime, db, entry, principal, choice):
         saved = entry.brief.model_dump(
             mode="json",
             exclude_none=True,
-            include={"kind", "items", "budget_hkd", "day", "at", "prep_minutes"},
+            include={"kind", "items", "budget_hkd", "day", "at", "prep_minutes", "skip_defaults"},
         )
         if draft.summary.get("test_only"):
             saved["test_checkout"] = True
@@ -277,7 +278,8 @@ def action(runtime, db, row, choice, scope):
         )
     elif choice.action in {"complete", "undo"}:
         if choice.action == "undo":
-            amendments.remove_events(runtime, db, json.loads(row["events"]))
+            _, future = amendments.split_blocks(runtime, db, json.loads(row["events"]))
+            amendments.remove_events(runtime, db, future)
         tracking.stop(runtime, db, row)
         db.execute(
             "UPDATE personal_arrangements SET brief='{}',checked=NULL,result=NULL WHERE id=?",

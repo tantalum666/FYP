@@ -34,11 +34,13 @@ def quote_tools(runtime, principal):
     if runtime.shop_orders.accepts_new_baskets:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
-    if flights.test_purchase_available or (
-        not flights.classroom and (
-            not runtime.letsfg_enabled or runtime.letsfg_auth.account().get("connected")
-        )
-    ):
+    # Choosing the default supplier does not enrol the desk. Allow the owner
+    # to search a connected test source even without an agency payment account.
+    available = (
+        runtime.letsfg_auth.account().get("connected") if runtime.letsfg_enabled else
+        flights.production_rates.account().get("connected") or flights.nuitee.account().get("connected")
+    )
+    if flights.test_purchase_available or (not flights.classroom and available):
         names.add("live_flight_search")
     return frozenset(names)
 
@@ -150,6 +152,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         if card := reply.get("personal_plan"):
             row["preview_ready"] = card["stage"] == "draft"
         event = {"type": "personal_plan", "personal_plan": reply.get("personal_plan")}
+        if reply.get("schedule_options"):
+            event["schedule_options"] = reply["schedule_options"]
         if reply.get("catalog_handle"):
             event = {"type": "catalogue_review", "catalog_handle": reply["catalog_handle"]}
         if reply.get("trip_plan"):
@@ -213,6 +217,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
             event = {"type": "trip_plan", "trip_plan": reply.get("trip_plan")}
         if reply.get("trip_parent"):
             event["trip_parent"] = reply["trip_parent"]
+        if reply.get("trip_retry"):
+            event["trip_retry"] = reply["trip_retry"]
     elif tool == "price_alert_status":
         reply = runtime.price_watches.status(principal, chat.task_id, lang == "zh")
         sentence = spoken = reply["message"]
@@ -274,6 +280,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         sentence = spoken = hotel["message"]
         row = {"state": hotel["kind"]}
         event = {"type": "hotel_checkout"}
+        if hotel.get("rate_issue"):
+            event["rate_issue"] = hotel["rate_issue"]
         if hotel.get("hotel_checkout"):
             event["hotel_checkout"] = hotel["hotel_checkout"]
             count = len(hotel["hotel_checkout"]["options"])

@@ -164,6 +164,9 @@ class ToolDispatcher:
             call_key = "voice/" + hashlib.sha256(
                 (self.session_id + call.event["id"]).encode()
             ).hexdigest()
+            needs_identity = call.event["name"] in {"plate_summary", "connected_app_query"} or (
+                voice_quote_allowed(call.event["name"], self.classroom_quotes)
+            )
             result = execute_tool(
                 self.runtime,
                 call.event["name"],
@@ -171,7 +174,7 @@ class ToolDispatcher:
                 call_key,
                 scope=self.session_id + "\n" + call.event["id"],
                 allow_memory=self.allow_memory,
-                principal=self.principal if voice_quote_allowed(call.event["name"], self.classroom_quotes) else None,
+                principal=self.principal if needs_identity else None,
                 language=self.language,
                 channel="voice",
             )

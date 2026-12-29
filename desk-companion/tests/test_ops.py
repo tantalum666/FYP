@@ -197,3 +197,48 @@ def test_openai_diagnostics_name_is_not_misreported_as_none(tmp_path, monkeypatc
     assert "fixture-only" not in str(report)
     assert "task_advice" not in dict(app.state.scheduled)
     assert "initiative" in dict(app.state.scheduled)
+
+
+def test_clock_correction_and_invalid_names_do_not_disable_new_snapshots(tmp_path, monkeypatch):
+    clock = [datetime(2035, 1, 2, tzinfo=UTC)]
+    worker = _app(tmp_path, monkeypatch, lambda: clock[0]).state.runtime.backups
+    for _ in range(RETENTION):
+        assert worker.tick()["written"]
+        clock[0] += timedelta(days=1)
+    clock[0] = datetime(2027, 1, 2, tzinfo=UTC)
+    restored = worker.tick()
+    assert restored["written"] and worker.describe()["file_name"] == restored["file_name"]
+    assert not worker.tick()["written"]
+    invalid = worker.directory / "desk-99999999T999999Z.sqlite3"
+    invalid.write_text("not a backup")
+    clock[0] += timedelta(days=1)
+    result = worker.tick()
+    assert worker.describe()["file_name"] == result["file_name"]
+    assert result["retained"] == RETENTION and invalid.read_text() == "not a backup"
+
+
+def test_private_snapshot_does_not_follow_a_redirected_directory(tmp_path, monkeypatch):
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    backup = _app(tmp_path / "desk", monkeypatch).state.runtime.backups
+    backup.directory.symlink_to(other, target_is_directory=True)
+    mode = stat.S_IMODE(other.stat().st_mode)
+    with pytest.raises(OSError):
+        backup.tick()
+    assert backup.health == "retrying_after_error"
+    assert not list(other.iterdir()) and stat.S_IMODE(other.stat().st_mode) == mode
+    assert backup.describe()["file_name"] is None
+
+
+def test_incomplete_copy_must_not_displace_last_good_backup(tmp_path, monkeypatch):
+    clock = [datetime(2027, 1, 2, tzinfo=UTC)]
+    worker = _app(tmp_path, monkeypatch, lambda: clock[0]).state.runtime.backups
+    original = worker.tick()
+    clock[0] += timedelta(days=1)
+    with monkeypatch.context() as broken:
+        broken.setattr(worker.store, "backup", lambda path: path.write_bytes(b"crashed"))
+        with pytest.raises(OSError):
+            worker.tick()
+    assert worker.describe()["file_name"] == original["file_name"]
+    assert not list(worker.directory.glob("*.partial"))
+    assert worker.tick()["written"] and worker.health == "ready"

@@ -18,6 +18,16 @@ from test_voice_offer_continuity import spoken
 ROOT = "/api/assistant/plans/"
 
 
+@pytest.mark.parametrize("words", ["准备这趟行程", "帮我准备一下这次旅行", "Prepare this trip"])
+def test_trip_preparation_uses_the_selected_option_without_starting_a_watch(w, words):
+    w.plan()
+    w.plan("选第一套")
+    original = counts(w)
+    preview = card(w, words)
+    assert preview["kind"] == "trip" and preview["steps"]
+    assert counts(w) == original and not w.seller.prebooks and not w.seller.orders
+
+
 def test_expired_pair_can_only_be_queried_again_not_approved(w):
     w.plan()
     p = card(w, "跟进这趟行程")

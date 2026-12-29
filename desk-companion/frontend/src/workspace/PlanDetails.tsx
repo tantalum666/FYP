@@ -227,7 +227,8 @@ export function OriginalOrders({ card, t }: Details) {
             {stateLabel(row.status, t)}
             {row.charged_minor != null &&
               " · " +
-                t("Paid ", "已付 ") +
+                (row.source === "hotel" && row.payment_basis !== "captured"
+                  ? t("Payment total ", "付款金额 ") : t("Paid ", "已付 ")) +
                 formatCurrencyMinor(row.charged_minor, row.currency, t)}
             {row.held_minor != null &&
               " · " +

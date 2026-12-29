@@ -1,3 +1,4 @@
+import { interfaceLanguage } from "../interfaceLanguage";
 import { citedCalendarOccurrence } from "../workspace/calendarCitation";
 import type { ReviewPage } from "../workspace/findingNavigation";
 import type { SettingsCategory } from "../components/Views";
@@ -41,7 +42,7 @@ export function PhoneApp() {
   const assistantGuard = useDraftState();
   const [localWaiting,setLocalWaiting]=useState(false);
   const [language, setLang] = useState<Language>(() =>
-    localStorage.getItem("desk.language") === "zh" ? "zh" : "en",
+    interfaceLanguage(),
   );
   const t: Translate = useCallback(
     (en, zh) => (language === "en" ? en : zh),
@@ -153,6 +154,7 @@ export function PhoneApp() {
     }
   }, [notice]);
   const choosePanel = (value: PhonePanel) => {
+    selectTask(undefined);
     setConversation(false);
     setRootPanel(value);
   };
@@ -200,8 +202,20 @@ export function PhoneApp() {
     window.addEventListener("desk:session",revoke);
     return ()=>{revoke();window.removeEventListener("desk:session",revoke);};
   },[session,panel,conversation,assistantGuard.busy,assistantGuard.dirty,data?.personal_context_visible,reconnecting]);
+  function canReview(target: ReviewPage) {
+    if (reconnecting) {
+      setNotice(t("Reconnect to review this item.", "重新连接后才能查看。"));
+      return false;
+    }
+    // The composer stays mounted behind a reference. Never retarget its draft.
+    if (assistantGuard.busy || (target === "assistant" && assistantGuard.dirty)) {
+      setNotice(t("Finish your current message first.", "请先处理当前消息。"));
+      return false;
+    }
+    return true;
+  }
   function reviewPage(target: ReviewPage, id?: string) {
-    if (assistantGuard.dirty || assistantGuard.busy || reconnecting) return;
+    if (!canReview(target)) return;
     setReminders(false);
     if (target === "assistant") { focusNotice(id); showConversation(); return; }
     if (target === "memory") { selectMemory(id); pushPanel("memory"); return; }
@@ -210,7 +224,7 @@ export function PhoneApp() {
     setRootPanel("plan");
   }
   async function openCalendarCitation(ref:string, dateHint?: string) {
-    if (!data?.personal_context_visible || reconnecting || assistantGuard.dirty || assistantGuard.busy) return;
+    if (!data?.personal_context_visible || !canReview("calendar")) return;
     const read=++calendarRead.current;
     try {
       const found=await citedCalendarOccurrence(ref,zone,dateHint);
@@ -249,6 +263,7 @@ export function PhoneApp() {
           height: environment.viewport.height,
           top: environment.viewport.top,
           "--phone-viewport-height": `${environment.viewport.height}px`,
+          "--phone-viewport-top": `${environment.viewport.top}px`,
         } as CSSProperties
       }
     >
@@ -278,6 +293,7 @@ export function PhoneApp() {
       />
       <AliceAgenda
         monthPreview
+        onOpenTask={(id) => reviewPage("tasks", id)}
         t={t}
         language={language}
         now={environment.now}
@@ -338,6 +354,8 @@ export function PhoneApp() {
           }
           currentTab={panel === "plan" ? planTab : "more"}
           onTab={(tab) => {
+            if (panel === "plan" && tab === planTab) return;
+            selectTask(undefined);
             if (tab === "more") setRootPanel("more");
             else {
               setPlanTab(tab);

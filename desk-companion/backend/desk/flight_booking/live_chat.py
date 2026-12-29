@@ -26,14 +26,17 @@ def describe(view, zh):
                 if zh else "This LetsFG fare is archived. Give me the route and dates to check with Nuitée.")
     if view.get("provider") == PRODUCTION:
         if state == "source" and not view.get("connected"):
-            return ("行程已保留。查真实票价还缺 Nuitée 的生产密钥和航班权限。说「走一遍测试」可以按原行程查测试票。"
-                    if zh else "Live fares require a production Nuitée key with Flights access. Say “use the sandbox” to try this itinerary with test flights.")
+            if not view.get("test_search_available"):
+                return ("Nuitée 实时票价还没接通。已保留这次行程，没有订票或扣款。"
+                        if zh else "Nuitée live fares aren't connected. I kept this itinerary. Nothing was booked or charged.")
+            return ("Nuitée 实时票价还没接通。行程已保留，说「走一遍测试」可以按原行程查测试航班。"
+                    if zh else "Nuitée live fares aren't connected. Say “use the sandbox” to check test flights for this trip.")
         if any(r.get("reason") == "FLIGHT_NUITEE_PRODUCTION_ACCESS_REQUIRED" for r in view.get("routes", ())):
-            return ("Nuitée 拒绝了这次生产查询。请在 Connect 后台核对生产密钥和 Flights 权限。"
-                    if zh else "Nuitée denied this production search. Check the production key and Flights access in Connect.")
+            return ("Nuitée 没有授权查询这趟航班的实时票价。这次没有订票。"
+                    if zh else "Nuitée denied access to live fares for this trip. Nothing was booked.")
         if state == "quote_verified":
-            return ("已向 Nuitée 核实这班的行程和总价。生产付款需要接通该票源的付款流程。"
-                    if zh else "Nuitée verified the itinerary and total. Production checkout requires the supplier's payment setup.")
+            return ("已向 Nuitée 核实这班的行程和总价。目前不能支付真实票款，还没有订票。"
+                    if zh else "Nuitée verified the itinerary and total. Live payment isn't available. Nothing was booked.")
         if state == "seller_only":
             return ("Nuitée 尚未核实包含所需托运的总价，可以核对其他班次。"
                     if zh else "Nuitée has not verified the total with the requested baggage. You can check another flight.")

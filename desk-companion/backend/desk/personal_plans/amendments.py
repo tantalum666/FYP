@@ -3,10 +3,27 @@
 import json
 from datetime import datetime
 
+from ..calendar import wall_to_utc
 from ..store import DomainError
 from ..tasks import OPEN, TaskAction
 from .agenda import Missing, local_now
 from .brief import Brief
+
+
+def split_blocks(runtime, db, ids):
+    """Keep active and past blocks. Only the plan's own unedited future blocks can move."""
+    before, after = [], []
+    now = runtime.store.clock()
+    for ident in ids:
+        found = db.execute(
+            "SELECT data FROM events WHERE id=? AND version=1 AND deleted=0", (ident,)
+        ).fetchone()
+        if not found:
+            raise DomainError("PLAN_EVENT_CHANGED", 409)
+        event = json.loads(found["data"])
+        start = wall_to_utc(datetime.fromisoformat(event["start_local"]), event["timezone"])
+        (before if start <= now else after).append(ident)
+    return before, after
 
 
 def source(runtime, db, row):
@@ -18,16 +35,17 @@ def source(runtime, db, row):
         raise Missing("This task is closed or paused.", "这条待办已结束或暂停。")
     ids = json.loads(row["events"])
     now = local_now(runtime, task["timezone"])
-    for ident in ids:
-        found = db.execute(
-            "SELECT data FROM events WHERE id=? AND version=1 AND deleted=0", (ident,)
-        ).fetchone()
-        if not found or datetime.fromisoformat(json.loads(found["data"])["start_local"]) <= now:
-            raise Missing(
-                "One of these events has started or was edited. I kept the schedule.",
-                "有日程已经开始或被修改，原安排保留。",
-            )
+    try:
+        kept, future = split_blocks(runtime, db, ids)
+    except DomainError as error:
+        raise Missing("A calendar entry was edited. I kept the schedule.",
+                      "有日程已被修改，原安排保留。") from error
+    if kept and (not future or row["kind"] != "project"):
+        raise Missing("No future time blocks remain. The calendar is unchanged.",
+                      "没有尚未开始的时段了，已保留原日程。")
     data = json.loads(row["brief"])
+    if kept:
+        data["sessions"] = len(future)
     if row["kind"] != "shopping":
         phases = [s["title"] for s in task["steps"]]
         if data.get("items") and data.get("phase_count"):
@@ -42,7 +60,9 @@ def source(runtime, db, row):
         "id": row["id"],
         "version": task["version"],
         "task": task["id"],
-        "events": ids,
+        "events": future,
+        "kept": kept,
+        "original": ids,
         "done": [s["title"] for s in task["steps"] if s["done"]],
     }
     return Brief.model_validate(data), source
@@ -53,6 +73,8 @@ def merge(prior, request):
     going = prior.model_dump()
     if prior.test_checkout:
         edits.pop("test_checkout", None)
+    if prior.skip_defaults:
+        edits.pop("skip_defaults", None)
     if "period" in edits and "at" not in edits and prior.kind == "meal":
         going.pop("at", None)
     if "day" in edits and "earliest" not in edits:
@@ -81,17 +103,16 @@ def apply(runtime, db, previous, task, use_calendar):
     if (
         not row
         or row["task_id"] != previous["task"]
-        or json.loads(row["events"]) != previous["events"]
+        or json.loads(row["events"]) != previous["original"]
         or (previous["events"] and not use_calendar)
     ):
         raise DomainError("PLAN_EVENT_CHANGED", 409)
     original = runtime.tasks.get(db, previous["task"])
     if original["version"] != previous["version"] or original["paused"]:
         raise DomainError("VERSION_CONFLICT", 409)
-    for ident in previous["events"]:
-        event = runtime.store.event(db, ident)
-        if local_now(runtime, event["timezone"]) >= datetime.fromisoformat(event["start_local"]):
-            raise DomainError("PLAN_EVENT_CHANGED", 409)
+    kept, future = split_blocks(runtime, db, previous["original"])
+    if kept != previous["kept"] or future != previous["events"]:
+        raise DomainError("PLAN_EVENT_CHANGED", 409)
     remove_events(runtime, db, previous["events"])
     update = TaskAction(action="update", task=task, expected_version=previous["version"])
     runtime.tasks.apply_action(db, previous["task"], update, origin="assistant_confirmed")
