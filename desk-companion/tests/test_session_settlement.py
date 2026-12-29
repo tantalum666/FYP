@@ -1,20 +1,23 @@
 """Retiring a tool turn must never repeat the tool or spend another turn's receipt."""
 
 from datetime import UTC, datetime
+from threading import Event
 import time
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from desk.app import create_app
+from desk import openai_sessions
 from desk.openai_sessions import SessionAPI
 from desk.openai_spend import DailySpend, provision, token_estimate
 from desk.text_ai import TextConfig
 from session_protocol_fixture import install_session_protocol
 
 
-def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path):
+def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path, monkeypatch):
     app = create_app(tmp_path / "store", password="fixture", scheduler=False)
     rt = app.state.runtime
     provider = install_session_protocol(rt)
@@ -24,19 +27,24 @@ def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path):
     ledger = rt.openai_spend = DailySpend(path, lambda: datetime(2026, 12, 1, tzinfo=UTC))
     ledger.reserve("unrelated", "other", 100_000)
     usage = {"input_tokens": 120, "output_tokens": 18}
-    reads, deletes = [], []
+    reads, deletes, delays = [], [], []
+    started, release = Event(), Event()
+    clock = SimpleNamespace(monotonic=lambda: time.monotonic() + sum(delays), sleep=delays.append)
+    monkeypatch.setattr(openai_sessions, "time", clock)
 
     def handle(request):
         suffix = request.url.path.removeprefix(provider.root)
         if request.method == "GET" and suffix == "/sess_sample1/turns/turn_1":
-            reads.append(suffix)
+            started.set()
+            assert release.wait(5)
+            reads.append(sum(delays))
             return httpx.Response(
                 200,
                 json={
                     "session_id": "sess_sample1",
                     "id": "turn_1",
-                    "status": "in_progress" if len(reads) == 1 else "cancelled",
-                    "usage": usage if len(reads) >= 3 else None,
+                    "status": "in_progress" if reads[-1] < 5.3 else "cancelled",
+                    "usage": usage if reads[-1] >= 7.57 else None,
                 },
             )
         if request.method == "DELETE":
@@ -69,14 +77,22 @@ def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path):
             .json()
         )
 
-    result = send()
-    assert result["kind"] == "draft" and not result["saved"]
-    assert send()["proposal"]["id"] == result["proposal"]["id"]
+    rt.text_ai.sessions.start_cleanup()
+    try:
+        result = send()
+        assert result["kind"] == "draft" and not result["saved"]
+        assert started.wait(3) and not deletes
+        assert send()["proposal"]["id"] == result["proposal"]["id"]
+        release.set()
+        rt.text_ai.sessions.pending_cleanup.result(timeout=5)
+    finally:
+        release.set()
+        rt.text_ai.sessions.shutdown()
     assert len(rt.assistant.proposals()) == 1 and not rt.tasks.listing()["tasks"]
     assert len(provider.creations) == len(provider.functions) == 1
     assert sum(e["type"].endswith(".cancel") for e in provider.events) == 1
     assert ledger.summary()["accounted_usd"] == (100_000 + token_estimate(usage)) / 1_000_000
-    assert len(reads) == 3 and deletes == ["/sess_sample1"] * 2 and not provider.sessions
+    assert reads[-1] >= 7.57 and deletes == ["/sess_sample1"] * 2 and not provider.sessions
     assert provider.requests[-1] == ("GET", "/sess_sample1")
     assert not rt.text_ai.sessions.sessions.has_resources(rt.text_ai.sessions.destination())
 
@@ -105,7 +121,7 @@ def test_unrelated_usage_is_never_reconciled(mismatch):
 
     api = SessionAPI(TextConfig(), httpx.MockTransport(handle), deadline=time.monotonic() + 10)
     try:
-        assert api.terminal_usage("sess_a", "turn_1", retiring=True) is None
+        assert api.terminal_usage("sess_a", "turn_1", background=True) is None
     finally:
         api.client.close()
 
@@ -138,9 +154,6 @@ def test_conflict_requires_the_original_idle_session_or_defers_to_cleanup(remain
 
 
 def test_missing_usage_leaves_room_for_deletion_without_polling_the_visible_reply(monkeypatch):
-    from types import SimpleNamespace
-    from desk import openai_sessions
-
     now, requests = [time.monotonic()], []
     clock = SimpleNamespace(
         monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s)
@@ -160,16 +173,16 @@ def test_missing_usage_leaves_room_for_deletion_without_polling_the_visible_repl
             },
         )
 
-    api = SessionAPI(TextConfig(), httpx.MockTransport(pending), deadline=now[0] + 5)
+    api = SessionAPI(TextConfig(), httpx.MockTransport(pending), deadline=now[0] + 18)
     try:
         assert api.terminal_usage("sess_a", "turn_1") is None
         assert len(requests) == 1
-        assert api.terminal_usage("sess_a", "turn_1", retiring=True) is None
-        assert 2 <= len(requests[1:]) <= 4
+        assert api.terminal_usage("sess_a", "turn_1", background=True) is None
+        assert 2 <= len(requests[1:]) <= 7
         assert requests[-1] > requests[0] and now[0] < api.deadline - 1
         before = len(requests)
         api.deadline = now[0] + 1
-        assert api.terminal_usage("sess_a", "turn_1", retiring=True) is None
+        assert api.terminal_usage("sess_a", "turn_1", background=True) is None
         assert len(requests) == before
     finally:
         api.client.close()

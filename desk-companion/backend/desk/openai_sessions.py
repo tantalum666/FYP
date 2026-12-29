@@ -128,16 +128,18 @@ class SessionAPI:
                 return None
             raise
 
-    def terminal_usage(self, sid, turn_id, *, retiring=False):
+    def terminal_usage(self, sid, turn_id, *, background=False):
         """Cancellation can precede both the terminal state and its usage receipt."""
         if not isinstance(turn_id, str) or not TURN_ID.fullmatch(turn_id):
             return None
-        # Keep the ordinary answer path to a single read. Only the retiring
-        # session gets a short grace period, leaving time for DELETE and GET.
-        deadline = (min(self.deadline - 1.5, time.monotonic() + 2.8) if retiring
-                    else min(self.deadline, time.monotonic() + 1.5))
+        # Never sleep on the response path. The existing background closer
+        # leaves part of its time budget for deletion and confirmation.
+        delays = (0, 0.4, 0.85, 1.65, 2.45, 2.5, 3.1) if background else (0,)
+        deadline = min(self.deadline - 2, time.monotonic() + 14) if background else min(
+            self.deadline, time.monotonic() + 1.5
+        )
         try:
-            for delay in ((0, 0.2, 0.45, 0.75) if retiring else (0,)):
+            for delay in delays:
                 if time.monotonic() + delay >= deadline:
                     break
                 if delay:
