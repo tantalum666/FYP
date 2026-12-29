@@ -421,6 +421,7 @@ class MailReplyReminders:
                 except DomainError:
                     continue
                 task = self.runtime.tasks.get(conn, row["task_id"])
+                latest = binding["headers"].get(binding["unread_ids"][-1], {}) if binding["unread_ids"] else {}
                 draft_key = (
                     row["id"],
                     binding["unread_ids"][-1] if binding["unread_ids"] else None,
@@ -436,6 +437,7 @@ class MailReplyReminders:
                         "summary": binding["summary"],
                         "message_ids": binding["unread_ids"],
                         "source_label": binding["source_label"],
+                        "sender": str(latest.get("sender") or "")[:100],
                         "live_mailbox": False,
                         "count": len(binding["unread_ids"]),
                         "draft_state": "pending"

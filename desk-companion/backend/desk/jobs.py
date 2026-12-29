@@ -368,6 +368,11 @@ class JobService:
             cancel_requested=bool(row["cancel_requested"]),
             result=json.loads(row["result"]) if row["result"] else None,
         )
+        if request.get("engine") == "managed" and view["result"]:
+            from .managed_browser import managed_query_failure
+
+            if failure := managed_query_failure(view["result"]):
+                view["result"]["query_failure"] = failure
         if not review and view["result"]:
             view["result"].pop("readback", None)
             view["result"].pop("owner_input", None)
@@ -1060,9 +1065,9 @@ class JobService:
 
         return self.store.operation(key, {"type": "computer_folder_clear"}, apply)
 
-    def export(self):
+    def export(self, conn=None):
         """Job records and the chosen folder. Run tokens are left out."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             jobs = []
             events = []
             for row in conn.execute("SELECT * FROM computer_jobs ORDER BY created_at, id"):

@@ -15,6 +15,7 @@ from test_conversation_shop_checkout import quote
 @pytest.fixture
 def active(tmp_path, monkeypatch):
     monkeypatch.setenv("DESK_WOO_SANDBOX_CONFIG", "/test-only")
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
     runtime = create_app(tmp_path, password="test", scheduler=False).state.runtime
     who = {"kind": "owner", "session": runtime.store.create_owner_session()}

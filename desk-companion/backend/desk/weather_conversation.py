@@ -41,10 +41,33 @@ PLACE = re.compile(r"[\w\s.,'’ʻ‘()\-]{1,90}", re.UNICODE)
 DATE = r"\d{4}-\d{2}-\d{2}"
 
 
+def _follow_weather(text, previous):
+    """Only an immediately preceding weather read can lend a public location."""
+    if not previous or not previous.get("location"):
+        return None
+    if previous.get("_retry_weather") and re.fullmatch(
+        r"(?:那|帮我|麻烦|请)?(?:再试(?:试|一次|一下)?|重试|再查(?:一次|一下)|重新查(?:一下)?)(?:吧|呢)?"
+        r"|(?:please )?(?:try again|retry|check again)(?: please)?", text, re.I,
+    ):
+        return {k: v for k, v in previous.items() if k != "_retry_weather"}
+    when = re.fullmatch(
+        r"(?:(?:and|how about|what about|for) )?(today|tomorrow|the day after tomorrow)",
+        text, re.I,
+    )
+    if when:
+        return {
+            **{k: v for k, v in previous.items() if k in {"location", "country_code"}},
+            "period": "today", "language": "en", "start_date": RELATIVE[when[1].lower()], "days": 1,
+        }
+    return None
+
+
 def direct_query(message, previous=None):
     text = unicodedata.normalize("NFKC", message).strip().rstrip("。?？!！.").strip()
     if not text or len(text) > 160:
         return None
+    if follow := _follow_weather(text, previous):
+        return follow
     count = None
     if re.search(r"[\u3400-\u9fff]", text) and not EN_QUESTION.match(text):
         return parse_chinese(text, previous)
@@ -117,4 +140,5 @@ def answer_city_weather(runtime, payload, key, *, previous=None, on_event=None):
     if failure := result.get("source_failure"):
         # Keep the location-free reason on this exact operation, including receipt replay.
         reply["weather_source_failure"] = failure
+        reply["_weather_query"] = {**args, "_retry_weather": True}
     return reply

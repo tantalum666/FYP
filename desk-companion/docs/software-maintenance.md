@@ -1,5 +1,13 @@
 # Group 2 · Software maintenance contract
 
+## 29 December · Ownership of new behavior
+
+- `day_focus.py` uses the scoped day summary, existing task ordering and calendar coverage. The conversation retains a bounded time constraint. Rechecking a suggestion reads current business state. `DayFocus` only presents the result and navigates.
+- `personal_plans/agenda.py` calculates feasible alternatives. The existing plan service owns revision, approval, transactional updates and follow-up. The trip inventory service can reuse a valid batch without mutating older cards.
+- `browser_report.py` checks website outcomes at the shared receipt boundary. The Sessions adapter owns read-only output recovery. Voice playback and the avatar respond to the same audible signal.
+- The catalog adapter validates product and variant evidence. The catalog service serializes selection and rechecks both checkout routes. The original merchant adapter owns the final receipt. Login state, review and merchant authority are checked independently.
+- Export reads use one snapshot. The [recovery utility](../scripts/recover_business_backup.py) uses the same business allowlist and preview validator outside the live service. [Result checks](../../output/qa/2026-12-29-alice-daily/verification.md#s2)
+
 ## 17 November conversation-to-browser ownership
 
 `browser_research.py` translates reviewable tool drafts into existing JobService work and projects independently reopened results. AssistantService owns the same proposal lock/expiry/decision receipt; JobService retains all queue, hash/version, owner/session/provider and cancellation checks. BrowserResearchReview is a small shared component; AssistantPanel reuses existing activity reads and pending-write recovery. No second planner, queue, transcript database or polling loop.
@@ -70,7 +78,7 @@ Qwen Omni remains the tested integration baseline, not the only/final model choi
 
 ## Validation and publication
 
-The [29 October QA](../../output/qa/2026-10-29-assistant-permissions/verification.md) records489 backend/89 frontend checks, Ruff/types/build, actual inline approvals, standing permission, response-loss recovery, cross-client task results and a fresh native build/install/launch. Native touch/soft-keyboard acceptance remains open: the current input automation did not deliver a reliable app transition. The earlier450/89 integration and303/65 #60 results are historical. Historical real-model results are not counted as new passes. Product acceptance gates and the next integrated journey are in [delivery readiness](delivery-readiness.md).
+The [29 October QA](../../output/qa/2026-10-29-assistant-permissions/verification.md) records489 backend/89 frontend checks, Ruff/types/build, actual inline approvals, standing permission, response-loss recovery, cross-client task results and a fresh native build/install/launch. Native touch/soft-keyboard acceptance remains open: the current input automation did not deliver a reliable app transition. The earlier450/89 integration and303/65 #60 results are historical. Historical real-model results are not counted as new passes. See [historical delivery notes](delivery-readiness.md) for that checkpoint. Use [current acceptance criteria](../../quality-gates.md) and the [active handoff](../../handoff.md) when choosing the next journey.
 
 The branch retains main's Vite8.3.5 dependency. Validation runs locally: backend lint/tests, frontend tests/build and scoped interaction checks, with models and executors disabled unless separately authorized. The owner does not want GitHub CI; the workflow was removed. Do not recreate it or treat Actions/account limits as unfinished work. Relevant local checks remain mandatory before publication.
 

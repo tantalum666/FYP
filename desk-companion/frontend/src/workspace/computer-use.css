@@ -39,6 +39,17 @@
   overflow-wrap: anywhere;
   font-size: 0.9rem;
 }
+.open-on-device {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .45rem 0;
+  overflow-wrap: anywhere;
+  font-size: .92em;
+  color: inherit;
+  text-underline-offset: .22em;
+}
+.open-on-device svg { flex-shrink: 0; }
 .computer-use-report {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

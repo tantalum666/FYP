@@ -60,13 +60,13 @@ def snapshot(plan):
     ]
 
 
-def display(service, row):
+def display(service, row, *, conn=None):
     stored = row.get("itinerary_calendar")
     if not stored:
         return {}
     result = []
     if stored["state"] == "saved":
-        with service.store.connection() as db:
+        with service.store.read_snapshot(conn) as db:
             for item in stored["directions"]:
                 try:
                     event = service.store.event(db, item["id"])

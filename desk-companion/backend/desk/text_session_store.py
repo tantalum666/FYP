@@ -82,16 +82,17 @@ class TextSessionStore:
         with self.store.connection(write=True) as db:
             db.execute("UPDATE text_provider_sessions SET sid=? WHERE marker=?", (sid, marker))
 
-    def finish(self, marker, turn, key, keep):
+    def finish(self, marker, turn, key, keep, *, retiring=False):
         with self.store.connection(write=True) as db:
             db.execute(
-                """UPDATE text_provider_sessions SET state=?,last_turn=?,last_operation=?,expires=?
+                """UPDATE text_provider_sessions SET state=?,last_turn=?,last_operation=?,expires=?,retry_after=?
                        WHERE marker=?""",
                 (
                     "idle" if keep else "closing",
                     turn,
                     key,
                     iso(self.store.clock() + timedelta(minutes=30)),
+                    iso(self.store.clock() + timedelta(seconds=45)) if retiring else "",
                     marker,
                 ),
             )

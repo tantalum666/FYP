@@ -1,5 +1,9 @@
 # Group 2 · Selected mail-thread follow-up
 
+## 29 December · Editing two replies
+
+An open reply stays associated with its task, thread and original message version. Opening or saving another draft preserves the other editor. When a newer message arrives, reopen its source before applying different text. The reminder count reflects the current list. Draft text is separate from the status line and from personal memory. Saving a local draft never sends an email. [Multi-thread checks](../../output/qa/2026-12-29-alice-daily/verification.md#d3)
+
 ## 26 November · Followed-reply readback
 
 The inbox resolves a reply receipt to its current private task using the active followed thread and the current account grant. A receipt with an unavailable link offers the task list. Opening the original records success only after the provider supplies it and authority is checked again. An unavailable response cannot mark the message as read. Saving a draft has its own receipt. [Verification](../../output/qa/2026-11-26-grok-and-locked-reminders/verification.md).

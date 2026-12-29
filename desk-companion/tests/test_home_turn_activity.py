@@ -100,7 +100,7 @@ def test_denied_voice_upgrade_releases_only_its_reservation(tmp_path):
     r.voice.config = VoiceConfig(
         "openai_live",
         OPENAI_LIVE_ENDPOINT,
-        "gpt-live-1.1",
+        "gpt-live-1.2",
         "fixture-only",
         "marin",
         backend_model="gpt-6.2-sol",

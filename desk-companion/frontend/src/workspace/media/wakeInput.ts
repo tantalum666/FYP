@@ -6,6 +6,8 @@ export interface WakeInput {
   capture: AudioWorkletNode;
   input: MediaStreamAudioSourceNode;
   mute: GainNode;
+  voiceTicket?: string;
+  cue?: string;
 }
 export type TakeWakeInput = () => WakeInput | undefined;
 

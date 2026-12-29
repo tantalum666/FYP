@@ -1,4 +1,54 @@
-# Live flight offers and an owner-approved LetsFG booking
+# Nuitée flight and hotel reviews in Alice
+
+## 29 December · Test merchant availability
+
+New test flights can use a separate existing Stripe test profile via
+`DESK_FLIGHT_TEST_MERCHANT_CONFIG`. The previous store profile remains in
+place for its own records. Receipt lookup uses the merchant sealed during
+approval. An unmatched account cannot supply a payment result. The older
+binding cannot authorize a new flight checkout if the selected profile fails.
+
+Set `DESK_TEST_MERCHANT_EXPIRES` to the first excluded UTC day of a temporary
+enrolment. Missing or malformed local configuration, a reached deadline or an
+explicit expired-key response retires the payment action on an untouched
+review, including handoff to another login. The service remembers a provider
+rejection only for that credential in the running process. It rechecks the
+account before prebooking. Transient network failures do not retire a key.
+Querying a flight and confirming payment have separate requirements.
+
+## 29 December · Verified flight and hotel results
+
+Fresh installs use Nuitée Connect for flights. A missing key, an old sandbox flag or a refused query cannot switch to a different seller or to a browser. The service retains a specific diagnostic code. A conversational invitation to try the same itinerary or stay in test mode requires a configured test source. A connected source allows a search attempt. It does not establish availability, an amount or permission to pay.
+
+“就买第一班吧” selects and reprices the first flight in the current list. Check the itinerary, baggage, party, amount and seller before approving. A transfer moves only the right to review. Wait for the original booking and per-passenger ticket evidence. Verify the original test payment separately. An accepted request, provisional hold or ticket number alone cannot prove capture. An expired agency account cannot initiate another capture, including when the ticket arrives late. Keep the original account binding for recovery.
+
+A hotel confirmation and a successful test payment can be verified even when the returned payment view omits a separate amount received. In that case Alice identifies the approved total without claiming a separately verified receipt of funds. A conflicting total removes the current verified status. [Flight readback](../../output/qa/2026-12-29-alice-daily/verification.md#c3) · [Hotel readback](../../output/qa/2026-12-29-alice-daily/verification.md#c4)
+
+## 28 December · Continue an unapproved test booking
+
+A second owner login on the [shared service](shared-desk.md) can take over an eligible, current, selected test fare or hotel rate through Purchases. Moving it invalidates the old confirmation. Check the new screen before any payment. In-flight, uncertain and submitted records keep the original authority and go through status verification. A pending card step does not constitute payment.
+
+For a temporary agency merchant, `DESK_TEST_MERCHANT_EXPIRES` is the first UTC date on which new agency payment decisions stop. A supplier-only test route can still produce an authorization without capture. The cutoff does not confer a new merchant permission or a live fare entitlement. The hotel integration has its own processor reference. The independent service verified actual test capture for both the hotel and agency flight in the [December 27–28 run](../../output/qa/2026-12-27-alice-everywhere/verification.md).
+
+## 26 December · Combining dated offers
+
+A general travel request goes through `plan_trip`. Single-product queries retain the existing search tools. The planner reads the owner's available time, pairs whole-party return flights with the same stay dates and ranks complete HKD combinations. Only the selected fare or the corresponding sandbox room can enter the ordinary component review. The planner itself cannot prebook, pay or write a calendar entry. Live prices require both production sources and a supplied nationality. [Planning rules](trip-planning.md) · [Verification](../../output/qa/2026-12-26-personal-trips/verification.md).
+
+## 12 December · Rehearsals and late speech
+
+The typed and spoken flight tool accepts a separate inventory field. Carry a rehearsal through dates, passenger counts and alternative airports. The service chooses the actual supplier and settlement. A prohibition on making a real purchase is separate from an explicit request for live prices. A missing production grant keeps the owner in control of whether to start a test. The travel connectors provide quotes. Browser research requires the originally requested website.
+
+When the tool omits an explicit checked-bag weight, the desk can recover a single unambiguous amount. A delayed clause in the same utterance may update an unselected search. The new read invalidates older choices, pending airport results and version numbers. A selected or approved transaction stays fixed. The rate request accepts gzip within the existing decoded response bound. [Tests and supplier readback](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
+## 12 December · Follow a trip across replies
+
+The everyday desk routes flight and hotel searches to Nuitée Connect. An explicit request for a particular website can still open a separate browser task. Real prices require an enrolled production profile. The Flights entitlement and payment capability need separate verification. During a test, a hotel name or the rest of an itinerary can arrive in a later message.
+
+Flight search starts with the itinerary. The service reads up to four airport pairs in parallel. Results append to the same card, preserving the positions already visible. A buyer can ask Alice to compare the verified trip total and time in transit, then select by position. A click from an earlier partial list remains valid only for a row already visible in the same search. A new search, repricing or a financial decision ends that exception. The test merchant's Stripe account is checked before prebooking. Changing the account requires a fresh buyer decision.
+
+A named hotel can show separate room, meal and cancellation terms. Withdrawn rates drop out of comparisons. Changing the dates on the recovery form searches the same property and clears any unused payment session. A new room rate requires a new decision. After an approved hotel payment, the service can reconcile a lost response using the original booking reference. Read-only verification in purchase history cannot start a booking.
+
+Nuitée Support confirmed that their hosted flight sandbox leaves the test authorization uncaptured after ticketing. Alice labels this outcome only when the tickets, booking reference and authorized amount match. The independent test merchant still needs a captured payment for the confirmed amount. [Validation and product boundaries](../../output/qa/2026-12-12-commerce-continuity/verification.md)
 
 ## 7 December · Hotel sandbox booking and test payment
 
@@ -26,7 +76,9 @@ In the everyday owner conversation, selecting “the first one” by voice check
 
 In the [classroom agency checkout](classroom-commerce.md), Nuitée Air supplies the test ticket and FYP collects the traveller’s exact fare on its separately enrolled Stripe test account. The normal live seller and older hosted test-card lane continue to use their existing original orders.
 
-Alice connects the owner through **Device → Apps & devices → LetsFG Flights → Connect**. The provider is the official LetsFG public agent service. Its OAuth consent grants flight search and booking; the owner approves a specific itinerary, passengers, currency, and amount separately in Alice. Card enrolment and any bank approval use the payment provider’s own interface. FYP does not receive a card number. [LetsFG agent guide](https://letsfg.co/for-agents) · [Official MCP/OAuth documentation](https://letsfg.co/developers/docs/mcp/).
+## Historical LetsFG and Kiwi workflows
+
+Earlier builds offered **Device → Apps & devices → LetsFG Flights → Connect**. That route is retired on the everyday Mac. The following evidence describes existing receipts and the earlier review design. [Earlier supplier guide](https://letsfg.co/for-agents) · [OAuth documentation](https://letsfg.co/developers/docs/mcp/)
 
 ## What an offer proves
 
@@ -56,7 +108,7 @@ The protected payment view uses Stripe’s published test Visa with the sandbox 
 
 If the supplier changes a material term after a card session has been opened, Alice pauses ticketing and shows the latest verified fare and baggage separately from the original payment. A known change in the original payment amount or currency also pauses ticketing. Restoring the original terms makes them available for a fresh decision. Only the owner’s current confirmation can resume booking with the same prebook and payment. A status inquiry or an old confirmation cannot resume it.
 
-## Operator configuration
+## Historical LetsFG operator configuration
 
 Loopback callbacks work on the same desk. A user opening consent from another device needs a browser-reachable HTTPS return path. Set `DESK_LETSFG_REDIRECT_URI` to the exact hosted `/api/apps/letsfg/callback` URL, or supply the deployment’s `DESK_PUBLIC_ORIGIN`. The public client registers automatically from an authenticated FYP connection request. A refresh credential is reserved before rotation so an uncertain network result cannot replay a refresh token and revoke the whole grant. Owner reconnection is available if the rotated token cannot be recovered. The access and refresh tokens, PKCE verifier, and supplier booking reference stay out of model tools and public receipts. [OAuth discovery](https://letsfg.co/developers/api/.well-known/oauth-authorization-server) · [Feature acceptance](../../output/qa/2026-11-23-live-flight-supplier/verification.md).
 

@@ -1,5 +1,27 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 29 December · Recovering a completed turn
+
+Keep the existing HTTP Sessions transport and the selected Sol model. If a completed root turn has no usable final output in the first read, Alice can retrieve up to four pages of items for that same turn. It verifies session, turn, authority and cursor progression, ignores unrelated output, and never resubmits a tool or payment to fill a missing response. Interruption recovery uses the original operation ID.
+
+An unambiguous question about today's priorities can call the same scoped `plate_summary` read directly. Complex requests still use the configured model. Without a text provider, ordinary greetings, a small set of complete requests and service availability messages remain available. Unsupported requests should elicit clarification. Agent Sessions, Live and the application’s approved follow-up worker have distinct responsibilities. [Official references, installed versions and protocol checks](../../output/qa/2026-12-29-alice-daily/verification.md#a1)
+
+## 27 December · Preparing an owner plan
+
+The read-only `prepare_owner_plan` function runs through the ordinary session adapter. It can return verified time blocks, checklist items, approved preference suggestions and product quotes to the current conversation. Only a compact result marker is needed by the remote tool transcript. The owner reviews each proposed effect in the app. [Plan lifecycle](personal-plans.md).
+
+## 12 December · Reachability and scope
+
+Before sending a new input, a lost session read or a transient gateway error can retry once with authority checked again. A POST can retry only when HTTPX reports that connection setup failed before any request bytes were written. A lost response still uses the same session marker or previous turn. Two failed connections return a specific unsent-message outcome. A read or write timeout with uncertain delivery keeps its existing recovery record.
+
+After a locally handled tool reply, the service can retire one temporary provider session off the response path. It retains the cleanup receipt until a separate read confirms absence. A second simultaneous close runs inline. Shutdown joins the closer, and ordinary housekeeping can recover a failed close. Usage without a complete provider receipt remains reserved. [Connection and retry tests](../../output/qa/2026-12-12-connect-shopify-live/verification.md)
+
+## 7 December · Travel cards and website lookup outcomes
+
+The typed and spoken hotel routes use the same Nuitée rates tool. A normal request and its stay details keep that source. A website lookup requires an explicit website request from the owner. The desktop reports the live or sandbox result from Nuitée and shows the sandbox hotel review in the originating reply. Flight cards use their originating reply or spoken caption group and keep their place when a supplier update arrives. A reopened justified review matches its saved reply or uses the recorded request time.
+
+A managed browser can return a readable report that documents a refused lookup. Such a refusal appears as a visible search failure on the original action card. The underlying browser report remains available as evidence.
+
 ## 7 December · Hotel language and reply timing
 
 Free-form hotel requests and partial follow-ups use the configured text model and its hotel lookup function. The function's typed environment carries whether the user wants a rehearsal or real prices. An explicit shortcut with verified stay details can reuse them on the desk. When opened, turn details show the desk shortcut or the OpenAI session with its model, and the Nuitée lookup when it runs. OpenAI timing measures the submitted session work up to an observed result. The recorded Nuitée time covers the subsequent hotel lookup.
