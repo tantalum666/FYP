@@ -13,8 +13,11 @@ import websockets
 
 GEMINI_TEXT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta"
 DEFAULT_OPENAI_REASONING_MODEL = "gpt-6.2-sol"
-DEFAULT_OPENAI_LIVE_MODEL = "gpt-live-1.1"
-OPENAI_LIVE_MODELS = ("gpt-live-1", DEFAULT_OPENAI_LIVE_MODEL)
+DEFAULT_OPENAI_LIVE_MODEL = "gpt-live-1.2"
+OPENAI_LIVE_MODELS = (DEFAULT_OPENAI_LIVE_MODEL,)
+# Only the service configuration reader upgrades earlier installed profiles.
+# A provider reply for one of those models is never accepted as a 1.2 session.
+PREVIOUS_OPENAI_LIVE_MODELS = frozenset({"gpt-live-1", "gpt-live-1.1"})
 OPENAI_BROWSER_MODELS = frozenset({"gpt-6.1-sol", DEFAULT_OPENAI_REASONING_MODEL})
 OPENAI_TEXT_ENDPOINT = "https://api.openai.com/v1/responses"
 GEMINI_VOICE_ENDPOINT = (

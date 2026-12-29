@@ -8,7 +8,9 @@ from ..store import DomainError
 from . import agency_checkout, nuitee_fares
 from .live_fares import minor_amount
 from .nuitee_travellers import assigned_tickets, checked_manifest
-from .nuitee_sandbox import AGENCY_SETTLEMENT, CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, order_reference
+from .nuitee_sandbox import (
+    AGENCY_SETTLEMENT, CHANGED_CARD_AMOUNT, NAME, RevisedSandboxFare, matches_payment, order_reference,
+)
 
 CARD_STATES = {
     "card_pending",
@@ -17,6 +19,23 @@ CARD_STATES = {
     "reconfirm_original",
 }
 CONSENT_CHANGES = {RevisedSandboxFare.reason, CHANGED_CARD_AMOUNT}
+
+
+def hosted_test_authorized(row):
+    """Nuitée's hosted flight sandbox issues tickets without capturing the test intent."""
+    receipt = row.get("receipt") or {}
+    return (
+        row.get("provider") == NAME
+        and not row.get("settlement")
+        and row.get("state") == "ticketed_payment_pending"
+        and receipt.get("processor_status") == "requires_capture"
+        and not receipt.get("last_verified")
+        and bool(receipt.get("pnr") and receipt.get("ticket_numbers"))
+        and type(row.get("approved_minor")) is int
+        and row["approved_minor"] > 0
+        and receipt.get("held_minor") == row["approved_minor"]
+        and receipt.get("charged_minor") is None
+    )
 
 
 def _needs_new_decision(row):
@@ -146,6 +165,15 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
                 return {"view": service._view(row)}
             if row["expires"] <= iso(service.store.clock()):
                 return {"view": _restart(service, principal, row, "review_expired")}
+            if agency:
+                if issue := service.test_payment_issue:
+                    raise DomainError(issue, 409 if service.test_merchant_expired else 503)
+                card = service.agency_card
+                if card.enrolment() != row.get("merchant_enrolment"):
+                    service._write(principal, row, merchant_enrolment=card.enrolment(),
+                                   reason="test_merchant_changed")
+                    return {"view": service._view(row)}
+                merchant = card.check_enrolment(row["merchant_enrolment"])
             offer = service._refresh_offer(principal, row, row["selected"])
             if offer is None or row["version"] != version:
                 return {"view": service._view(row)}
@@ -173,12 +201,15 @@ def start(service, principal, chat, ident, version, amount, currency, *, agency=
                 # No payment material has been issued to the browser and only a prebook was attempted.
                 return {"view": _restart(service, principal, row, exc.code)}
             if agency:
-                return {"view": agency_checkout.approve(service, principal, row, session, offer, defer=defer)}
+                return {"view": agency_checkout.approve(
+                    service, principal, row, session, offer, merchant=merchant, defer=defer,
+                )}
             service._write(
                 principal,
                 row,
                 state="card_pending",
                 approved_minor=amount,
+                purchase_at=iso(service.store.clock()),
                 card_session=provider.seal(session),
             )
         return {
@@ -248,18 +279,25 @@ def _ticket_receipt(book, session, offer, query):
     ):
         raise ValueError("receipt does not belong to the approved itinerary")
     ticket_data = book.get("ticketData") or {}
+    entries = ticket_data.get("tickets") or []
+    if not isinstance(entries, list):
+        raise ValueError("Missing ticket list")
     tickets = [
         t.get("ticketNumber")
-        for t in (ticket_data.get("tickets") or [])
+        for t in entries
         if isinstance(t, dict)
         and str(t.get("status", "")).casefold() == "issued"
         and isinstance(t.get("ticketNumber"), str)
         and re.fullmatch(r"[0-9]{13}", t["ticketNumber"])
     ]
     holders = []
-    if query.adults > 1:
+    # Older one-person replies only contain the ticket number. When the
+    # issuer returns identity fields, the ticket itself must match as well.
+    identity_fields = {"passengerIndex", "firstName", "lastName", "birthday", "documentNumber"}
+    named_tickets = any(isinstance(t, dict) and identity_fields.intersection(t) for t in entries)
+    if query.adults > 1 or named_tickets:
         people = checked_manifest(book.get("passengers"), query.adults)
-        holders = assigned_tickets(ticket_data.get("tickets") or [], people)
+        holders = assigned_tickets(entries, people)
         tickets = [holder["ticket_number"] for holder in holders]
     references = [
         r["airlinePnr"]
@@ -310,17 +348,19 @@ def reconcile(service, principal, row, *, intent=None, approved_again=False):
         and state not in {"requires_capture", "succeeded"}
         and not (state == "requires_payment_method" and needs_decision)
     ):
+        if state == "requires_payment_method" and row["state"] == "card_pending" and principal:
+            return {**service._view(row), "can_retry_test_card": True}
         return service._view(row)
 
     receipt = {"currency": offer["currency"], "processor_status": state}
-    if state == "requires_capture":
+    if state == "requires_capture" and matches_payment(intent, offer["total_minor"]):
         receipt["held_minor"] = offer["total_minor"]
     elif state == "succeeded" and type(intent.get("amount_received")) is int:
         receipt["charged_minor"] = intent["amount_received"]
 
     if not session.get("booking_id"):
         now = service.store.clock()
-        if "charged_minor" in receipt and receipt["charged_minor"] != offer["total_minor"]:
+        if state in {"requires_capture", "succeeded"} and not matches_payment(intent, offer["total_minor"]):
             _pause_payment(service, principal, row, CHANGED_CARD_AMOUNT, receipt)
             return service._view(row)
         if (row.get("book_next_check") or "") > iso(now):
@@ -376,7 +416,7 @@ def reconcile(service, principal, row, *, intent=None, approved_again=False):
         next_state = "completed" if captured else "ticketed_payment_pending"
     else:
         next_state = "paid_pending_ticket" if captured else "processing"
-    if state == "canceled" or (
+    if state == "canceled" or (state == "requires_capture" and "held_minor" not in receipt) or (
         state == "succeeded" and "charged_minor" in receipt and not captured
     ):
         next_state = "needs_attention"

@@ -73,7 +73,7 @@ def test_live_voice_uses_audio_model_and_new_delegation(monkeypatch):
     cfg = VoiceConfig.environment()
     body = OpenAILiveProtocol().setup(cfg, "test")["session"]
     assert (
-        body["model"] == "gpt-live-1.1" and body["delegation"]["responses"]["model"] == "gpt-6.2-sol"
+        body["model"] == "gpt-live-1.2" and body["delegation"]["responses"]["model"] == "gpt-6.2-sol"
     )
     assert TextConfig.environment().model == "gpt-6.2-sol"
 
@@ -275,7 +275,7 @@ def test_live_voice_budget_denial_precedes_any_provider_connection(tmp_path):
     ).state.runtime
     r.openai_spend = budget
     r.voice.config = VoiceConfig(
-        "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture-only", "marin"
+        "openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture-only", "marin"
     )
     r.voice.connector = lambda *_a, **_k: pytest.fail(
         "Unaffordable voice websocket reached the provider"

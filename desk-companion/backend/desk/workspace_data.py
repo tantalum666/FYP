@@ -34,6 +34,8 @@ class WorkspacePreferences(StrictModel):
     voice_enabled: bool = False
     tone: Literal["plain", "warm"] = "plain"
     verbosity: Literal["brief", "normal"] = "normal"
+    speech_eagerness: Literal["low", "medium", "high"] = "medium"
+    voice_webrtc: bool = Field(default=True, strict=True)
     proactivity: Literal["off", "low", "normal"] = "normal"
 
     @field_validator("quiet_start", "quiet_end", "daily_brief_time", "evening_check_time")
@@ -142,16 +144,19 @@ class WorkspaceData:
         return {"version": row["version"], **parsed}
 
     def update(self, payload, key, *, owner=True):
-        supplied = "notification_preview" in payload.preferences.model_fields_set
+        # Older Web, Pi and mobile clients omit newer owner-only settings.
+        # Preserve those choices and the exact operation identity for retries.
+        owner_fields = {"notification_preview", "speech_eagerness", "voice_webrtc"}
+        omitted = owner_fields - payload.preferences.model_fields_set
 
         def apply(conn):
             previous = self.preferences(conn)
             if previous["version"] != payload.expected_version:
                 raise DomainError("VERSION_CONFLICT")
             saved = payload.preferences.model_dump()
-            if not supplied:
-                saved["notification_preview"] = previous["notification_preview"]
-            if not owner and saved["notification_preview"] != previous["notification_preview"]:
+            for field in omitted:
+                saved[field] = previous[field]
+            if not owner and any(saved[field] != previous[field] for field in owner_fields):
                 raise DomainError("OWNER_REQUIRED", 403)
             conn.execute(
                 "UPDATE workspace_preferences SET data=?,version=version+1 WHERE id=1",
@@ -164,9 +169,7 @@ class WorkspaceData:
             key,
             {
                 "type": "workspace_preferences",
-                **payload.model_dump(
-                    exclude={} if supplied else {"preferences": {"notification_preview"}}
-                ),
+                **payload.model_dump(exclude={"preferences": omitted}),
             },
             apply,
         )

@@ -40,3 +40,42 @@
   width: 120px;
   height: 18px;
 }
+.media-device-dialog .media-mic-test label {
+  color: inherit;
+  display: grid;
+  gap: 8px;
+}
+.media-cloud-standby {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.media-cloud-standby p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.alice-home .media-device-dialog {
+  --line: #384d5c;
+  --muted: var(--alice-muted);
+  color: var(--alice-ink);
+  border-color: var(--line);
+  background: #182733;
+  border-radius: 20px;
+}
+.alice-home .media-device-dialog .dialog-header,
+.alice-home .media-device-dialog .dialog-header .icon-button {
+  color: inherit;
+  background: #182733;
+}
+.alice-home .media-camera-preview {
+  background: #101b25;
+  color: var(--alice-muted);
+  width: 100%;
+  justify-self: center;
+}
+.alice-home .media-camera-preview:has(video[hidden]) {
+  aspect-ratio: auto;
+  min-height: 72px;
+}

@@ -100,7 +100,21 @@ def test_explicit_sandbox_prices_from_owner_chat(tmp_path, monkeypatch):
             "SELECT arguments FROM tool_calls WHERE tool='hotel_rate_search'"
         ).fetchone()[0])
     result = send(c, "查香港真实酒店，4月19日至21日，一个成人，国籍代码HK", "hotel-live-missing")
-    assert "生产密钥" in result["message"] and len(calls) == 2
+    assert result["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED" and len(calls) == 2
+    assert "实时房价还没接通" in result["message"] and "生产密钥" not in result["message"]
+
+
+def test_missing_sandbox_cannot_be_advertised_as_a_recovery_step(tmp_path, monkeypatch):
+    client, runtime, model = start(tmp_path, monkeypatch)
+    # A configured path by itself is insufficient after a profile has been removed.
+    runtime.hotel_rates.profiles[True] = str(tmp_path / "missing")
+    runtime.hotel_rates.transport = httpx.MockTransport(lambda request: pytest.fail("No hotel access"))
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "production"})]
+    reply = send(client, "帮我看看香港的酒店真实房价", "missing-accounts")
+    assert reply["kind"] == "clarify" and "还没接通" in reply["message"]
+    assert reply["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED"
+    assert "测试" not in reply["message"] and "扣款" in reply["message"]
+    assert not reply.get("hotel_checkout")
 
 
 def test_production_never_presents_a_sandbox_response_as_live(tmp_path, monkeypatch):
@@ -115,7 +129,8 @@ def test_production_never_presents_a_sandbox_response_as_live(tmp_path, monkeypa
     assert "环境无法核实" in result["message"] and "1,200" not in result["message"]
 
 
-def test_hotel_quote_keeps_the_requested_environment_during_clarifications(tmp_path, monkeypatch):
+@pytest.mark.parametrize("suggestion", [None, "production"])
+def test_hotel_quote_keeps_the_requested_environment_during_clarifications(tmp_path, monkeypatch, suggestion):
     client, runtime, model = start(tmp_path, monkeypatch, production=True)
     environments = []
 
@@ -133,7 +148,7 @@ def test_hotel_quote_keeps_the_requested_environment_during_clarifications(tmp_p
     send(client, "香港", "hotel-city", chat)
     assert not environments
 
-    model.next_calls = [("hotel_rate_search", QUERY)]
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": suggestion})]
     sandbox_result = send(
         client, "4月19日入住，21日退房，1位成人，国籍代码HK", "hotel-details", chat,
     )
@@ -162,7 +177,8 @@ def test_production_setup_keeps_the_key_encrypted(tmp_path, monkeypatch, capsys)
 
 
 @pytest.mark.parametrize("retained", [False, True])
-def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained):
+@pytest.mark.parametrize("suggested", [None, "production"])
+def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retained, suggested):
     client, runtime, model = start(tmp_path, monkeypatch)
     if retained:
         preferences(client).raise_for_status()
@@ -199,6 +215,7 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
         runtime.voice.conversations.entries.clear()
     model.next_calls = [("hotel_rate_search", {
         **QUERY, "city": "Guangzhou", "country": "CN", "hotel_name": "Four Seasons", "nationality": "CN",
+        "environment": suggested,
     })]
     result = message("广州四季酒店", "property-only", None if retained else first["conversation_id"])
     assert "Nuitée 沙盒酒店报价" in result["message"]
@@ -209,11 +226,14 @@ def test_named_hotel_reply_keeps_explicit_test_mode(tmp_path, monkeypatch, retai
     assert steps["openai_sessions"]["model"] == runtime.text_ai.config.model
     assert "local_hotel_request" not in steps
     assert steps["nuitee_hotel_rates"]["outcome"] == "ok"
+    model.next_calls = [("hotel_rate_search", {**QUERY, "environment": "sandbox"})]
     real = message("改查广州四季的真实酒店房价", "actual-prices", result["conversation_id"])
-    assert "生产密钥" in real["message"] and len(calls) == 2
+    assert real["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED" and len(calls) == 2
+    assert "实时房价还没接通" in real["message"] and "生产密钥" not in real["message"]
 
 
-def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch):
+@pytest.mark.parametrize("request_test", ["那我们走一遍测试", "用测试卡", "use the sandbox"])
+def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_path, monkeypatch, request_test):
     client, runtime, model = start(tmp_path, monkeypatch)
     model.next_calls = [("hotel_rate_search", {**QUERY, "hotel_name": "Fixture Harbour"})]
     received = []
@@ -229,9 +249,10 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
 
     runtime.hotel_rates.transport = httpx.MockTransport(supplier)
     live = send(client, "香港的 Fixture Harbour 酒店，19号入住21号离店，1位成人，国籍代码HK", "hotel")
-    assert "生产密钥" in live["message"] and not received
+    assert live["rate_issue"] == "HOTEL_PRODUCTION_KEY_REQUIRED" and not received
+    assert "实时房价还没接通" in live["message"] and "走一遍测试" in live["message"]
     model_requests = len(model.requests)
-    demo = send(client, "那我们走一遍测试", "same-stay-demo", live["conversation_id"])
+    demo = send(client, request_test, "same-stay-demo", live["conversation_id"])
     assert "沙盒酒店报价" in demo["message"] and "Fixture Harbour" in demo["message"]
     assert received == ["GET", "POST"] and len(model.requests) == model_requests
     assert [step["tool"] for step in demo["turn_work"]["steps"]] == [
@@ -245,6 +266,9 @@ def test_test_run_continues_the_exact_named_hotel_after_missing_live_access(tmp_
 
 @pytest.mark.parametrize("words, environment", [
     ("真要下单先等等。香港那家的订房流程，咱们用假资料练一次。", "sandbox"),
+    ("下个月16号住，18号退，后面的流程都演练，不要真实下单。", "sandbox"),
+    ("这次请用假资料走一次，不进行真实支付。", "sandbox"),
+    ("A practice run only, no real booking.", "sandbox"),
     ("报价呢，能在现在实际订得到的那种，我先看看。", "production"),
 ])
 def test_model_supplies_hotel_mode_from_natural_language(tmp_path, monkeypatch, words, environment):
@@ -336,7 +360,7 @@ def test_voice_hotel_uses_the_same_connector_instead_of_opening_a_browser(tmp_pa
     runtime.hotel_rates.transport = httpx.MockTransport(supplier)
     runtime.jobs.computer_use.enabled = True
     service = runtime.voice
-    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture", "marin")
+    service.config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture", "marin")
 
     async def play_turn():
         class Live(Provider):
@@ -384,7 +408,9 @@ def test_voice_hotel_uses_the_same_connector_instead_of_opening_a_browser(tmp_pa
         intake, = [event for event in browser.messages if event["type"] == "transcript"]
         assert card["caption_group"] == intake["caption_group"]
         assert all(event["type"] != "proposal" for event in browser.messages)
-        assert ("沙盒酒店报价" if sandbox else "生产密钥") in card["message"]
+        assert ("沙盒酒店报价" if sandbox else "实时房价还没接通") in card["message"]
+        assert card.get("rate_issue") == (None if sandbox else "HOTEL_PRODUCTION_KEY_REQUIRED")
+        assert "生产密钥" not in card["message"]
         assert bool(card.get("hotel_checkout")) == sandbox
 
     asyncio.run(play_turn())

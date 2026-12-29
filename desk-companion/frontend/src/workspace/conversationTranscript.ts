@@ -17,7 +17,12 @@ export type ConversationTurn = {
   historyId?: string;
   browserProposal?: string;
   hotelReview?: { id: string; chat: string };
+  tripPlan?: import("./TripPlan").TravelPlan;
+  personalPlan?: import("./personalPlan").PersonalPlan;
+  scheduleOptions?: import("./personalPlan").ScheduleOptions;
+  flightReview?: { id: string; chat: string };
   hotelQuote?: string;
+  offerNotice?: string;
   catalogHandle?: import("./RealShopResults").CatalogHandle;
   turn_work?: import("./TurnWork").TurnWork;
   orderKey?: string;
@@ -28,11 +33,35 @@ export type ConversationTurn = {
   googleRefreshEpoch?: number;
   approvalTask?: string | null;
   approvalSummary?: string;
+  dayFocus?: import("./DayFocus").Focus;
   choices?: import("./commercePresentation").FlightAlternatives;
   voiceSession?: string;
   voiceGroup?: number;
   files?: Array<{ id: string; name: string }>;
 };
+
+/** Rehydrate a card at its original message even if several replies followed it. */
+export function withSavedTurns(saved: ConversationTurn[], current: ConversationTurn[]) {
+  const key = (turn: ConversationTurn) => turn.historyId ?? turn.id;
+  const positions = new Map(saved.map(turn => [key(turn), turn]));
+  const blocks = new Map<string | number, ConversationTurn[]>();
+  let pending: ConversationTurn[] = [];
+  // A local-only turn (e.g. opening purchase history) belongs immediately
+  // before its next saved neighbour. A restored card replaces only its own row.
+  for (const turn of current) {
+    const original = positions.get(key(turn));
+    if (!original) {
+      pending.push(turn);
+      continue;
+    }
+    const replacement = turn.catalogHandle && !turn.body
+      ? { ...original, catalogHandle: turn.catalogHandle, commerceChat: turn.commerceChat }
+      : turn;
+    blocks.set(key(turn), [...pending, replacement]);
+    pending = [];
+  }
+  return [...saved.flatMap(turn => blocks.get(key(turn)) ?? [turn]), ...pending];
+}
 
 export type ReplyAnchor = Pick<
   ConversationTurn,
@@ -50,7 +79,14 @@ export function spokenReplyAnchor(session: string, group?: number): ReplyAnchor 
 export function placeCardAtReply(
   turns: ConversationTurn[],
   anchor: ReplyAnchor | undefined,
+  undatedReceiptId?: string,
 ) {
+  if (!anchor && undatedReceiptId) {
+    // Early clients stored only a login-scoped booking identifier. Keep an
+    // issued ticket visible before later messages without inventing a time.
+    const reply: ConversationTurn = { id: "receipt:" + undatedReceiptId, role: "assistant", body: "" };
+    return { turns: [reply, ...turns], reply };
+  }
   if (!anchor) return { turns, reply: undefined };
   const existing = turns.find((turn) => turn.role === "assistant" && (
     turn.id === anchor.id ||
@@ -135,8 +171,11 @@ export function appendLiveTranscript(
   return next.slice(-40);
 }
 
-export function latestAssistantReply(turns: ConversationTurn[]): string {
+export function latestAssistantReply(turns: ConversationTurn[], current?: ConversationTurn[]): string {
   const latest = turns.at(-1);
+  // Saving the current reply must not make the preview jump back to a
+  // previous local-only turn. Never preview a restored private conversation.
+  if (current && !current.some(turn => turn.id === latest?.id)) return "";
   return latest?.role === "assistant" ? latest.approvalSummary ?? latest.body : "";
 }
 

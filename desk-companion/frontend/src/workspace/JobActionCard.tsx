@@ -21,6 +21,7 @@ import { ComputerScreen } from "./ComputerScreen";
 import { OwnerPageControls } from "./OwnerPageControls";
 import { ManagedBrowserSignIn } from "./ManagedBrowserSignIn";
 import { CommerceQuote } from "./CommerceQuote";
+import { OpenOnDevice } from "./OpenOnDevice";
 
 export function JobActionCard({
   job,
@@ -50,7 +51,7 @@ export function JobActionCard({
   const [exportError, setExportError] = useState<unknown>(null);
   const application = isApplicationAction(job.action);
   const computer = job.action === "computer_use";
-  const accessDenied = computer && job.result?.query_failure === "access_denied";
+  const lookupIssue = computer && job.result?.query_failure;
   const connector =
     job.request.quote_request?.kind === "flight" &&
     job.request.quote_request.provider === "kiwi";
@@ -80,11 +81,11 @@ export function JobActionCard({
       : t("Desk Companion notes", "Desk Companion 笔记");
   return (
     <article
-      className={`assistant-action-card state-${accessDenied ? "failed" : job.state}`}
+      className={`assistant-action-card state-${lookupIssue ? "failed" : job.state}`}
       aria-label={job.request.title}
     >
       <header>
-        {accessDenied ? (
+        {lookupIssue ? (
           <CircleAlert size={18} />
         ) : signingIn || (computer && job.result?.outcome === "needs_owner") ? (
           <Hand size={18} />
@@ -99,8 +100,8 @@ export function JobActionCard({
         )}
         <div>
           <span className="action-state">
-            {accessDenied
-              ? t("Search failed", "查询失败")
+            {lookupIssue
+              ? lookupIssue === "needs_owner" ? t("Needs you", "需要你接手") : t("Search failed", "查询失败")
               : signingIn
               ? t("Waiting for sign-in", "等待登录")
               : job.state === "review"
@@ -118,10 +119,16 @@ export function JobActionCard({
           <h4>{job.request.title}</h4>
         </div>
       </header>
-      {accessDenied && (
+      {lookupIssue && (
         <p role="status" aria-live="polite">
-          {t("The website refused access. Alice could not verify this search result.",
-             "网站拒绝访问，Alice 没有核实到这次查询的结果。")}
+          {lookupIssue === "access_denied"
+            ? t("The website refused access. Alice could not verify this search result.",
+                "网站拒绝访问，Alice 没有核实到这次查询的结果。")
+            : lookupIssue === "needs_owner"
+              ? t("The site requires a step only you can complete. The result is still unknown.",
+                  "网站需要你亲自操作，查询结果仍未核实。")
+              : t("I couldn't verify the requested information. Check the original site or try later.",
+                  "这次未能取得可核实的结果。可以打开原网站查看，或稍后重试。")}
         </p>
       )}
       {!application && !computer && (
@@ -145,6 +152,11 @@ export function JobActionCard({
               : t("Browsing and preparation", "浏览与准备")}
         </p>
       )}
+      {computer && !connector && job.request.engine === "managed" &&
+        !job.result?.readback?.quote && !job.cancel_requested &&
+        (job.state === "failed" || job.state === "unknown" ||
+          (job.state === "succeeded" && job.result?.verified)) &&
+        <OpenOnDevice request={job.request} t={t} />}
       {signingIn && (
         <ManagedBrowserSignIn job={job} refreshToken={refreshToken} t={t} />
       )}
@@ -360,7 +372,7 @@ export function JobActionCard({
           <><CommerceQuote quote={job.result.readback.quote} t={t} />
             {connector && job.result.readback.quote.offer && onBuyFlight && <button type="button" className="secondary" disabled={busy || !fresh} onClick={()=>onBuyFlight(job.id)}>{t("Prepare purchase", "准备购买这张机票")}</button>}</>
         ) : (
-          job.result.readback?.report && (accessDenied ? (
+          job.result.readback?.report && (lookupIssue ? (
             <details className="computer-use-report">
               <summary>{t("Browser report", "浏览报告")}</summary>
               <p>{job.result.readback.report}</p>

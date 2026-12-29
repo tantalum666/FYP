@@ -35,6 +35,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [verifying, setVerifying] = useState(true);
   const lastSuccess = useRef(0);
   const snapshotEpoch = useRef(0);
+  const checkout = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (checkout.current && data?.checkout_change && checkout.current !== data.checkout_change)
+      window.dispatchEvent(new Event("desk:checkout-change"));
+    checkout.current = data?.checkout_change;
+  }, [data?.checkout_change]);
   const acceptPermissions = useCallback((permissions: PermissionState) => {
     snapshotEpoch.current += 1;
     setData((current) =>

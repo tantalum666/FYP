@@ -114,9 +114,13 @@ export interface ProposalDecisionReply {
   job?: { id: string };
 }
 export interface Reply {
+  day_focus?: import("./DayFocus").Focus;
+  personal_plan?: import("./personalPlan").PersonalPlan;
+  schedule_options?: import("./personalPlan").ScheduleOptions;
+  trip_plan?: import("./TripPlan").TravelPlan;
   catalog_handle?: import("./RealShopResults").CatalogHandle;
-  purchase_filter?: "all" | "flights" | "shop";
-  watch_draft?: {ceiling_minor?:number;kind?:"shop"|"air"};
+  purchase_filter?: import("./PurchaseHistory").PurchaseFilter;
+  watch_draft?: import("./PriceWatches").PriceAlertDraft;
   turn_work?: import("./TurnWork").TurnWork;
   desk_vision?: "choose_source";
   history_ids?: [string, string];

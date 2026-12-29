@@ -117,6 +117,20 @@ def open_guest(c, path, scope, **fields):
     )
 
 
+def test_order_budget_is_applied_to_the_actual_quantity_before_creating_a_draft(catalog):  # noqa: F811
+    client, runtime, shop, _ = catalog
+    merchant = Merchant(shop.variant_id)
+    runtime.shop_catalogue.guest.transport = httpx.MockTransport(merchant.handle)
+    args = {"query": "A5 paper", "quantity": 2, "max_total_minor": 4999, "max_unit_minor": 2600}
+    _, path, scope = original(client, args)
+    assert shop.calls[0][1]["filters"]["price"] == {"max": 2499}
+    path += "/choices/1/checkout"
+    assert open_guest(client, path, scope, quantity=3).status_code == 409
+    assert not merchant.calls
+    assert open_guest(client, path, scope).json()["quantity"] == 2
+    assert len(merchant.calls) == 1
+
+
 def test_guest_read_binds_original_items_key_and_owner_and_leaves_sensitive_fields_out(guest):
     c, rt, _, merchant, path, scope = guest
     assert c.get(path, params=scope | {"quantity": 2}).status_code == 404
@@ -203,6 +217,21 @@ def test_new_or_unavailable_item_never_opens_a_real_seller_checkout(guest, chang
     if change == "stock":
         source.stock = False
     assert open_guest(c, path, scope).status_code == 409 and not m.calls
+
+
+@pytest.mark.parametrize("change", ["title", "variant", "options"])
+def test_guest_handoff_stops_on_same_price_product_change(guest, change):
+    client, _, shop, merchant, path, scope = guest
+    if change == "title":
+        shop.title = "Cover for a notebook"
+    elif change == "variant":
+        shop.variant_title = "B5 red"
+    else:
+        shop.options = [{"name": "Colour", "label": "Red"}]
+    response = open_guest(client, path, scope)
+    assert response.status_code == 409 and not merchant.calls
+    view = client.get(path.split("/choices/")[0], params=scope).json()
+    assert "checked_offer" not in view and view["comparison"]["count"] == 0
 
 
 @pytest.mark.parametrize(

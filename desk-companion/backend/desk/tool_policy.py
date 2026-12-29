@@ -11,7 +11,7 @@ finishes after the caller has already been told the action timed out.
 """
 
 import contextlib
-from contextvars import copy_context
+from contextvars import ContextVar, copy_context
 import hashlib
 import json
 import threading
@@ -84,6 +84,21 @@ CODE_KIND = {
 }
 
 _audit_off = threading.local()
+_private_draft = ContextVar("desk_private_chat_draft", default=False)
+
+
+def private_draft() -> bool:
+    return _private_draft.get()
+
+
+@contextlib.contextmanager
+def private_draft_scope(enabled: bool):
+    """Mark the provenance of new proposals, never confer approval authority."""
+    token = _private_draft.set(enabled or private_draft())
+    try:
+        yield
+    finally:
+        _private_draft.reset(token)
 
 
 def owner_message(kind: str, language: str = "en") -> str:
@@ -96,17 +111,29 @@ def kind_for(code: str) -> str:
 
 
 SCOPED_COMMERCE_TOOLS = frozenset({
-    "live_flight_search", "hotel_rate_search", "public_shop_search",
+    "prepare_owner_plan",
+    "plan_trip",
+    "price_alert_status",
+    "live_flight_search", "hotel_rate_search", "public_shop_search", "review_current_offer",
     "sandbox_flight_quote", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise", "booked_flight_calendar_draft", "revisit_flight_shortlist",
 })
 CLASSROOM_VOICE_QUOTES = frozenset({
-    "live_flight_search", "hotel_rate_search",
+    "prepare_owner_plan",
+    "plan_trip",
+    "price_alert_status",
+    "live_flight_search", "hotel_rate_search", "public_shop_search", "review_current_offer",
     "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise",
 })
 
 
 OWNER_ONLY_TOOLS = frozenset(
     {
+        "task_details",
+        "task_query",
+        "task_create_draft",
+        "task_change_draft",
+        "calendar_create_draft",
+        "calendar_change_draft",
         "routine_skip_draft",
         "email_reply_draft",
         "mail_followup_draft",
@@ -264,6 +291,7 @@ def execute_tool(
         CAPABILITIES,
         cache=capability.risk != "read",
         principal=principal,
+        allow_memory=allow_memory,
     )
 
 
@@ -281,6 +309,7 @@ def _run_bounded(
     *,
     cache: bool,
     principal: dict | None,
+    allow_memory: bool,
 ) -> dict:
     holder: dict[str, Any] = {}
     done = threading.Event()
@@ -303,8 +332,10 @@ def _run_bounded(
         code = "TOOL_FAILED"
         try:
             try:
-                with suppress_tool_audit():
-                    if name == "connected_app_query" and arguments.get("view") == "last_refresh":
+                with suppress_tool_audit(), private_draft_scope(allow_memory):
+                    if name == "calendar_query" and not allow_memory:
+                        value = runtime.assistant.tool(name, arguments, key, allow_memory=False)
+                    elif name == "plate_summary" or (name == "connected_app_query" and arguments.get("view") == "last_refresh"):
                         value = runtime.assistant.tool(name, arguments, key, principal=principal)
                     else:
                         value = runtime.assistant.tool(name, arguments, key)
@@ -433,6 +464,14 @@ def ends_text_turn(name: str, result: dict) -> bool:
     if name == "flight_purchase_review" and result.get("live_flight_review"):
         return True
     if name == "public_shop_search" and result.get("shopify_query"):
+        return True
+    if name == "price_alert_status" and result.get("watch_status_request") is True:
+        return True
+    if name == "plan_trip" and result.get("trip_request"):
+        return True
+    if name == "prepare_owner_plan" and result.get("personal_request"):
+        return True
+    if name == "review_current_offer" and result.get("offer_choice"):
         return True
     if name == "live_flight_search" and (result.get("market_flight_request") or result.get("error") == "FLIGHT_DIFFERENT_SEARCH_TERMS"):
         return True

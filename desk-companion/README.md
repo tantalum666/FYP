@@ -1,14 +1,26 @@
 # Desk Companion - Group 2
 
-7 November 2026. The shared Alice app now includes persistent Work, passwordless
+29 December 2026 · [Daily use candidate](docs/personal-agent-status.md) · [Verification by user outcome](../output/qa/2026-12-29-alice-daily/verification.md) · [Current builds](../handoff.md)
+
+Use the ordinary Alice conversation. Ask “我只有十五分钟，今天先做什么？”, open the task and return to adjust the time. Preferences, personal plans and shopping or travel decisions remain independently reviewable. A clean installation now defaults to Nuitée Connect and public Shopify product search. Each account and payment route requires separate setup. The [operator guide](docs/operator-guide.md) covers the isolated recovery path.
+
+One owner conversation now covers reusable preferences, project time blocks, group meals, a shopping list and continued itinerary review. Say “下周五要做产品演示，帮我安排三次准备，每次一小时” or open **My plans**. Review changes before saving. [Guide](docs/personal-plans.md) · [Verification](../output/qa/2026-12-27-personal-agent/verification.md).
+
+A trip request in the existing conversation checks authorized calendars and compares whole-party round trips and accommodation. The [travel guide](docs/trip-planning.md) describes assumptions, comparisons, current selection and sandbox limits. [Checks by client and supplier](../output/qa/2026-12-26-personal-trips/verification.md).
+
+26 December 2026. Alice uses GPT-Live 1.2 on the shared voice route and GPT-6.2 Sol for text and delegated tools. See [WebRTC, standby and price alerts](../output/qa/2026-12-26-alice-webrtc/verification.md), the [voice and device checks](../output/qa/2026-12-26-live12/verification.md) and [deployment handoff](../handoff.md).
+
+### Historical setup on 7 November 2026
+
+The shared Alice app included persistent Work, passwordless
 local entry, existing office executors and general public-browser preparation.
 The owner selected general browser capability first, without fixed merchants.
 [Current handoff](../handoff.md), [product](../product.md),
-[browser contract](docs/computer-use.md), [current QA](../output/qa/2026-11-06-openai-agent-merge/verification.md).
+[browser contract](docs/computer-use.md), [November QA](../output/qa/2026-11-06-openai-agent-merge/verification.md).
 
-OpenAI is the default: Realtime2.1 for realtime conversation, GPT6.1Sol Responses
-for independent text/Work and computer calls. Mac uses its existing direct setup.
-Pi now uses the explicitly requested fixed route through the owned VPS: actual
+At that point the service used Realtime 2.1 for conversation and GPT‑6.1 Sol Responses
+for independent text, Work and computer calls. Mac used a direct setup.
+Pi used the fixed route through the owner’s VPS. At the time,
 model authentication and Realtime session creation passed. No paid generation or
 human microphone trial is implied. [Pi OpenAI route](docs/openai-vps.md).
 
@@ -143,7 +155,7 @@ config/                 未启用的设备／服务示例配置
 
 ## 日常 Alice 语音
 
-Mac 与原生模拟器使用 GPT-Live-1.1、A3 v9 和 GPT‑6.2 Sol 委托。日常桌面在本地等待唤醒词。已连接语音使用服务端 WebSocket。当前 OpenAI 云端待机适用于 WebRTC 通话。[语音与唤醒](docs/openai-alice-wake.md) · [本次验收](../output/qa/2026-11-21-alice-hands-live11/verification.md)。
+新会话使用 GPT-Live 1.2，日常桌面和 iPhone 模拟器保留 A3 v9。文字和工具委派使用 GPT‑6.2 Sol。叫名在本地处理，通话通过服务端 WebSocket 接入。原生接话时机在「设置 → 日历与助理」调整，默认「自然」。可在「助理风格」选取音色，试听不会保存选择。离线试听和固定应声由设备单独安装。[语音与唤醒](docs/openai-alice-wake.md) · [本次验收](../output/qa/2026-12-26-live12/verification.md)。
 
 ## OpenAI实时语音评测（2026-10-29）
 

@@ -270,3 +270,102 @@ def test_hidden_goal_does_not_break_private_summary_consumers(tmp_path):
     )
     assert runtime.goals.listing()["goals"] == []
     assert runtime.profile.view()["text"] == ""
+
+
+def _private_calendar():
+    return {"start": "2027-02-01", "end": "2027-02-03", "content": (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Desk//EN\nBEGIN:VEVENT\n"
+        "UID:private-slot@example.test\nDTSTART:20270201T010000Z\nDTEND:20270201T020000Z\n"
+        "SUMMARY:Private rehearsal\nEND:VEVENT\nEND:VCALENDAR\n"
+    )}
+
+
+def test_calendar_import_cannot_bypass_owner_only_calendar_writes(tmp_path):
+    app = app_at(tmp_path)
+    owner = owner_at(app)
+    display = paired_at(app, owner)
+    path = "/api/exchange/ics/preview"
+    data = _private_calendar()
+    preview = owner.post(path, json=data, headers={**HEADERS, "X-Operation-Id": "local-ics"})
+    assert preview.status_code == 200 and len(preview.json()["rows"]) == 1
+    confirmation = "/api/exchange/" + preview.json()["preview_id"] + "/apply"
+    own = display.post(path, json=data, headers={"X-Operation-Id": "display-preview"})
+    denied = display.post(confirmation, json={}, headers={"X-Operation-Id": "display-apply"})
+    assert (own.status_code, denied.status_code) == (403, 403)
+    with app.state.store.connection() as db:
+        assert not db.execute("SELECT * FROM events").fetchall()
+
+
+def test_restore_preview_cannot_be_confirmed_by_a_different_login(tmp_path):
+    source = app_at(tmp_path / "source").state.runtime
+    source.memory.create("Original rehearsal", "fixture")
+    app = app_at(tmp_path / "target")
+    a, b = owner_at(app), owner_at(app)
+    preview = a.post("/api/exchange/backup/preview",
+                     json={"content": json.dumps(source.exchange.backup())},
+                     headers={**HEADERS, "X-Operation-Id": "private-backup"})
+    assert preview.status_code == 200
+    path = "/api/exchange/" + preview.json()["preview_id"] + "/apply"
+    denied = b.post(path, json={}, headers={**HEADERS, "X-Operation-Id": "other"})
+    assert denied.status_code in (403, 410)
+    assert app.state.runtime.memory.for_model() == []
+    assert a.post(path, json={}, headers={**HEADERS, "X-Operation-Id": "apply"}).status_code == 200
+    assert app.state.runtime.memory.for_model()
+
+
+def test_discard_removes_file_contents_and_denies_late_confirm_and_preview_replay(tmp_path):
+    app = app_at(tmp_path)
+    owner, other = owner_at(app), owner_at(app)
+    payload = _private_calendar()
+    headers = {**HEADERS, "X-Operation-Id": "preview-ics"}
+    endpoint = "/api/exchange/ics/preview"
+    first = owner.post(endpoint, json=payload, headers=headers)
+    assert first.status_code == 200
+    assert owner.post(endpoint, json=payload, headers=headers).json() == first.json()
+    path = "/api/exchange/" + first.json()["preview_id"]
+    with app.state.store.connection() as db:
+        assert "Private rehearsal" not in db.execute(
+            "SELECT response FROM operations WHERE id='preview-ics'"
+        ).fetchone()[0]
+    discard = {**HEADERS, "X-Operation-Id": "discard-review"}
+    assert other.post(path + "/discard", headers=discard).status_code == 410
+    response = owner.post(path + "/discard", headers=discard)
+    assert response.status_code == 200 and response.json()["discarded"]
+    assert owner.post(path + "/discard", headers=discard).json() == response.json()
+    assert owner.post(endpoint, json=payload, headers=headers).status_code == 410
+    assert owner.post(path + "/apply", json={}, headers={**HEADERS, "X-Operation-Id": "late"}).status_code == 410
+    with app.state.store.connection() as db:
+        assert not db.execute("SELECT 1 FROM events").fetchone()
+        assert all("Private rehearsal" not in row[0] for row in db.execute("SELECT data FROM import_previews"))
+
+
+def test_hidden_private_data_blocks_portable_download_and_confirmation(tmp_path):
+    app = app_at(tmp_path)
+    client = owner_at(app)
+    draft = client.post("/api/exchange/ics/preview", json=_private_calendar(),
+                        headers={**HEADERS, "X-Operation-Id": "private-file"}).json()
+    store = app.state.store
+    store.update_settings(
+        SettingsInput(timezone="Asia/Hong_Kong", hide_private=True, expected_version=1), "privacy"
+    )
+    for suffix in ("backup.json", "calendar.ics"):
+        assert client.get("/api/exchange/" + suffix).status_code == 403
+    assert client.post("/api/exchange/" + draft["preview_id"] + "/apply",
+                       json={}, headers={**HEADERS, "X-Operation-Id": "try-save"}).status_code == 403
+    with store.connection() as db:
+        assert not store.data(db)[0]
+
+
+def test_file_cleanup_removes_abandoned_review_after_logout(tmp_path):
+    app = app_at(tmp_path)
+    owner = owner_at(app)
+    runtime = app.state.runtime
+    payload = {"content": json.dumps(runtime.exchange.backup())}
+    preview = owner.post("/api/exchange/backup/preview", json=payload,
+                         headers={**HEADERS, "X-Operation-Id": "pending"})
+    assert preview.status_code == 200
+    assert not any(key.endswith("_bundle") for key in preview.json()["metadata"])
+    assert owner.delete("/api/session", headers=HEADERS).is_success
+    runtime.exchange.expire_files()
+    with runtime.store.connection() as db:
+        assert not db.execute("SELECT 1 FROM import_previews").fetchone()

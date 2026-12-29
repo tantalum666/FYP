@@ -16,6 +16,7 @@ export function AliceAgenda({
   onCalendar,
   onEvent,
   onTasks,
+  onOpenTask,
   monthPreview = false,
 }: {
   monthPreview?: boolean;
@@ -28,6 +29,7 @@ export function AliceAgenda({
   onCalendar: () => void;
   onEvent: (event: Occurrence) => void;
   onTasks: () => void;
+  onOpenTask?: (id: string) => void;
 }) {
   const { data, offline, stale } = useWorkspace();
   const privateVisible =
@@ -87,7 +89,7 @@ export function AliceAgenda({
                     .startOf("week")
                     .plus({ days: i })
                     .setLocale(language === "zh" ? "zh-CN" : "en-GB")
-                    .toFormat(language === "zh" ? "ccccc" : "ccc")}
+                    .toFormat("ccccc")}
                 </small>
               ))}
             </span>
@@ -176,7 +178,7 @@ export function AliceAgenda({
         <div className="alice-agenda-rows">
           {tasks.length ? (
             tasks.map((task) => (
-              <button key={task.id} onClick={onTasks}>
+              <button key={task.id} onClick={() => onOpenTask ? onOpenTask(task.id) : onTasks()}>
                 <i aria-hidden="true" />
                 <span>{task.title}</span>
               </button>

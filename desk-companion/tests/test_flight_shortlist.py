@@ -116,6 +116,7 @@ class Desk:
 
 @pytest.fixture
 def start(tmp_path, monkeypatch):
+    monkeypatch.setenv("DESK_TRAVEL_SUPPLIER", "letsfg")
     monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
     inventory = Inventory()
     return lambda cookie=None: Desk(tmp_path, inventory, cookie)

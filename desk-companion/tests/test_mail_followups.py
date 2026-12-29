@@ -311,7 +311,7 @@ def test_mail_tools_use_live_responses_functions_without_model_approval_tools():
     from desk.openai_live import OpenAILiveProtocol, OPENAI_LIVE_ENDPOINT
     from desk.voice import VoiceConfig
 
-    config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1", "fixture-key", "marin")
+    config = VoiceConfig("openai_live", OPENAI_LIVE_ENDPOINT, "gpt-live-1.2", "fixture-key", "marin")
     session = OpenAILiveProtocol().setup(config, "Fixture owner context")["session"]
     assert session["delegation"]["type"] == "responses"
     tools = session["delegation"]["responses"]["tools"]

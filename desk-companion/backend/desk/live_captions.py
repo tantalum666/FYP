@@ -19,7 +19,7 @@ class LiveCaptionGroups:
         self.groups = [{"id": 0, "start": 0, "user_end": None, "assistant": False}]
         self.last_input_at = None
 
-    def observe(self, role, interval, now):
+    def observe(self, role, interval, now, *, continues_clause=False, after_interrupt=False):
         current = self.groups[-1]
         if interval:
             start, end = interval
@@ -36,7 +36,15 @@ class LiveCaptionGroups:
                 if self.last_input_at is not None
                 else float("inf")
             )
-            if group is current and group["assistant"] and gap >= 700:
+            # A withheld interjection isn't an answer. Brief continuations
+            # (including a comma-led clause) still belong to this request.
+            if after_interrupt and (group is not current or (
+                start is not None and current["user_end"] is not None and start < current["user_end"]
+            )):
+                return None
+            if group is current and (after_interrupt or (
+                group["assistant"] and gap >= (2200 if continues_clause else 700)
+            )):
                 group = {
                     "id": current["id"] + 1,
                     "start": start if start is not None else current["start"],

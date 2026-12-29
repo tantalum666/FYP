@@ -10,9 +10,9 @@ import socket
 
 import pytest
 
-expect = pytest.importorskip("playwright.sync_api").expect
-
 from ui_fixture_paths import CHROME, evidence_root, compiled_fixture, stop_fixture
+
+expect = pytest.importorskip("playwright.sync_api").expect
 
 ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = evidence_root("2026-11-25-cue-review")

@@ -6,7 +6,9 @@ import {
   type RefObject,
 } from "react";
 import { request } from "../api";
-import type { ConversationTurn } from "./conversationTranscript";
+import { withSavedTurns, type ConversationTurn } from "./conversationTranscript";
+
+export { withSavedTurns };
 
 type Snapshot = {
   enabled: boolean;
@@ -105,15 +107,4 @@ export function useHomeTranscript(
       if (older) void load(older);
     },
   };
-}
-
-export function withSavedTurns(
-  saved: ConversationTurn[],
-  current: ConversationTurn[],
-) {
-  const live = new Set(current.map((turn) => turn.historyId ?? turn.id));
-  return [
-    ...saved.filter((turn) => !live.has(turn.historyId ?? turn.id)),
-    ...current,
-  ];
 }

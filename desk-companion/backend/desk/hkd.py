@@ -86,6 +86,13 @@ def _read_whole(token):
     )
 
 
+def read_count(token):
+    """Read an unambiguous whole number, without money units or expression syntax."""
+    if not re.fullmatch(r"[1-9][0-9]{0,2}|[一二三四五六七八九十两兩百零〇]{1,6}", token):
+        return None
+    return _read_whole(token)
+
+
 def _digit(value):
     return int(value) if value.isascii() else DIGITS.index(value.translate(_SIMPLE))
 
