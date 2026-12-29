@@ -1650,3 +1650,11 @@ The final normal call used one keyword and one real A3 connection. It retained t
 先完成一轮分端交易，再修正跨登录订单范围、商品序号和数量识别、过期收款路径、页面恢复及语音占用。第二轮在手机网页接续 Shopify 开发店草稿，iPhone 模拟器接续设备网页所选广州四季及香港至东京羽田测试预订。分别向原商户、Nuitée 与 Stripe 回查测试总额 HK$78、HK$3,266.94 和 HK$3,254.51。另核实一张测试电子客票。真实卖家没有收到订单，无真实扣款或实际行程。东京方案按服务日历比较，保存后从新登录读回。
 
 本地 265 个模块的 3,784 项后端测试最终通过。首轮一项系统定时器校验超时，单独重跑原批 221 项通过。前端 474 项通过且构建成功。后台、脚本与本次测试通过 Ruff，旧测试的 24 处导入顺序警告与基线相同。另测 ARM64 Linux 启动、重开、断网与回退，独立托管浏览核对价格，三次叫名回放及实际 Live 连接。实体 Pi 和 iPhone 未接通，不能声称已在 Mac 关机后完成两台实机验收。[范围与证据](output/qa/2026-12-27-alice-everywhere/verification.md)。
+
+## 2026-12-29 · FYP 工作流与新窗口接手
+
+用户要求重构工作流。以 [AGENTS](AGENTS.md)、[一个当前交接](handoff.md)、[任务工作流](workflow.md)和[验收标准](quality-gates.md)区分开发、审计、学校和设备任务。原交接与设备待验条件已保留。基于 `ac3e678f` 的 `codex/fyp-workflow-20261229` 只改执行规则、文档及本机校验工具。
+
+两个 Python 环境各通过 20 项检查，交接表的 216 种三行状态组合符合预期。八个目录位置可恢复到同一目标。重开会扣回，暂停项不能直接继续，开工范围可识别删项，双目录核对不要求复制私有说明。[本轮 QA 与回退](output/qa/2026-12-29-fyp-workflow/verification.md) · [旧交接](output/qa/2026-12-29-fyp-workflow/handoff-HISTORICAL.md)
+
+实体 Pi 与 iPhone 联测仍待设备条件，自动红灯调查保持暂缓。未改变 Alice 功能或运行版本。工作流效果待接下来三项开发任务观察，尚未计入样本。
