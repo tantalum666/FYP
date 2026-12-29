@@ -1676,3 +1676,7 @@ The final normal call used one keyword and one real A3 connection. It retained t
 ## 2026-12-29 · Alice 全量开放分支评审与两处服务更新
 
 按本轮明示委托，检查并修复 GitHub 现有 #213 至 #223 共 11 份开放 PR，完整合并后再更新 Mac 和独立服务。当前维护树自 284bbae8 切出 `codex/alice-release-20261229`。查到新航班收款可用性和旧商户关联问题。修复已知过期凭据仍显示可付款、错误配置影响整个工作区，给新航班提供独立测试商户绑定。保留历史订单、账号、价格及旧审批范围。Git 差异、原数据库副本回退、3,953 项合并前检查、前端和额外故障回归见[本轮记录](output/qa/2026-12-29-alice-release/verification.md)。原实机范围保留在[先前联测条件](output/qa/2026-12-29-alice-daily/verification.md#h1)。
+
+### 第一次发布与联机复核
+
+原 11 个 PR 及修复 #224 全部合入，主线 af908474 与已验目录树一致。成对备份后分别更新本机与独立服务，在真实地址核对版本、原登录及付款页隔离。两处程序均以合成输入和隔离资料取得真实 Sol 回复、WebRTC 语音与音频输出，原有购物、酒店和机票测试回执均已查回。查价过程中发现模型用量晚到，补丁 9515c52a 经 211 项相关检查及真实查价核实。后续发版和保留事项见[交接](handoff.md)与[验证记录](output/qa/2026-12-29-alice-release/verification.md)。

@@ -1,5 +1,11 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 29 December · Delayed usage after a tool reply
+
+After a tool has returned its answer, cancellation may reach the service before token counts are available. The single background closer can read the same root turn up to seven times within an 18-second cleanup budget, inside the existing 45-second recovery window. Missing usage keeps its reservation. Inline cleanup keeps its five-second budget and never sleeps between reads. A conflict on deletion permits one more delete only after a fresh read identifies the original session as idle. A separate read must confirm absence before Alice discards the cleanup record. No user message or function result is resubmitted.
+
+[Usage receipts](https://developers.openai.com/api/docs/guides/agents-api/observability#save-usage-before-deleting-a-session) · [Session deletion](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/delete) · [Release observations](../../output/qa/2026-12-29-alice-release/verification.md#c1)
+
 ## 29 December · Recovering a completed turn
 
 Keep the existing HTTP Sessions transport and the selected Sol model. If a completed root turn has no usable final output in the first read, Alice can retrieve up to four pages of items for that same turn. It verifies session, turn, authority and cursor progression, ignores unrelated output, and never resubmits a tool or payment to fill a missing response. Interruption recovery uses the original operation ID.

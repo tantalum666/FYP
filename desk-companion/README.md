@@ -1,6 +1,6 @@
 # Desk Companion - Group 2
 
-29 December 2026 · [Daily use candidate](docs/personal-agent-status.md) · [Verification by user outcome](../output/qa/2026-12-29-alice-daily/verification.md) · [Current builds](../handoff.md)
+29 December 2026 · [Daily Mac and shared service](docs/personal-agent-status.md) · [Release verification](../output/qa/2026-12-29-alice-release/verification.md) · [Current builds](../handoff.md)
 
 Use the ordinary Alice conversation. Ask “我只有十五分钟，今天先做什么？”, open the task and return to adjust the time. Preferences, personal plans and shopping or travel decisions remain independently reviewable. A clean installation now defaults to Nuitée Connect and public Shopify product search. Each account and payment route requires separate setup. The [operator guide](docs/operator-guide.md) covers the isolated recovery path.
 
