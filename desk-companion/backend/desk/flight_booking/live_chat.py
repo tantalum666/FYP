@@ -21,6 +21,9 @@ def describe(view, zh):
     route = f"{request.get('origin', '')} → {request.get('destination', '')}"
     dates = " / ".join(v for v in (request.get("departure"), request.get("return_date")) if v)
     state = view["state"]
+    if state == "review" and view.get("payment_unavailable"):
+        return ("这班的测试付款暂不可用。没有订票，也没有扣款。" if zh else
+                "Test payment is unavailable for this fare. Nothing was booked or charged.")
     if state == "retired_supplier":
         return ("这张 LetsFG 报价已归档。提供出发地、目的地和日期，我可以用 Nuitée 重新查价。"
                 if zh else "This LetsFG fare is archived. Give me the route and dates to check with Nuitée.")

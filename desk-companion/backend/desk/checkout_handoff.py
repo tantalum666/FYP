@@ -69,7 +69,7 @@ def _preview(runtime, source, row):
             or row.get("settlement") not in {None, AGENCY_SETTLEMENT}
             or (
                 row.get("settlement") == AGENCY_SETTLEMENT
-                and runtime.live_flight_checkouts.test_merchant_expired
+                and not runtime.live_flight_checkouts.test_purchase_available
             )
             or not row.get("market")
         ):

@@ -1,5 +1,21 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 29 December · Test merchant availability
+
+New test flights can use a separate existing Stripe test profile via
+`DESK_FLIGHT_TEST_MERCHANT_CONFIG`. The previous store profile remains in
+place for its own records. Receipt lookup uses the merchant sealed during
+approval. An unmatched account cannot supply a payment result. The older
+binding cannot authorize a new flight checkout if the selected profile fails.
+
+Set `DESK_TEST_MERCHANT_EXPIRES` to the first excluded UTC day of a temporary
+enrolment. Missing or malformed local configuration, a reached deadline or an
+explicit expired-key response retires the payment action on an untouched
+review, including handoff to another login. The service remembers a provider
+rejection only for that credential in the running process. It rechecks the
+account before prebooking. Transient network failures do not retire a key.
+Querying a flight and confirming payment have separate requirements.
+
 ## 29 December · Verified flight and hotel results
 
 Fresh installs use Nuitée Connect for flights. A missing key, an old sandbox flag or a refused query cannot switch to a different seller or to a browser. The service retains a specific diagnostic code. A conversational invitation to try the same itinerary or stay in test mode requires a configured test source. A connected source allows a search attempt. It does not establish availability, an amount or permission to pay.

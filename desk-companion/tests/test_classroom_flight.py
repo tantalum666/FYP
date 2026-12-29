@@ -343,6 +343,129 @@ def test_expired_test_account_stops_before_prebook_and_does_not_start_recovery(a
     assert not merchant.writes and not air.orders and not air.prebooks
 
 
+@pytest.mark.parametrize("reason", ["deadline", "expired_key", "missing_config"])
+def test_rejected_merchant_stops_advertising_an_untouched_review(agency, monkeypatch, reason):
+    from desk.flight_booking.live_chat import describe
+    from desk.store import DomainError
+
+    client, path, approval, air, merchant, _ = agency
+    lane = client.app.state.runtime.live_flight_checkouts
+    assert lane.test_purchase_available
+    if reason == "deadline":
+        lane.test_merchant_expires = NOW.date()
+    elif reason == "missing_config":
+        def missing():
+            raise DomainError("SHOP_TEST_CONFIG", 503)
+
+        monkeypatch.setattr(merchant, "config", missing)
+    else:
+        def reject():
+            raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+
+        monkeypatch.setattr(merchant, "stripe", reject)
+        failed = client.post(path + "/agency-test-purchase", json=approval)
+        assert failed.status_code == 503
+    assert not client.get("/api/workspace").json().get("test_purchases", {}).get("flights")
+    row = client.get(path, params={"conversation_id": approval["conversation_id"]}).raise_for_status().json()
+    assert row["state"] == "review" and row["payment_unavailable"] is True
+    assert not row["choices"][row["selected"] - 1]["payable"]
+    assert "没有订票" in describe(row, True)
+    assert "Nothing was booked" in describe(row, False)
+    assert client.post(path + "/agency-test-purchase", json=approval).status_code in (409, 503)
+    assert not air.orders and not air.prebooks and not merchant.writes
+    if reason == "expired_key":
+        monkeypatch.setattr(merchant, "config", lambda: (
+            {"stripe_account": "acct_fixture"}, {"test_secret_key": "rkcs_test_replaced"},
+        ))
+        assert lane.test_purchase_available and not merchant.writes
+
+
+def test_temporary_processor_timeout_does_not_permanently_disable_new_test_payments(agency, monkeypatch):
+    from desk.store import DomainError
+
+    client, path, approval, air, merchant, _ = agency
+
+    def unavailable():
+        raise DomainError("SHOP_PROVIDER_UNAVAILABLE", 503)
+
+    monkeypatch.setattr(merchant, "stripe", unavailable)
+    assert client.post(path + "/agency-test-purchase", json=approval).status_code == 503
+    assert client.app.state.runtime.live_flight_checkouts.test_purchase_available
+    assert not air.orders and not air.prebooks and not merchant.writes
+
+
+@pytest.mark.parametrize(("bad", "credentials"), [
+    (None, None), ([], None), ({"stripe_keys_path": None}, None),
+    ({"stripe_account": 3, "review_key": "r" * 36}, None),
+    ({"stripe_account": "acct_example", "review_key": None}, None),
+    ({"stripe_account": "acct_example", "review_key": "r" * 36}, []),
+    ({"stripe_account": "acct_example", "review_key": "r" * 36},
+     {"test_publishable_key": "pk_test_" + "f" * 12, "test_secret_key": 123}),
+])
+def test_malformed_new_test_profile_cannot_block_the_ordinary_workspace(tmp_path, monkeypatch, bad, credentials):
+    path = tmp_path / "payment.json"
+    if isinstance(bad, dict) and "stripe_keys_path" not in bad:
+        keys = tmp_path / "keys.json"
+        if credentials is None:
+            credentials = {"test_publishable_key": "pk_test_" + "f" * 12,
+                           "test_secret_key": "rk_test_" + "m" * 12}
+        keys.write_text(json.dumps(credentials))
+        keys.chmod(0o600)
+        bad = {**bad, "stripe_keys_path": str(keys)}
+    path.write_text(json.dumps(bad))
+    path.chmod(0o600)
+    monkeypatch.setenv("DESK_FLIGHT_TEST_MERCHANT_CONFIG", str(path))
+    app = create_app(tmp_path / "db", password="fixture", scheduler=False, connector_configs=())
+    app.state.runtime.live_flight_checkouts.nuitee.keys = {"private": "sand_" + "s" * 22}
+    with TestClient(app, headers={"X-Desk-Request": "1"}, raise_server_exceptions=False) as c:
+        c.post("/api/session", json={"username": "owner", "password": "fixture"}).raise_for_status()
+        result = c.get("/api/workspace").raise_for_status().json()
+        assert result["test_purchases"]["flights"] is False
+
+
+def test_flight_only_enrolment_preserves_old_store_and_payment_identity(tmp_path, monkeypatch):
+    from desk.store import DomainError
+
+    def enrolled(name):
+        keys = tmp_path / (name + "-keys.json")
+        keys.write_text(json.dumps({"test_publishable_key": "pk_test_" + name, "test_secret_key": "rk_test_" + name}))
+        path = tmp_path / (name + ".json")
+        path.write_text(json.dumps({
+            "stripe_account": "acct_" + name, "review_key": name * 24, "stripe_keys_path": str(keys),
+        }))
+        for file in (path, keys):
+            file.chmod(0o600)
+        return str(path)
+
+    monkeypatch.setenv("DESK_CLASSROOM_MERCHANT_CONFIG", enrolled("archive"))
+    monkeypatch.setenv("DESK_FLIGHT_TEST_MERCHANT_CONFIG", enrolled("current"))
+    app = create_app(tmp_path / "db", password="fixture", scheduler=False, connector_configs=())
+    runtime = app.state.runtime
+    lane = runtime.live_flight_checkouts
+    assert not runtime.shop_orders.accepts_new_baskets
+    assert runtime.shop_orders.classroom_provider.config()[0]["stripe_account"] == "acct_archive"
+    assert lane.agency_card.account() == "acct_current"
+    seen = []
+
+    def read_only(card, session, offer):
+        assert card.account() == session["merchant"]
+        seen.append(card.account())
+        return {"original": True}
+
+    monkeypatch.setattr(AgencyTestCard, "read", read_only)
+    for account in ("acct_archive", "acct_current"):
+        assert lane.read_original_payment({"merchant": account}, {})["original"]
+    with pytest.raises(DomainError):
+        lane.read_original_payment({"merchant": "acct_other"}, {})
+    assert seen == ["acct_archive", "acct_current"]
+    # Losing current credentials must not silently use the old shop to make a new sale.
+    (tmp_path / "current-keys.json").unlink()
+    lane.nuitee.keys = {"private": "sand_" + "a" * 22}
+    assert not lane.test_purchase_available
+    assert lane.read_original_payment({"merchant": "acct_archive"}, {})["original"]
+    assert seen[-1] == "acct_archive"
+
+
 def test_review_on_rotated_merchant_requires_a_new_decision(agency, monkeypatch):
     client, path, approval, air, merchant, _ = agency
     monkeypatch.setattr(merchant, "config", lambda: (

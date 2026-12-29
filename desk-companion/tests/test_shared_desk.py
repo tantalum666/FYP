@@ -89,6 +89,24 @@ def claim(item):
     return {k: item[k] for k in ("id", "source", "version")}
 
 
+def test_rejected_test_merchant_retires_the_pending_handoff(enabled, agency, monkeypatch):  # noqa: F811
+    from desk.store import DomainError
+
+    original, path, approval, air, merchant, _ = agency
+    phone = login(original.app)
+    item, = phone.get(ORDERS).json()["reviews"]
+
+    def expired():
+        raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
+
+    monkeypatch.setattr(merchant, "stripe", expired)
+    reply = original.post(path + "/agency-test-purchase", json=approval)
+    assert reply.status_code == 503
+    assert not phone.get(ORDERS).json()["reviews"]
+    assert phone.post(RESUME, json=claim(item)).status_code == 409
+    assert not merchant.writes and not air.prebooks and not air.orders
+
+
 def test_flight_handoff_revokes_stale_form_and_shares_only_readback(enabled, agency):  # noqa: F811
     original_client, path, approval, air, merchant, connect = agency
     phone = login(original_client.app)
