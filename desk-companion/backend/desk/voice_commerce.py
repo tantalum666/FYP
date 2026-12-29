@@ -338,7 +338,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     return {**event, "message": sentence, "conversation_id": chat.id}, {
-        "review_ready": row["state"] == "review" or row.get("preview_ready", False),
+        "review_ready": (row["state"] == "review" and not row.get("payment_unavailable"))
+                        or row.get("preview_ready", False),
         **({"on_screen_plan": "Ready for owner review. No action applied. Speak only spoken_summary."}
            if row.get("preview_ready") else {}),
         "spoken_summary": spoken,

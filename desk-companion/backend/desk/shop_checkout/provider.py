@@ -101,9 +101,17 @@ class WooSandbox:
             raise DomainError("SHOP_DISABLED", 403)
         try:
             config = _private(self.config_path)
+            if not isinstance(config, dict) or not all(
+                isinstance(config.get(key), str)
+                for key in ("stripe_keys_path", "stripe_account", "review_key")
+            ):
+                raise ValueError
             keys = _private(config["stripe_keys_path"])
             if (
-                not str(keys["test_publishable_key"]).startswith("pk_test_")
+                not isinstance(keys, dict)
+                or not isinstance(keys.get("test_publishable_key"), str)
+                or not isinstance(keys.get("test_secret_key"), str)
+                or not keys["test_publishable_key"].startswith("pk_test_")
                 or not keys["test_secret_key"]
                 or (self.store_url == CLASSROOM_STORE and not keys["test_secret_key"].startswith(("sk_test_", "rk_test_", "rkcs_test_")))
                 or keys["test_secret_key"].startswith(("sk_live_", "rk_live_"))

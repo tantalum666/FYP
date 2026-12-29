@@ -83,6 +83,7 @@ export type LiveCheckout = {
     as_of: string; expires: string; confidence: string; expired: boolean };
   connected?: boolean;
   test_search_available?: boolean;
+  payment_unavailable?: boolean;
   source?: Source;
   market?: Omit<Trip, "origin" | "destination"> & { origin: string[]; destination: string[] };
   routes?: { origin: string; destination: string; state: string; reason?: string }[];
@@ -851,7 +852,11 @@ export function LiveFlightCheckout({
       )}
       {view.revised_terms && <p role="status">{t("Terms changed. Ticketing is paused.", "卖方已更改条件，出票已暂停。")}</p>}
       {view.reason === "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED" && <p role="status">{t("The original payment amount changed. Ticketing is paused.", "原付款金额与确认价不符，出票已暂停。")}</p>}
-      {view.reason === "SHOP_TEST_ENROLMENT_EXPIRED" && <p role="status">{t("The test merchant’s Stripe access expired.", "测试商户的 Stripe 授权已到期。")}</p>}
+      {view.payment_unavailable ? (
+        <p role="status">{view.reason === "SHOP_TEST_ENROLMENT_EXPIRED"
+          ? t("Test payment has expired. Nothing was booked or charged.", "测试付款授权已到期。没有订票，也没有扣款。")
+          : t("Test payment is unavailable. Nothing was booked or charged.", "测试付款暂不可用。没有订票，也没有扣款。")}</p>
+      ) : view.reason === "SHOP_TEST_ENROLMENT_EXPIRED" && <p role="status">{t("The test merchant’s Stripe access expired.", "测试商户的 Stripe 授权已到期。")}</p>}
       {!view.revised_terms && view.reason !== "FLIGHT_NUITEE_CARD_AMOUNT_CHANGED" && ["uncertain", "needs_attention"].includes(view.state) && (
         <p role="status">
           {t(
@@ -945,7 +950,7 @@ export function LiveFlightCheckout({
       ) : (
         sourceLink && <p>{sourceLink}</p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && !view.payment_unavailable && <p role="alert">{error}</p>}
     </section>
   );
 }

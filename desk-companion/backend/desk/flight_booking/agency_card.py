@@ -42,25 +42,45 @@ class AgencyTestCard:
 
     def __init__(self, merchant):
         self.merchant = merchant
+        self._rejected_key = None
 
-    def account(self):
+    def _profile(self):
         config, keys = self.merchant.config()
         verified(keys["test_secret_key"].startswith(("sk_test_", "rk_test_", "rkcs_test_")))
-        return config["stripe_account"]
+        # Keep an explicit provider rejection only for this process and this
+        # credential. Do not put an API key or its fingerprint on the review.
+        return config["stripe_account"], fingerprint(keys["test_secret_key"])
+
+    def account(self):
+        return self._profile()[0]
+
+    def unavailable_reason(self):
+        """Local check only. The provider still verifies the account before a write."""
+        try:
+            _, key = self._profile()
+        except DomainError:
+            return "FLIGHT_TEST_MERCHANT_UNAVAILABLE"
+        if self._rejected_key == key:
+            return "SHOP_TEST_ENROLMENT_EXPIRED"
+        return None
 
     def enrolment(self):
         return fingerprint(self.account())
 
     def check_enrolment(self, expected):
         """Check the bound test account before prebooking or recording a payment decision."""
-        account = self.account()
+        account, key = self._profile()
         if fingerprint(account) != expected:
             raise DomainError("FLIGHT_TEST_MERCHANT_CHANGED", 409)
+        if self._rejected_key == key:
+            raise DomainError("SHOP_TEST_ENROLMENT_EXPIRED", 503)
         try:
             with self.merchant.stripe() as (_, enrolled):
                 if account != enrolled:
                     raise DomainError("FLIGHT_TEST_MERCHANT_CHANGED", 409)
         except DomainError as error:
+            if error.code == "SHOP_TEST_ENROLMENT_EXPIRED":
+                self._rejected_key = key
             if error.code in {"SHOP_TEST_ENROLMENT_EXPIRED", "FLIGHT_TEST_MERCHANT_CHANGED"}:
                 raise
             raise DomainError("FLIGHT_TEST_MERCHANT_UNAVAILABLE", 503) from None

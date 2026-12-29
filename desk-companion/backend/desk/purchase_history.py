@@ -393,7 +393,7 @@ def verify_original(runtime, source, row):
         session = service.nuitee.unseal(row["card_session"])
         if not session.get("intent"):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
-        paid = service.agency_card.read(session, offer)
+        paid = service.read_original_payment(session, offer)
         ticket = (
             agency_checkout.ticket_receipt(
                 service.nuitee, session, offer, service._offer_query(row, offer)

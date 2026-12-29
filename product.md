@@ -10,6 +10,12 @@ Alice 是 Desk Companion 的个人助理。普通对话承接文字、语音、�
 - **软件规范**　涉及个人 Agent、Muse、Dot、Grok、邮件跟进、购物或旅行时先查[研究总入口](research/personal-agent-research-index.md)的相应章节，保留旧分支上有依据的研究。按改动查[维护职责](desk-companion/docs/software-maintenance.md)、[界面文案](desk-companion/docs/ui-copy.md)、[授权](desk-companion/docs/assistant-permissions.md)、[共享设备](desk-companion/docs/shared-desk.md)、[安排](desk-companion/docs/personal-plans.md)、[购物](desk-companion/docs/shopify-catalog.md)及[航旅](desk-companion/docs/live-flight-agent.md)。
 - **学校与硬件**　[组员资料](planning/2026-09-14/group-2-details.json) · [原件索引](inputs/README.md) · [Pi 运行](desk-companion/docs/pi-application-runtime.md) · [姿态](desk-companion/docs/li-posture-monitor.md)。最新私人提交副本由日常资料目录保管。
 
+## 12 月 29 日 · 日常服务入口
+
+本人测试的首选入口是已经连接模型、语音和获准商户的日常服务。Mac 使用 8831，手机和 Pi 使用独立的常在线服务。隔离运行仅用于验证，没有接入模型或商户的样例页不作为日常交付。服务连接、沙盒查价、测试支付、真实商品和真实预订资格必须分别说明。
+
+新测试机票按当次批准时的测试账户办理。遇到明确过期或缺少配置，停止显示不可用的付款与跨设备确认入口。历史订单始终核对原账户，已提交的未决交易不得重放。临时网络错误可以恢复，不改变原授权、账期和金额。当前版本及状态见[交接](handoff.md)。
+
 ## 12 月 29 日 · 日常使用、主动执行与可靠性
 
 普通用户可以从原有文字、语音和任务入口提出最终目标。Alice 应在拥有者允许的范围内查日程、待办、已关注的邮件和个人偏好，先给可执行的一步，说明时间约束及核实过的来源。项目准备遇到冲突时提供可行的试排。出游时综合机票、住宿、行李、总价和时间，标明失败与缺项。用户改口后保留仍有效的条件和既有进度，未确认不替换原安排。
