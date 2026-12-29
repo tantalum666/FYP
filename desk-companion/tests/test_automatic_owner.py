@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from desk.app import create_app
 
@@ -84,6 +85,33 @@ def test_public_deployment_and_explicit_disable_never_mint_owner_cookie(tmp_path
 def test_native_loopback_bridge_can_connect_without_web_origin(tmp_path):
     client = local_client(tmp_path)
     assert client.post("/api/session/connect", headers={"X-Desk-Request": "1"}).status_code == 200
+
+
+@pytest.mark.parametrize("route", ["/api/voice/ws", "/api/wake/ws"])
+def test_native_audio_requires_both_the_configured_origin_and_a_fresh_ticket(tmp_path, monkeypatch, route):
+    native = {"Origin": "capacitor://localhost"}
+    monkeypatch.delenv("DESK_NATIVE_CLIENTS", raising=False)
+    disabled = local_client(tmp_path / "web")
+    # Native HTTP and in-page WebSockets have different origins on the same phone.
+    assert disabled.post("/api/session/connect", headers={"X-Desk-Request": "1"}).status_code == 200
+    with pytest.raises(WebSocketDisconnect), disabled.websocket_connect(route, headers=native):
+        pytest.fail("native sockets need explicit configuration")
+
+    monkeypatch.setenv("DESK_NATIVE_CLIENTS", "1")
+    enabled = local_client(tmp_path / "phone")
+    assert enabled.post("/api/session/connect", headers={**HEADERS, **native}).status_code == 403
+    assert enabled.post("/api/session/connect", headers={"X-Desk-Request": "1"}).status_code == 200
+    with enabled.websocket_connect(route, headers=native) as socket:
+        socket.send_json({"ticket": "missing"})
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_json()
+        assert closed.value.code == 1008
+    for origin in ("null", "capacitor://unexpected", "https://foreign.example"):
+        with pytest.raises(WebSocketDisconnect), enabled.websocket_connect(route, headers={"Origin": origin}):
+            pytest.fail("unexpected origin reached the socket")
+    assert not enabled.app.state.runtime.voice.active
+    with enabled.app.state.store.connection() as db:
+        assert db.execute("select count(*) from records where action='voice_session'").fetchone()[0] == 0
 
 
 def test_production_media_policy_allows_only_same_origin_devices(tmp_path):

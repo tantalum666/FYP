@@ -1,5 +1,6 @@
 import { encodeVoiceImage } from "./vision.ts";
 import { microphoneConstraints } from "./media/microphone.ts";
+import type { LiveRtc } from "./media/LiveRtc.ts";
 import { acknowledgeWake, type TakeWakeInput } from "./media/wakeInput.ts";
 import { OutputMeter } from "../companion/output.ts";
 import {
@@ -19,6 +20,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   live_flight_checkout?: import("./LiveFlightCheckout").LiveCheckout;
   hotel_checkout?: import("./HotelSandboxCheckout").HotelCheckout;
   catalog_handle?: import("./RealShopResults").CatalogHandle;
+  watch_draft?: import("./PriceWatches").PriceAlertDraft;
   shopping_order?: import("./commercePresentation").SandboxShop;
   message?: string;
   caption_group?: number;
@@ -26,6 +28,15 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   start_ms?: number;
   end_ms?: number;
   continuous?: boolean;
+  sdp?: string;
+  transport?: "webrtc" | "websocket";
+  cloud_standby?: boolean;
+  activity?: "hotel" | "flight" | "catalog" | "review" | "alerts" | "trip" | "plan";
+  personal_plan?: import("./personalPlan").PersonalPlan;
+  schedule_options?: import("./personalPlan").ScheduleOptions;
+  trip_plan?: import("./TripPlan").TravelPlan;
+  video?: boolean;
+  request_id?: number;
   input_markers?: boolean;
   playback_timeout_receipt?: boolean;
   server_turn_wait?: boolean;
@@ -53,6 +64,10 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
 }
 
 export class VoiceAudio {
+  private rtc?: LiveRtc;
+  private rtcSending = false;
+  private rtcBound = false;
+  private pendingMarkers: string[] = [];
   private context: AudioContext | null = null;
   private meter: OutputMeter | null = null;
   private stream: MediaStream | null = null;
@@ -75,6 +90,7 @@ export class VoiceAudio {
   private completedTurnId: number | undefined;
   private ready = false;
   private continuous = false;
+  private interruptPending = false;
   private inputMarkers = false;
   private timeoutReceipt = false;
   private serverTurnWait = false;
@@ -100,6 +116,7 @@ export class VoiceAudio {
   }> = [];
   private visionActive = false;
   private visionGeneration = 0;
+  private allowVideo?: (approved: boolean) => void;
   private visionStream: MediaStream | null = null;
   private visionVideo: HTMLVideoElement | null = null;
   private visionTimer: ReturnType<typeof setTimeout> | null = null;
@@ -117,13 +134,17 @@ export class VoiceAudio {
       conversationId?: string;
       taskId?: string;
       wakeTriggered?: boolean;
+      rtc?: LiveRtc;
+      cloudStandby?: boolean;
       takeWakeInput?: TakeWakeInput;
     } = {},
   ) {
     if (this.started || this.stopped) return;
     this.started = true;
+    this.rtc = options.rtc;
     this.mode = options.mode ?? "voice";
     if (options.wakeTriggered && this.mode === "voice") this.wakeCue = "requested";
+    let directTicket: string | undefined;
     try {
       if (this.mode === "voice") {
         const handoff = options.wakeTriggered ? options.takeWakeInput?.() : undefined;
@@ -132,8 +153,14 @@ export class VoiceAudio {
           this.wakeBoundary = handoff.detectedAt;
           this.inputNode = handoff.input; this.capture = handoff.capture; this.muteNode = handoff.mute;
           this.bindCapture();
-          acknowledgeWake(this.context);
+          directTicket = handoff.voiceTicket;
+          // The exact selected greeting can arrive with the authenticated
+          // keyword event. This is audio feedback only. Never mark Live ready.
+          if (directTicket && handoff.cue) {
+            this.receive({ type: "wake_cue", sample_rate: 24000, audio: handoff.cue });
+          } else acknowledgeWake(this.context);
         } else await this.prepareCapture(options.wakeTriggered === true);
+        if (!this.stopped && this.stream) this.onEvent({ type: "capture_ready" });
       }
       if (this.stopped) return;
       // Permission may take as long as the user needs. Bound network/setup work
@@ -143,7 +170,7 @@ export class VoiceAudio {
         () => this.fail("VOICE_CONNECT_TIMEOUT"),
         10000,
       );
-      const ticket = await getTicket();
+      const ticket = directTicket ?? await getTicket();
       if (this.stopped) {
         this.close();
         return;
@@ -160,7 +187,9 @@ export class VoiceAudio {
               conversation_id: options.conversationId,
               task_id: options.taskId,
               prebuffer_ms: 5000,
-              ...(this.wakeCue === "requested"
+              ...(this.rtc?.token ? { rtc: this.rtc.token } : {}),
+              ...(options.cloudStandby ? { cloud_standby: true } : {}),
+              ...(this.wakeCue !== "off"
                 ? { wake_triggered: true, wake_cue: true }
                 : {}),
             }),
@@ -262,7 +291,7 @@ export class VoiceAudio {
         (event.data instanceof ArrayBuffer
           ? 0
           : (event.data.end_context_time - context.currentTime) * 1000);
-      if (!this.ready || this.socket?.readyState !== WebSocket.OPEN) {
+      if ((!this.ready && !this.rtcSending) || this.socket?.readyState !== WebSocket.OPEN) {
         this.pendingSpeech ||= hasCaptureSpeech(pcm);
         this.pendingCapture.push({ pcm, endAt });
         this.pendingCaptureBytes += pcm.byteLength;
@@ -281,7 +310,7 @@ export class VoiceAudio {
         // post-wake speech up to the existing ten-second connection deadline.
         // The desk still enforces the time since connect plus its original
         // five-second pre-connection allowance and paces provider uploads.
-        if (this.pendingCaptureBytes > (this.wakeCue === "played" ? 320000 : 160000)) {
+        if (this.pendingCaptureBytes > (this.rtc || this.wakeCue === "played" ? 320000 : 160000)) {
           this.fail("VOICE_CONNECT_TIMEOUT");
           return;
         }
@@ -290,9 +319,14 @@ export class VoiceAudio {
       this.sendCapture(pcm, endAt);
     };
   }
+  private marker(message: string) {
+    if (this.rtcSending && !this.rtcBound) {
+      if (this.pendingMarkers.length < 100) this.pendingMarkers.push(message);
+    } else this.socket?.send(message);
+  }
   private sendCapture(pcm: ArrayBuffer, endAt: number, buffered = false) {
     const socket = this.socket;
-    if (this.stopped || !this.ready || socket?.readyState !== WebSocket.OPEN)
+    if (this.stopped || (!this.ready && !this.rtcSending) || socket?.readyState !== WebSocket.OPEN)
       return;
     const burst = this.wakeCue === "played" ? 480000 : 320000;
     const queued = socket.bufferedAmount;
@@ -306,7 +340,7 @@ export class VoiceAudio {
     }
     const boundary = this.captureTimeline.observe(pcm, endAt);
     if (this.inputMarkers && this.captureTimeline.speechStarted)
-      socket.send(JSON.stringify({ type: "input_started" }));
+      this.marker(JSON.stringify({ type: "input_started" }));
     if (!this.turn && this.captureTimeline.voiced && this.turnTimer !== null) {
       clearTimeout(this.turnTimer);
       this.turnTimer = null;
@@ -319,13 +353,18 @@ export class VoiceAudio {
         Math.max(0, 10000 - (performance.now() - end.at)),
       );
     }
-    let binary = "";
-    for (const value of new Uint8Array(pcm))
-      binary += String.fromCharCode(value);
-    socket.send(JSON.stringify({ type: "audio", audio: btoa(binary) }));
+    if (this.rtcSending) {
+      try { this.rtc?.push(pcm); }
+      catch { this.fail("VOICE_INPUT_BACKLOG"); return; }
+    } else {
+      let binary = "";
+      for (const value of new Uint8Array(pcm))
+        binary += String.fromCharCode(value);
+      socket.send(JSON.stringify({ type: "audio", audio: btoa(binary) }));
+    }
     this.audioSent = true;
     if (boundary)
-      socket.send(
+      this.marker(
         JSON.stringify({
           type: "input_ended",
           input_end_ms: this.captureTimeline.lastVoiceStreamMs,
@@ -333,6 +372,41 @@ export class VoiceAudio {
       );
   }
   private receive(event: VoiceEvent) {
+    if (event.type === "interrupted") this.interruptPending = false;
+    if (this.interruptPending && (
+      event.type === "audio" || event.type === "turn_complete" ||
+      (event.type === "transcript" && event.role === "assistant")
+    )) return;
+    if (event.type === "vision" && this.rtc) {
+      // A delayed acknowledgement must never restart a cancelled share.
+      if (event.active && event.request_id === this.visionGeneration)
+        this.allowVideo?.(true);
+      return;
+    }
+    if (event.type === "rtc_answer") {
+      const rtc = this.rtc;
+      const socket = this.socket;
+      const activation = performance.now();
+      let trackMs: number | undefined;
+      if (!rtc || !event.sdp || !this.context || !this.stream || !socket)
+        return this.fail("VOICE_RTC_FAILED");
+      const fail = () => {
+        if (this.rtc === rtc && !this.stopped) this.fail("VOICE_RTC_FAILED");
+      };
+      void rtc.connect(event.sdp, this.context, this.stream, () => this.pendingSpeech, () => {
+        if (this.stopped || this.rtc !== rtc || socket.readyState !== WebSocket.OPEN) return;
+        this.inputMarkers = this.continuous = this.rtcSending = true;
+        trackMs = Math.round(performance.now() - activation);
+        this.flushCapture();
+        this.onEvent({ type: "rtc_media" });
+      }, id => {
+        if (this.stopped || this.rtc !== rtc || socket.readyState !== WebSocket.OPEN) return;
+        socket.send(JSON.stringify({ type: "rtc_started", id, track_ms: trackMs }));
+        this.rtcBound = true;
+        for (const item of this.pendingMarkers.splice(0)) socket.send(item);
+      }, fail).catch(fail);
+      return;
+    }
     if (event.type === "wake_cue") {
       if (this.wakeCue === "requested" && !this.ready && this.mode === "voice"
         && typeof event.audio === "string" && event.audio.length <= 128000 && event.sample_rate === 24000) {
@@ -342,6 +416,12 @@ export class VoiceAudio {
       return;
     }
     if (event.type === "ready") {
+      if (event.transport !== "webrtc" && this.rtc) {
+        this.rtc.close();
+        this.rtc = undefined;
+      }
+      if ((event.transport === "webrtc") !== this.rtcSending)
+        return this.fail("VOICE_RTC_FAILED");
       this.continuous = event.continuous === true;
       this.inputMarkers = event.input_markers === true;
       this.timeoutReceipt = event.playback_timeout_receipt === true;
@@ -349,13 +429,8 @@ export class VoiceAudio {
       if (event.mode) this.mode = event.mode;
       this.ready = true;
       this.clearConnectTimer();
-      const pending = this.pendingCapture;
-      this.pendingCapture = [];
-      this.pendingCaptureBytes = 0;
-      this.pendingSpeech = false;
       const before = this.socket?.bufferedAmount ?? 0;
-      for (const frame of pending)
-        this.sendCapture(frame.pcm, frame.endAt, true);
+      this.flushCapture();
       if (this.stopped) return;
       // A worklet callback can run before the socket drains the ready burst.
       // Exempt only bytes just queued here, for at most one second. New audio
@@ -403,9 +478,9 @@ export class VoiceAudio {
         }
       }
     }
-    if (event.type === "turn_work_wait" && this.turn && event.turn_id === this.turn.id &&
-        Number.isSafeInteger(event.tool_round) && event.tool_round! >= this.turn.expectedToolRound &&
-        Number.isFinite(event.remaining_ms)) {
+    if (event.type === "turn_work_wait") {
+      if (!this.turn || event.turn_id !== this.turn.id || !Number.isSafeInteger(event.tool_round) ||
+          event.tool_round! < this.turn.expectedToolRound || !Number.isFinite(event.remaining_ms)) return;
       const turn = this.turn;
       // A duplicate result cannot revoke playback already measured for this revision.
       if (event.tool_round! > turn.expectedToolRound || !turn.qualified) {
@@ -469,6 +544,14 @@ export class VoiceAudio {
     }
     this.onEvent(event);
     if (event.type === "error" || event.type === "ended") this.close();
+  }
+  private flushCapture() {
+    const pending = this.pendingCapture;
+    this.pendingCapture = [];
+    this.pendingCaptureBytes = 0;
+    this.pendingSpeech = false;
+    for (const frame of pending)
+      this.sendCapture(frame.pcm, frame.endAt, true);
   }
   private waitReady() {
     if (this.stopped)
@@ -590,6 +673,7 @@ export class VoiceAudio {
     const scheduled = this.playbackSchedule.reserve(
       context.currentTime,
       buffer.duration,
+      event.type === "wake_cue",
     );
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -668,11 +752,14 @@ export class VoiceAudio {
     this.marks = [];
     this.turn = null;
   }
-  interrupt() {
+  interrupt(keepListening = false) {
     this.clearPlayback();
     this.clearTurn();
-    if (this.socket?.readyState === WebSocket.OPEN)
-      this.socket.send(JSON.stringify({ type: "interrupt" }));
+    if (this.socket?.readyState === WebSocket.OPEN && !this.interruptPending) {
+      this.interruptPending = keepListening && this.continuous;
+      this.socket.send(JSON.stringify({ type: "interrupt",
+        ...(this.interruptPending ? { continue_listening: true } : {}) }));
+    }
   }
   private visionReady() {
     return (
@@ -787,8 +874,42 @@ export class VoiceAudio {
     };
     frame();
   }
+  async shareLiveVideo(stream: MediaStream) {
+    const rtc = this.rtc;
+    const track = stream.getVideoTracks()[0];
+    if (!rtc?.video || !this.ready || this.stopped || this.visionActive ||
+        this.socket?.readyState !== WebSocket.OPEN || track?.readyState !== "live" || document.hidden)
+      throw new Error("VOICE_VISION_NOT_READY");
+    const generation = ++this.visionGeneration;
+    this.visionStream = stream;
+    this.visionActive = true;
+    track.onended = () => { if (this.visionStream === stream) this.stopVision(); };
+    try {
+      // Wait for the desk to restrict writes before sending even one frame.
+      await new Promise<void>((resolve, reject) => {
+        const expired = setTimeout(() => this.allowVideo?.(false), 4000);
+        this.allowVideo = (approved) => {
+          clearTimeout(expired);
+          this.allowVideo = undefined;
+          if (approved) resolve();
+          else reject(new Error("VOICE_VISION_NOT_READY"));
+        };
+        this.socket!.send(JSON.stringify({ type: "vision_start", request_id: generation }));
+      });
+      if (generation !== this.visionGeneration || this.stopped || document.hidden ||
+          track.readyState !== "live") throw new Error("VOICE_VISION_NOT_READY");
+      await rtc.publish(track);
+      if (generation !== this.visionGeneration || this.stopped || document.hidden)
+        throw new Error("VOICE_VISION_NOT_READY");
+      this.onEvent({ type: "vision", active: true });
+    } catch (error) {
+      if (generation === this.visionGeneration) this.stopVision();
+      throw error;
+    }
+  }
   stopVision() {
     this.visionGeneration++;
+    this.allowVideo?.(false);
     if (this.visionTimer) clearTimeout(this.visionTimer);
     this.visionTimer = null;
     this.visionStream?.getTracks().forEach((track) => {
@@ -796,6 +917,7 @@ export class VoiceAudio {
       track.stop();
     });
     this.visionStream = null;
+    if (this.rtc && this.visionActive) void this.rtc.publish(null).catch(() => {});
     if (this.visionVideo) {
       this.visionVideo.pause();
       this.visionVideo.srcObject = null;
@@ -831,6 +953,11 @@ export class VoiceAudio {
       .forEach((waiter) => waiter.reject(new Error("VOICE_CONNECTION_FAILED")));
     this.stopCapture();
     this.stopVision();
+    this.rtc?.close();
+    this.rtc = undefined;
+    this.rtcSending = false;
+    this.rtcBound = false;
+    this.pendingMarkers = [];
     this.clearPlayback();
     if (this.socket) {
       const socket = this.socket;

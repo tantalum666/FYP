@@ -53,6 +53,7 @@ const SHELL_FILES = [
   "/index.html",
   "/manifest.webmanifest",
   "/manifest-device.webmanifest",
+  "/manifest-phone.webmanifest",
   "/pwa.js",
   "/icon-192.png",
   "/icon-512.png",

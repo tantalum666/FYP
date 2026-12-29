@@ -84,6 +84,10 @@ const mocks = {
     HomeCaption: ({ text }) => hooks.react.createElement("p", { className: "assistant-latest" }, text),
   },
   "./wake/useAliceWake": { useAliceWake: () => ({ pause: noop, rearm: noop, disable: noop }) },
+  "./media/usePreparedVoice": { usePreparedVoice(enabled) {
+    assert.equal(enabled, false, "the calendar fixture does not advertise WebRTC");
+    return { prepared: false, takePreparedVoice() { throw new Error("Unexpected voice activation"); } };
+  } },
   "../components/DraftGuard": { useDraftGuard: noop },
   "../companion/useAssistantFootprint": { useAssistantFootprint: noop },
   "../companion/interaction": { companionState: noop, reportInteraction: noop, showDelivery: noop },

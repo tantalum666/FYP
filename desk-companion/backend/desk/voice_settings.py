@@ -1,6 +1,7 @@
 """Owner-selected Live voice; no credentials or business authority are changed."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import wave
@@ -8,8 +9,21 @@ from pydantic import Field
 from .schemas import StrictModel
 from .store import DomainError
 
-# Official Live options checked 8 November 2026; names do not imply language quality.
-BUILTIN_VOICES = ("marin", "gleam", "willow", "quartz", "harema", "juni")
+# Voice options announced 18 Dec 2026. Locale describes the sound, not the
+# language Alice must use. Keep all existing IDs and saved custom profiles.
+LIVE_12_VOICES = {
+    "bailin": ("zh", "feminine"),
+    "tanyang": ("zh", "masculine"),
+    "senda": ("es-ES", "feminine"),
+    "lino": ("es-ES", "masculine"),
+    "yaz": ("tr", "feminine"),
+    "orkun": ("tr", "masculine"),
+    "sandeul": ("ko", "masculine"),
+    "aabha": ("en-IN", "feminine"),
+    "yomna": ("ar-EG", "feminine"),
+    "nader": ("ar-EG", "masculine"),
+}
+BUILTIN_VOICES = ("marin", "gleam", "willow", "quartz", "harema", "juni", *LIVE_12_VOICES)
 
 
 class VoiceSelection(StrictModel):
@@ -61,6 +75,9 @@ class VoiceSettings:
             }
             for name in BUILTIN_VOICES
         ]
+        for choice in state["choices"]:
+            if choice["id"] in LIVE_12_VOICES:
+                choice["locale"], choice["presentation"] = LIVE_12_VOICES[choice["id"]]
         state["choices"] += [
             {
                 **profile,
@@ -141,18 +158,44 @@ class VoiceSettings:
         return (Path(self.store.directory) / "voice-samples"
                 / ("wake-" + hashlib.sha256(key.encode()).hexdigest() + ".wav"))
 
+    def _profile_audio_path(self, selected, language, model, prefix):
+        # A separately provisioned cue can survive switching away and back.
+        # Never derive a cue from ordinary previews or replay another style.
+        key = json.dumps([
+            selected["voice"], selected["description"], selected["delivery"], language, model,
+        ])
+        return self.sample_path(selected["voice"]).with_name(
+            prefix + hashlib.sha256(key.encode()).hexdigest() + ".wav"
+        )
+
+    def profile_wake_path(self, selected, language, model):
+        return self._profile_audio_path(selected, language, model, "wake-profile-")
+
+    def review_notice_path(self, selected, language, model):
+        return self._profile_audio_path(selected, language, model, "review-notice-")
+
+    def review_notice_audio(self, selected, language, model):
+        # A fixed "please see the amount on the card" clip. Never cache a price.
+        return self._read_audio(self.review_notice_path(selected, language, model), seconds=3)
+
     def wake_audio(self, selected, language, model):
         path = self.wake_path(selected, language, model)
+        if not path.exists() and not path.is_symlink():
+            path = self.profile_wake_path(selected, language, model)
+        return self._read_audio(path, seconds=2)
+
+    @staticmethod
+    def _read_audio(path, *, seconds):
         try:
             if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
                 return None
             info = path.stat()
-            if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 100_000:
+            if info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_size > 48000 * seconds + 4000:
                 return None
             with wave.open(str(path), "rb") as source:
                 length = source.getnframes()
                 if (source.getnchannels() != 1 or source.getsampwidth() != 2
-                        or source.getframerate() != 24000 or not 4800 <= length <= 48000):
+                        or source.getframerate() != 24000 or not 4800 <= length <= 24000 * seconds):
                     return None
                 audio = source.readframes(length)
                 return audio if len(audio) == 2 * length and any(audio) else None

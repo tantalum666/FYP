@@ -1,5 +1,10 @@
-/* This document has its own loopback origin. Its host cannot serve the desk API. */
+/* This document runs on a separate origin that cannot serve the desk API. */
 function allowedParent(origin) {
+  const { parents, frame } = document.documentElement.dataset;
+  if (parents) {
+    return location.protocol === "https:" && location.origin === frame &&
+      parents.split(" ").includes(origin);
+  }
   if (location.hostname !== "nuitee-card.localhost") return false;
   if (origin === "capacitor://localhost") return true;
   try {
@@ -17,6 +22,12 @@ function allowedParent(origin) {
 let active = false;
 window.addEventListener("message", async (event) => {
   const data = event.data;
+  if (event.source === parent && allowedParent(event.origin) &&
+      data?.type === "alice-card-ready" && event.ports.length === 1) {
+    event.ports[0].postMessage("ready");
+    event.ports[0].close();
+    return;
+  }
   if (
     event.source !== parent ||
     !allowedParent(event.origin) ||

@@ -1,5 +1,11 @@
 # Refreshing imported Google Calendar events
 
+## Travel availability
+
+The [trip planner](trip-planning.md) reads busy intervals without creating or updating imported events. It expands local recurring schedules and exceptions and checks the connected primary Google calendar using the existing read-only events grant. It requests start, end, status, transparency, self-attendance and paging metadata. A transparent or cancelled occurrence and a declined self invitation are excluded. A malformed or incomplete provider read makes the result provisional. A rejected refresh grant changes the Apps entry to Reconnect. Renew the grant and start a new comparison.
+
+## Reviewing imported copies
+
 In **Calendar files → Google Calendar**, choose the dates of the local copies and select **Refresh imported events**. Verified updates and explicit cancellations start checked. Uncheck any copy to keep it, then confirm the displayed counts or discard the preview. The last confirmed refresh shows the dates and counts. A refresh checks up to 50 imported entries overlapping a range of up to 31 days, with an exclusive end date. The separate **Preview date range** action can import new entries.
 
 Each confirmed import associates its local event, last imported version and Google occurrence ID with the current OAuth connection. Refresh reads each associated ID from the primary calendar, so it can find a meeting that moved beyond the selected dates. A matching cancelled occurrence or an explicit `410 deleted` response offers the local copy for removal. A `404 notFound` can mean lost access. The review marks that copy unavailable and keeps it, including when other events change in the same batch. Older pending reviews that proposed removal without cancellation evidence expire and require a fresh read. [Google Calendar error guide](https://developers.google.com/workspace/calendar/api/guides/errors#404_not_found)

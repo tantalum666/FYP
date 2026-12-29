@@ -101,6 +101,7 @@ def test_hotel_booking_uses_one_approved_sandbox_payment(
 
     runtime.hotel_rates.transport = httpx.MockTransport(search)
     stripe_status = "requires_payment_method"
+    amounts = {}
     checks = []
     bookings = []
     intent = "pi_sample"
@@ -109,6 +110,7 @@ def test_hotel_booking_uses_one_approved_sandbox_payment(
         checks.append(stripe_status)
         return httpx.Response(200, json={
             "id": intent, "livemode": False, "amount": 122000, "currency": "hkd", "status": stripe_status,
+            **amounts,
         })
 
     runtime.hotel_checkouts.card.transport = httpx.MockTransport(processor)
@@ -209,6 +211,10 @@ def test_hotel_booking_uses_one_approved_sandbox_payment(
         now += timedelta(seconds=16)
     stripe_status = "requires_capture"
     status={"conversation_id":chat,"version":started["view"]["version"],"action":"status"}
+    if not leave_page and not lose_reply and not clarify:
+        amounts["amount_capturable"] = 119900
+        assert c.post(actions, json=status).status_code == 502 and not bookings
+        amounts.clear()
     if leave_page:
         follow_orders(runtime)
         first = c.get(path, params={"conversation_id": chat})
@@ -228,8 +234,18 @@ def test_hotel_booking_uses_one_approved_sandbox_payment(
     assert other.get(detail_path, params={"verify": "true"}).status_code == 404
     verified = c.get(detail_path, params={"verify": "true"}).json()
     assert verified["confirmation"] == "TEST-ROOM" and verified["charged_minor"] == 122000
+    assert verified["payment_basis"] == "intent_and_booking" and "amount_received_minor" not in verified
     assert verified["room"] == "King Room" and verified["verified_at"]
     assert verified["status"] == "hotel_paid" and len(bookings) == 1
+    if not leave_page and not lose_reply and not clarify:
+        for invalid in (None, True, 122000.0, 120000):
+            amounts["amount_received"] = invalid
+            assert c.get(detail_path, params={"verify": "true"}).status_code == 409
+        amounts["amount_received"] = 122000
+        full = c.get(detail_path, params={"verify": "true"}).json()
+        assert full["amount_received_minor"] == 122000 and full["payment_basis"] == "captured"
+        assert len(bookings) == 1
+        amounts.clear()
     assert "_secret_" not in json.dumps(verified)
     assert c.get(path, params={"conversation_id": chat}).json() == first.json()
     from desk.hotel_checkout import HotelCheckouts
@@ -346,6 +362,12 @@ def test_unavailable_room_changes_dates_at_same_property_without_reusing_a_payme
     approval = {"conversation_id": chat, "version": chosen["version"], "amount_minor": 135000,
                 "currency": "HKD", "confirm_purchase": True}
     started = client.post(path + "/test-card", json=approval).json()["view"]
+    assert not started.get("can_retry_test_card")
+    checked = client.post(path + "/actions", json={
+        "conversation_id": chat, "version": started["version"], "action": "status",
+    }).json()
+    assert checked.get("can_retry_test_card") is True
+    assert not client.get(path, params={"conversation_id": chat}).json().get("can_retry_test_card")
     now = runtime.store.clock() + timedelta(minutes=16)
     runtime.store.clock = lambda: now
     status = {"conversation_id": chat, "version": started["version"], "action": "status"}
@@ -353,7 +375,7 @@ def test_unavailable_room_changes_dates_at_same_property_without_reusing_a_payme
         "id": "pi_test", "livemode": False, "amount": 135000, "currency": "hkd", "status": "processing",
     }))
     protected = client.post(path + "/actions", json=status).json()
-    assert protected["state"] == "card_pending"
+    assert protected["state"] == "card_pending" and not protected.get("can_retry_test_card")
     runtime.hotel_checkouts.card.transport = httpx.MockTransport(lambda req: httpx.Response(200, json={
         "id": "pi_test", "livemode": False, "amount": 135000, "currency": "hkd", "status": "requires_payment_method",
     }))

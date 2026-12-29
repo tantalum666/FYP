@@ -158,6 +158,117 @@ def test_stalled_fare_does_not_release_truncated_audio():
     assert "你可" not in results[0]["text"]
 
 
+def test_overlong_live_review_requests_one_short_correction_and_never_plays_the_long_claim():
+    protocol = OpenAILiveProtocol()
+    speech = protocol.fare_speech
+    summary = "第 1 班的测试总价是 HK$2,925.25，尚未付款。"
+    protocol.fare_readback(292525, review_sentence=summary)
+
+    def oversized():
+        assert speech.outgoing({"type": "audio", "audio": "a" * (speech.MAX_AUDIO + 4)}) == []
+        assert speech.outgoing({"type": "transcript", "role": "assistant",
+                                "text": "二千九百二十五点二五港元。另有未核实说明。"}) == []
+        return speech.outgoing({"type": "turn_complete", "turn_id": 8})
+
+    retry, = oversized()
+    assert retry["type"] == "retry_fare_speech"
+    assert "二千九百二十五点二五港元" in retry["instruction"]
+    assert "尚未付款" in retry["instruction"] and "未核实说明" not in retry["instruction"]
+    assert not speech.audio and not speech.caption
+    final = oversized()
+    assert [item["type"] for item in final] == ["transcript", "turn_complete"]
+    assert "HK$2,925.25" in final[0]["text"] and "未核实说明" not in final[0]["text"]
+    assert not speech.expected
+
+
+def test_slow_start_before_first_amount_packet_does_not_discard_later_verified_audio():
+    now = [1.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.response_idle.set()
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] = 11.0
+    assert protocol.poll() is None
+    speech = protocol.fare_speech
+    for event in protocol.events({"type": "session.output_audio.delta", "delta": "EAE="}):
+        assert speech.outgoing(event) == []
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": SPOKEN})
+    now[0] += 1.5
+    assert any(e["type"] == "audio" for e in speech.outgoing(protocol.poll()))
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] += 31
+    assert protocol.poll()["type"] == "turn_complete"
+
+
+def test_provider_standby_ends_silent_review_without_repeating_or_inventing_a_fare():
+    now = [1.0]
+    protocol = OpenAILiveProtocol(lambda: now[0])
+    protocol.response_idle.set()
+    protocol.fare_readback(338959, review_sentence=SPOKEN)
+    now[0] += 16
+    assert protocol.poll() is None
+    protocol.events({"type": "session.paused"})
+    completed = protocol.poll()
+    assert completed and completed["type"] == "turn_complete"
+    completed["turn_id"] = 5
+    result = protocol.fare_speech.outgoing(completed, review_notice=lambda _: b"neutral")
+    assert [x["type"] for x in result] == ["transcript", "audio", "turn_complete"]
+    assert "金额未播报" in result[0]["text"]
+    assert base64.b64decode(result[1]["audio"]) == b"neutral"
+    protocol.events({"type": "session.resumed"})
+    assert protocol.poll() is None
+
+
+def test_rejected_review_announces_only_the_local_card_notice_and_records_the_difference():
+    protocol = OpenAILiveProtocol()
+    protocol.fare_readback(338959, review_sentence="测试总价为" + SPOKEN)
+    speech = protocol.fare_speech
+    requested = []
+
+    def notice(turn_id):
+        requested.append(turn_id)
+        return b"verified neutral notice"
+
+    for _ in range(2):
+        speech.outgoing({"type": "audio", "audio": "unsafe", "turn_id": 17})
+        speech.outgoing({"type": "transcript", "role": "assistant", "text": "五十港元"})
+        events = speech.outgoing({"type": "turn_complete", "turn_id": 17}, review_notice=notice)
+    assert requested == [17]
+    caption, audio, finish = events
+    assert DISPLAY in caption["text"] and "未播报" in caption["text"]
+    assert base64.b64decode(audio["audio"]) == b"verified neutral notice"
+    assert audio["turn_id"] == finish["turn_id"] == 17
+    assert speech.unspoken_reviews == speech.review_notices == 1
+    assert "unsafe" not in json.dumps(events) and not speech.audio
+    speech.new_input()
+    assert speech.outgoing({"type": "turn_complete"}, review_notice=notice) == [{"type": "turn_complete"}]
+    assert requested == [17]
+
+
+def test_review_without_digits_still_includes_the_checked_price_on_the_wire():
+    protocol = OpenAILiveProtocol()
+    wire = protocol.fare_readback(292525, review_sentence="已核对行程和含行李总价。请查看购票确认。")
+    assert wire["content"].count("二千九百二十五点二五港元") == 1
+
+
+def test_corrected_live_review_releases_only_audio_from_the_checked_retry():
+    protocol = OpenAILiveProtocol()
+    speech = protocol.fare_speech
+    summary = "第 1 班的测试总价是 HK$2,925.25，尚未付款。"
+    protocol.fare_readback(292525, review_sentence=summary)
+    speech.outgoing({"type": "audio", "audio": "a" * (speech.MAX_AUDIO + 4)})
+    speech.outgoing({"type": "transcript", "role": "assistant", "text": "不完整的播报"})
+    retry, = speech.outgoing({"type": "turn_complete", "turn_id": 4})
+    assert retry["type"] == "retry_fare_speech"
+    verified = {"type": "audio", "audio": "AQE=", "turn_id": 4}
+    speech.outgoing(verified)
+    speech.outgoing({"type": "transcript", "role": "assistant",
+                     "text": "第一班的测试总价是二千九百二十五点二五港元，尚未付款。"})
+    final = speech.outgoing({"type": "turn_complete", "turn_id": 4})
+    assert [item for item in final if item["type"] == "audio"] == [verified]
+    assert "HK$2,925.25" in final[0]["text"]
+    assert not speech.expected
+
+
 def test_selected_test_fare_uses_its_own_verified_hkd_readback():
     protocol = OpenAILiveProtocol()
     protocol.language = "zh"
@@ -271,7 +382,7 @@ class FareProvider:
                 {
                     "type": "session.started",
                     "session": {
-                        "model": "gpt-live-1.1",
+                        "model": "gpt-live-1.2",
                         "audio": {"output": {"voice": {"id": self.voice}}},
                     },
                 }
@@ -295,7 +406,7 @@ class FareProvider:
 
 def voice_roundtrip(runtime, client, audio, caption, voice="voice_fixture_alice"):
     service = runtime.voice
-    service.config = replace(config(), model="gpt-live-1.1")
+    service.config = replace(config(), model="gpt-live-1.2")
     service.settings.register(
         VoiceRegistration(
             expected_version=1, id=voice, name="Alice test", description="An original adult voice."

@@ -62,7 +62,7 @@ class HomeHistory:
         flight = reply.get("live_flight_checkout") or {}
         shop = reply.get("shopping_order") if reply.get("kind") == "shopping_order" else None
         quote = (
-            reply.get("kind") == "real_shop_catalog"
+            reply.get("kind") in {"real_shop_catalog","trip_plan","personal_plan"}
             or bool(shop and shop.get("id"))
             or (reply.get("kind") == "live_flight_checkout" and not flight.get("receipt")
                 and flight.get("state") in {
@@ -123,6 +123,8 @@ class HomeHistory:
             hotel_review=(reply.get("hotel_checkout") or {}).get("id"),
             flight_review=flight.get("id") if quote and flight.get("market") else None,
             shop_review=shop.get("id") if shop else None,
+            trip_review=(reply.get("trip_plan") or {}).get("id"),
+            personal_review=(reply.get("personal_plan") or {}).get("id"),
             external_text=reply.get("kind") == "public_page",
             display_only=quote or (clarification and bool(reply.get("error"))),
         )
@@ -143,6 +145,8 @@ class HomeHistory:
         hotel_review=None,
         flight_review=None,
         shop_review=None,
+        trip_review=None,
+        personal_review=None,
         external_text=False,
         display_only=False,
     ):
@@ -163,8 +167,8 @@ class HomeHistory:
                 or self.store.settings(db)["hide_private"]
             ):
                 return None
-            ref = browser_proposal or hotel_review or flight_review or shop_review
-            kind = ("browser_research" if browser_proposal else "hotel_checkout" if hotel_review
+            ref = personal_review or trip_review or browser_proposal or hotel_review or flight_review or shop_review
+            kind = ("personal_plan" if personal_review else "trip_plan" if trip_review else "browser_research" if browser_proposal else "hotel_checkout" if hotel_review
                     else "live_flight_checkout" if flight_review else "shopping_order" if shop_review else None)
             thread = state["thread"]
             ids = [fingerprint(["home", key, role]) for role in ("user", "assistant")]
@@ -292,6 +296,16 @@ class HomeHistory:
                 row["kind"] = kind
             elif ref and shop_chat and kind == "shopping_order":
                 row.update(orderKey="shop/" + ref, commerceChat=shop_chat, kind=kind)
+            elif ref and kind=="personal_plan":
+                zh=any("\u4e00" <= ch <= "\u9fff" for ch in row["body"])
+                if plan := self.runtime.personal_plans.history(ref, principal, zh):
+                    row.update(personalPlan=plan, kind=kind)
+            elif ref and kind=="trip_plan":
+                zh=any("\u4e00" <= ch <= "\u9fff" for ch in row["body"])
+                if plan := self.runtime.trip_plans.history(ref,principal,zh):
+                    row.update(tripPlan=plan,kind=kind)
+                else:
+                    row["body"]=("历史方案，需重新查价。 " if zh else "Past itinerary. Recheck prices. ")+row["body"]
             if job := row.pop("job_id"):
                 row["jobId"] = job
             turns.append(row)
@@ -460,9 +474,11 @@ class SpokenHomeTurns:
             for group in self.changed:
                 self.groups.pop(group, None)
             self.changed.clear()
-        elif event["type"] in {"hotel_checkout", "flight_checkout", "shopping_checkout"}:
+        elif event["type"] in {"hotel_checkout", "flight_checkout", "shopping_checkout", "trip_plan", "personal_plan"}:
             group = event.get("caption_group")
             source, reference = {
+                "personal_plan": ("personal_plan","personal_review"),
+                "trip_plan": ("trip_plan","trip_review"),
                 "hotel_checkout": ("hotel_checkout", "hotel_review"),
                 "flight_checkout": ("live_flight_checkout", "flight_review"),
                 "shopping_checkout": ("shopping_order", "shop_review"),
@@ -506,6 +522,9 @@ class SpokenHomeTurns:
                         hotel_review=pair.get("hotel_review"),
                         flight_review=pair.get("flight_review"),
                         shop_review=pair.get("shop_review"),
+                        trip_review=pair.get("trip_review"),
+                        personal_review=pair.get("personal_review"),
+                        display_only=bool(pair.get("personal_review")),
                         turn_work=event.get("turn_work")
                         if group == event.get("caption_group")
                         else None,

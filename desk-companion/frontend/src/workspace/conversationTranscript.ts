@@ -17,6 +17,9 @@ export type ConversationTurn = {
   historyId?: string;
   browserProposal?: string;
   hotelReview?: { id: string; chat: string };
+  tripPlan?: import("./TripPlan").TravelPlan;
+  personalPlan?: import("./personalPlan").PersonalPlan;
+  scheduleOptions?: import("./personalPlan").ScheduleOptions;
   flightReview?: { id: string; chat: string };
   hotelQuote?: string;
   offerNotice?: string;
@@ -30,6 +33,7 @@ export type ConversationTurn = {
   googleRefreshEpoch?: number;
   approvalTask?: string | null;
   approvalSummary?: string;
+  dayFocus?: import("./DayFocus").Focus;
   choices?: import("./commercePresentation").FlightAlternatives;
   voiceSession?: string;
   voiceGroup?: number;
@@ -167,8 +171,11 @@ export function appendLiveTranscript(
   return next.slice(-40);
 }
 
-export function latestAssistantReply(turns: ConversationTurn[]): string {
+export function latestAssistantReply(turns: ConversationTurn[], current?: ConversationTurn[]): string {
   const latest = turns.at(-1);
+  // Saving the current reply must not make the preview jump back to a
+  // previous local-only turn. Never preview a restored private conversation.
+  if (current && !current.some(turn => turn.id === latest?.id)) return "";
   return latest?.role === "assistant" ? latest.approvalSummary ?? latest.body : "";
 }
 

@@ -1,5 +1,73 @@
 # Group 2 Project Contract
 
+## 当前要求从这里查
+
+Alice 是 Desk Companion 的个人助理。普通对话承接文字、语音、网页和设备操作。先理解目标和可用资料，再核对有后果的操作，最后能从原记录查回结果。软件和 AI 是本阶段重点。一次查价、保存安排或换设备不会自动授权购买。
+
+- **接续工作**　[项目约定](AGENTS.md) · [当前目标、工作树和实际版本](handoff.md) · [工作流](workflow.md) · [结果验收](quality-gates.md)。这里定义行为，交接只记本次进度，[决定日志](decision-log.md)解释取舍，[工作日志](work-log.md)和 QA 记录当时证据。
+- **设备和数据**　先看下方 12 月 29 日和 28 日要求。同一常在线服务内按登录、授权期和原单接续。Mac 本机资料、服务资料、模拟器及实体设备分别核对。
+- **个人安排、购物和语音**　依次查 12 月 27 日跨任务安排、26 日行程及实时语音、13 日 Shopify 核验和 12 日晚供应商范围。旧商户、旧模型、旧预算和早期设备结论仅适用于原记录。遇到要求变化以用户最新明确指令和本页较新适用章节为准，保留未被取代的细节。
+- **软件规范**　涉及个人 Agent、Muse、Dot、Grok、邮件跟进、购物或旅行时先查[研究总入口](research/personal-agent-research-index.md)的相应章节，保留旧分支上有依据的研究。按改动查[维护职责](desk-companion/docs/software-maintenance.md)、[界面文案](desk-companion/docs/ui-copy.md)、[授权](desk-companion/docs/assistant-permissions.md)、[共享设备](desk-companion/docs/shared-desk.md)、[安排](desk-companion/docs/personal-plans.md)、[购物](desk-companion/docs/shopify-catalog.md)及[航旅](desk-companion/docs/live-flight-agent.md)。
+- **学校与硬件**　[组员资料](planning/2026-09-14/group-2-details.json) · [原件索引](inputs/README.md) · [Pi 运行](desk-companion/docs/pi-application-runtime.md) · [姿态](desk-companion/docs/li-posture-monitor.md)。最新私人提交副本由日常资料目录保管。
+
+## 12 月 29 日 · 日常服务入口
+
+本人测试的首选入口是已经连接模型、语音和获准商户的日常服务。Mac 使用 8831，手机和 Pi 使用独立的常在线服务。隔离运行仅用于验证，没有接入模型或商户的样例页不作为日常交付。服务连接、沙盒查价、测试支付、真实商品和真实预订资格必须分别说明。
+
+新测试机票按当次批准时的测试账户办理。遇到明确过期或缺少配置，停止显示不可用的付款与跨设备确认入口。历史订单始终核对原账户，已提交的未决交易不得重放。临时网络错误可以恢复，不改变原授权、账期和金额。当前版本及状态见[交接](handoff.md)。
+
+## 12 月 29 日 · 日常使用、主动执行与可靠性
+
+普通用户可以从原有文字、语音和任务入口提出最终目标。Alice 应在拥有者允许的范围内查日程、待办、已关注的邮件和个人偏好，先给可执行的一步，说明时间约束及核实过的来源。项目准备遇到冲突时提供可行的试排。出游时综合机票、住宿、行李、总价和时间，标明失败与缺项。用户改口后保留仍有效的条件和既有进度，未确认不替换原安排。
+
+询价、选项核对、转移确认权及付款各自独立。新的常规购物使用 Shopify 目录，机酒使用 Nuitée。只接通查价时不得许诺能付款。真实查询不能自行降级成测试成交。结果不明时先查回本次原业务记录。拒绝访问、未核实和部分成功要在原对话中说明。语音播报和卡片保持同一份结果。长期偏好由本人确认，临时替人选购不得改变默认值。
+
+网页、手机和常亮屏应能回到原任务。进度、预约、草稿、语音占用、登录和承诺范围要分别保留或释放。服务端在提交前重新检查身份、版本与金额。更换设备不能扩大授权或重放交易。共享服务的日常功能不能依赖 Mac。保留本机和常在线资料的独立边界。
+
+[逐项验收和关键反例](output/qa/2026-12-29-alice-daily/verification.md)分别说明隔离验证、真实读取、实机及授权边界。界面可见、实际播放、外部结果和实际安装要分开核实。
+
+## 12 月 28 日 · 手机与 Pi 可以独立使用 Alice
+
+用户要求 Mac 关机时，联网的 Pi 和手机仍能使用 Alice 并接续购物、订房和机票测试。登录同一常在线服务后，可以从普通对话查看已保存的安排和已提交的测试订单。换设备处理未付款的预订时，只转移选定的有效确认页。原设备失去确认权，接收设备需重新核对。
+
+货品规格、数量、商户、订单、已付金额、预订确认和机票签发各按原记录核实。查价、云端浏览、选中商品和换设备均不授予付款许可。设备未登录、多人抢同一确认页、网络中断或收款账号过期时不得补交订单。口述和屏幕操作共用这一规则。
+
+Mac 本机资料保留在原处。显示日历检查结果时须说明实际读取的来源。远端语音唤醒在当前页面另行同意后才可传音。Mac 上的桌面工具不能成为手机或 Pi 完成日常操作的前提。[本次验收与实机边界](output/qa/2026-12-27-alice-everywhere/verification.md)。
+
+## 12 月 27 日 · 从一个目标到后续安排
+
+在普通对话里，Alice 应理解目标、检查本人允许使用的资料、比较相互制约的条件，并把可以一起做的步骤放入同一份安排。当前范围包括机酒、购物、聚餐和项目准备。可以一次说明演示日期、准备时长和采购要求，或分几次补充。只改时间不换商品，重新比价也不应改掉时间、数量和已完成的步骤。
+
+本次明确要求优先。长期偏好按类别保存，支持核对、更正和删除。多次一致的已确认选择可以提示为候选，未经本人确认不能变成默认值。偏好不是付款许可。
+
+安排预览不执行写入。核对后可以一起建立或更新私人待办、桌面日程及提醒。确认前重查时间冲突，不允许出现部分写入。已确认的出游条件可在原报价过期后重查，保持环境、航班、行李、房型与退订条件一致。单独选择跨天跟进后，才可以在登录自然到期以后继续按原条件读忙闲和查价，主动退出、停止或撤销授权后不能继续。日程、预约、订单、支付和出票分别以对应回执为准。
+
+[四项体验及验收记录](output/qa/2026-12-27-personal-agent/verification.md)。
+
+## 12 月 26 日 · 从出游意愿到机酒方案
+
+在日常 Alice 对话里，说「我想去东京玩」就能启动旅行规划。本人已允许查看个人资料时，Alice 应核对桌面及已连接的 Google 主日历，避开整段出行的冲突，比较同一日期的往返航班和住宿。推荐需说明机酒小计、接驳与可玩时间的估算、跨日返程及主要取舍。日期、人数和出发地的默认值须让人看得见、改得动。偏好优先取自本次要求，再参考本人明确保存的习惯。
+
+更改预算、日期、出发地、人数、行李或住宿区域后，保留仍适用的条件。当前卡片的顺序决定文字、语音和点击所指的选项。改聊其他事情后只有明确提及该行程才重新打开。选定前和打开机票或房型前重新核对日历。原选择冲突时可以重新规划，不能替本人选另一套。日历不可用、授权失效、供应商结果缺失、真实权限不足和超出预算都要区分。
+
+规划只读。测试报价必须标明沙盒，真实报价要求不能降为演练。打开复核仍要沿用原报价和登录的批准边界。规划和选择均不会写入日历、预订机票或酒店、发起付款。模型调用正常计量。[本轮实现与验收](output/qa/2026-12-26-personal-trips/verification.md)。
+
+## 12 月 26 日 · WebRTC 与持续跟进
+
+日常网页和原生 iPhone 客户端在桌面允许、浏览器支持时优先准备 WebRTC。准备信令不采音，不发送个人历史。叫名仍在本机，触发后允许立即说话。只有登录、语音占用和用量检查通过才激活。激活之前准备失败可使用普通语音，已激活的通话不自动再开一条计费会话。通话建立、首个可用答复、实际播报、报价卡和确认回执分别验收。
+
+普通通话保持一分钟空闲退出。可主动开启单次云端待机，最长十分钟。说明持续收音、费用和任何人声都可能唤起的边界。实时画面先本地预览，再逐次选择分享。停止分享、切走页面、进入待机或结束通话应停止发送。长待机和分享过画面的通话要求在屏幕确认软件修改。摄像头、对话、提醒均不授予购买权限。
+
+价格提醒沿用当前拥有者、任务、登录和隐私范围。对 Shopify 的港币查询保存获准的条件，重新查货后核对库存、规格和小计。对已选测试酒店保留原酒店、日期、入住条件、房型、餐食和退款类别。明确问进度直接读已有状态，复杂说法由 Sol 调用同一只读工具。启动时确认，命中后提醒一次，后续购买另审。[本轮证据](output/qa/2026-12-26-alice-webrtc/verification.md)。
+
+## 12 月 26 日 · Alice 语音
+
+Mac 网页、原生 iPhone 客户端和 Pi 共用的语音服务统一请求 GPT-Live 1.2。文字和工具委派保留 GPT‑6.2 Sol，实际查价、选项核对与授权仍走原业务服务。切换版本不扩大工具权限。报价核对完毕不表示已经下单或付款。
+
+默认音色保留 A3 v9。用户可在「助理风格」试听后另选音色。在「日历与助理」选择「多等一下」「自然」或「尽快回答」，下一次语音对话使用该回复时机。叫名优先在本地识别。只可播放经核对、匹配此声音和语种的固定应声。试听、接通、真正的答复与播放完毕分别验证。
+
+[当前验收和设备范围](output/qa/2026-12-26-live12/verification.md)。
+
 ## 12 月 13 日 · Shopify 付款模式与原单核实
 
 日常 Mac 已接通 Shopify 官方开发店和测试网关。真实商品与测试订单保留独立身份。商品卡到期后，购买记录可以核验原测试草稿。只有匹配的未付草稿能重新打开专属付款页，已付款则显示原订单编号和测试金额。没有真实消费、真实商户订单或配送。
@@ -282,7 +350,7 @@ At rest, Alice’s upper arms hang near vertical and her elbows remain softly be
 
 Rotation along the arm belongs to the forearm. Gratitude and laughter keep the palm turned toward Alice, with the free arm clear of the working sleeve. Rehearse both sides and interruptions, including the full lift and return. Review the skinned hand, face, coat, sleeves and moving hair. The native before/after film and the per-gesture audit distinguish exposed fingers, skin naturally covered by the cuff, and textile contacts. [Acceptance](output/qa/2026-11-21-alice-hands-live11/verification.md).
 
-The daily voice connection uses GPT-Live-1.1 over the existing server WebSocket. A3 v9 and GPT-6.2 Sol delegation remain selected. The local wake path handles time between conversations. WebRTC standby fits short pauses within an already-open WebRTC call and keeps its microphone track active. [Official standby behavior](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions).
+On 21 November the daily service used GPT-Live-1.1 over the existing server WebSocket, with A3 v9 and GPT-6.2 Sol delegation. The [26 December update](output/qa/2026-12-26-live12/verification.md) supersedes that Live version. The local wake path handles time between conversations. WebRTC standby fits short pauses within an already-open WebRTC call and keeps its microphone track active. [Official standby behavior](https://developers.openai.com/api/docs/guides/live-conversations#managing-idle-sessions).
 
 ## 2026-11-21 Expressive reactions in ordinary Alice conversation
 
@@ -339,11 +407,13 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 
 ## 当前要求
 
+本节保留基础设计约束。模型、语音、登录、交易和部署按页首较新的专节及[交接](handoff.md)核对。
+
 三位学生、一台桌面原型；默认英文、支持简体中文。组号统一Group 2，身份与计划分工以[成员资料](planning/2026-09-14/group-2-details.json)为准。**本学期以完成软件和AI为主，硬件尽量完成Luwu机械臂与树莓派集成。**清扫、自动回座、无线充电与光学整机保留研究，不作为本学期软件交付的前置。
 
 - 三端以深色Alice主场景进入，保持自适应、大尺寸虚拟形象和可见的半透明输入区；手机左侧保留完整月历、时间、天气和待办，较矮屏幕允许信息区独立滚动；Mac媒体先本机预览，显式分享后才发画面。界面详情按需展开。手机、电脑及Linux触摸屏共享业务数据；设备常亮页独立构图。手机使用全屏Alice首页与按需Plan／More，保留虚拟形象和简洁操作。
 - 个人 Agent 的目标包括邮件跟踪、建议和语音生活事务代办。离线邮箱/购物/日程样本已实现同一事务接续、拥有者核对、静音延后通知和联合备份；它们不能代替真实账号、订单或出票验收。[研究总入口](research/personal-agent-research-index.md)保留真实旅程目标。
-- 同一助理贯通文字、语音、短期上下文、经批准的长期记忆、日历和事务。**默认OpenAI：独立文字／托管浏览器和Live委托推理GPT‑6.2 Sol，语音GPTLive1，Realtime2.1保留显式对照；Qwen保留历史已测候选，不作静默回退。**Qwen Audio／Gemini已有协议适配；OpenAI Realtime2.1与GPT-Live1＋Luna已完成一轮虚构业务／合成语音实测，Mini有英文参照。真人同条件比较仍待；不能把协议模拟当成真实效果。
+- 同一助理贯通文字、语音、短期上下文、经批准的长期记忆、日历和事务。**默认OpenAI：独立文字／托管浏览器和Live委托推理GPT‑6.2 Sol，语音按 12 月 26 日决定使用 GPT-Live 1.2，Realtime2.1 保留显式对照；Qwen保留历史已测候选，不作静默回退。**Qwen Audio／Gemini已有协议适配；OpenAI Realtime2.1与GPT-Live1＋Luna已完成一轮虚构业务／合成语音实测，Mini有英文参照。真人同条件比较仍待；不能把协议模拟当成真实效果。
 - 真实、受限的电脑／软件操作是核心；先推进Linux。允许范围、批准、取消、超时、未知结果和独立读回由程序控制。默认每次询问；拥有者可在输入框旁／设置中显式启用完整权限，对新请求中的已支持软件操作授予持续授权。模型不能更改权限或自行确认，实体输出仍独立批准。见[权限契约](desk-companion/docs/assistant-permissions.md)。
 - 日历等简单查询约5秒提供有用回答是体验目标。工具等待、首音、首个有用词与作业完成分别计时。
 - Alice声音先验收音色和自然感，再推进集成：甜、轻软、可爱而自然的台湾国语女声；英语和粤语仍需自然、保持同一角色。原创音色按年轻成年女性设计，不靠变调或夸张奶音代替自然度。已被用户否决的LJSpeech参考样本只保留技术记录。当前按用户最新明确要求将A3作为三端默认，保留原版A便于切回；A1已否决、A2尚不满意，三语与真人声学效果仍分别验收。
@@ -351,6 +421,8 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 - 固定相机→个人标定→可见性／持续条件→具体反馈→新观察复测仍是必做主线。遮挡／缺帧为无法判断，不宣称医学诊断、情绪／专注评分或长期健康改善。
 
 ## 当前分支实现与边界
+
+**HISTORICAL**　下表记录 11 月分支当时的实现。按[页首入口](#当前要求从这里查)核对更新后的行为及版本。
 
 | 模块 | 已实现 | 仍须独立验证 |
 |---|---|---|
@@ -371,6 +443,8 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 
 ## 当前证据
 
+**HISTORICAL**　这里的数字只对应下列 10 月至 11 月的候选，不汇入新任务的验收。
+
 11月7日：Pi上的真实OpenAI已操作Chromium完成受控购物改价／数量／折扣／运费与显式状态接续、航班比较及跨日时区检查；同一FYP工具服务生成日历草稿，经测试拥有者确认后独立读回且重复确认不重复创建。真实京东遇验证即停，国泰页面加载失败；原生邮箱仍未连接。测试邮件由Codex Gmail连接器协助送达并读回，与Pi独立发信明确区分。[本轮详细QA](output/qa/2026-11-07-live-agent-eval/verification.md)。
 
 11月6日：合并候选1949后端／328前端；浏览器功能1991全后端、后续33项配置／OpenAI／浏览器检查、330前端及类型／构建通过。真实Chromium操作覆盖购物改价／数量／折扣／运费、航班日期／人数／行李／跨日到达、公开测试网站导航及停止后接续。规划由离线协议脚本驱动，不是实时模型自主通过，真实订单／出票0。[浏览器契约](desk-companion/docs/computer-use.md)与[研究更新](research/2026-11-06-general-browser-and-openai.md)。
@@ -385,11 +459,11 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 
 默认不开摄像头／麦克风，不持久保存原始音视频；外部密钥只留后端。模型不能更改拥有者权限、任选路径或启动任意电脑动作；已授权的软件动作由独立PermissionService核验并调用原有业务服务。回执丢失先核验，不重放未知写入。配对身份不等于拥有者管理权。
 
-应用默认以`DESK_AUTO_OWNER=1`自动连接可信的本机工作区，移除所有应用端密码表单和Sign out入口；仅直接回环、无转发、可信本地来源可取得普通8小时Cookie。公网与配对设备仍保留原权限边界，真实远程手机使用可信HTTPS／配对。会话恢复不自动重试业务写入。旧口令API只保留兼容／恢复用途。[连接契约](desk-companion/docs/passwordless-device.md)。
+可信回环的本机工作区采用 `DESK_AUTO_OWNER=1` 自动连接。常在线服务按[独立登录与退出规则](desk-companion/docs/shared-desk.md)运行，早期移除密码表单和退出入口的本地约定仅适用于当时的本机模式；仅直接回环、无转发、可信本地来源可取得普通8小时Cookie。公网与配对设备仍保留原权限边界，真实远程手机使用可信HTTPS／配对。会话恢复不自动重试业务写入。旧口令API只保留兼容／恢复用途。[连接契约](desk-companion/docs/passwordless-device.md)。
 
-硬件组的[11 月 17 日采购评审、外壳 V3 和 ArUco 打印资料](research/2026-11-17-hardware-progress/README.md)记录硬件研究的最新进度。商品预算 HK$1,944.43，待核运费。V3 保持 320 × 200 × 200 mm，由六块面板和一件可拆 Qi 发射支架组成。H2D 打印包另含五块 ArUco 薄片，学校配置切片、部件尺寸、实际装配和回充待核。[10 月 26 日原审核稿](research/2026-10-26-hardware-procurement-review/README.md)保留历史。
+硬件组的[11 月 17 日采购评审、外壳 V3 和 ArUco 打印资料](research/2026-11-17-hardware-progress/README.md)记录当时的硬件进度。商品预算 HK$1,944.43，待核运费。V3 保持 320 × 200 × 200 mm，由六块面板和一件可拆 Qi 发射支架组成。H2D 打印包另含五块 ArUco 薄片，学校配置切片、部件尺寸、实际装配和回充待核。[10 月 26 日原审核稿](research/2026-10-26-hardware-procurement-review/README.md)保留历史。
 
-**Pi软件已恢复推进；只暂停自动红灯调查。**宿舍网线通过443管理中转恢复访问，main abf6387/schema3已经部署；新免登录／Alice／应用运行环境已经部署，四项真实应用作业与恢复通过。教室与大陆网络保留配置，但不能将宿舍本轮结果当作在其他地点重测。用户澄清红灯先出现、之后才拔插电源，旧“正常按键重启”表述无效；保留已核对的开机后软件／主机身份结果。Luwu与Mini硬件研究、采购批准、接线、台架及连续运行分开；[硬件成员资料](research/2026-10-23-mini-robot-hardware/README.md)不代表本轮实物成绩。
+**Pi 软件继续推进，自动红灯调查仍暂缓。** 以下保留当时的设备记录，最近核实的设备版本见[交接](handoff.md)。宿舍网线通过443管理中转恢复访问，main abf6387/schema3已经部署；新免登录／Alice／应用运行环境已经部署，四项真实应用作业与恢复通过。教室与大陆网络保留配置，但不能将宿舍本轮结果当作在其他地点重测。用户澄清红灯先出现、之后才拔插电源，旧“正常按键重启”表述无效；保留已核对的开机后软件／主机身份结果。Luwu与Mini硬件研究、采购批准、接线、台架及连续运行分开；[硬件成员资料](research/2026-10-23-mini-robot-hardware/README.md)不代表本轮实物成绩。
 
 ## 保存与协作
 

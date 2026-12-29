@@ -35,13 +35,35 @@ test("owner and device manifests are installable and do not name the API", () =>
 
 test("the boot script selects a manifest and registers the shell worker", () => {
   const source = read("pwa.js").toString();
-  const html = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const html = fs.readFileSync(
+    new URL("../index.html", import.meta.url),
+    "utf8",
+  );
   assert.match(html, /src="\/pwa.js"/);
   assert.match(source, /manifest-device\.webmanifest/);
   assert.match(source, /manifest\.webmanifest/);
   assert.match(source, /serviceWorker\.register\("\/sw\.js"\)/);
   assert.equal(source.includes("/api"), false);
   assert.equal(source.includes("caches"), false);
+});
+
+test("installing from a phone returns to the phone assistant with no session in the URL", () => {
+  const manifest = JSON.parse(read("manifest-phone.webmanifest").toString());
+  let rendered = "";
+  vm.runInNewContext(read("pwa.js").toString(), {
+    location: { search: "?surface=phone&conversation=open&private=ignore" },
+    URLSearchParams,
+    document: {
+      write: (s: string) => {
+        rendered = s;
+      },
+      querySelector: () => null,
+    },
+    navigator: {},
+  });
+  assert.match(rendered, /href="\/manifest-phone\.webmanifest"/);
+  assert.equal(manifest.start_url, "/?surface=phone&page=assistant");
+  assert.equal(manifest.display, "standalone");
 });
 
 test("the service worker does not cache authenticated API responses", async () => {
@@ -51,7 +73,9 @@ test("the service worker does not cache authenticated API responses", async () =
   const cache = {
     async match(request) {
       const url = typeof request === "string" ? request : request.url;
-      return url.endsWith("/index.html") ? { url: "/index.html", body: "shell" } : undefined;
+      return url.endsWith("/index.html")
+        ? { url: "/index.html", body: "shell" }
+        : undefined;
     },
     async put(request) {
       puts.push(new URL(request.url).pathname);
@@ -86,7 +110,8 @@ test("the service worker does not cache authenticated API responses", async () =
     },
     fetch(request) {
       const url = typeof request === "string" ? request : request.url;
-      if (url.includes("offline=1")) return Promise.reject(new Error("offline"));
+      if (url.includes("offline=1"))
+        return Promise.reject(new Error("offline"));
       return Promise.resolve({
         ok: true,
         type: "basic",
@@ -97,7 +122,11 @@ test("the service worker does not cache authenticated API responses", async () =
       });
     },
     URL,
-    Response: { error() { return { error: true }; } },
+    Response: {
+      error() {
+        return { error: true };
+      },
+    },
   };
   vm.runInNewContext(read("sw.js").toString(), sandbox, { filename: "sw.js" });
 
@@ -112,18 +141,29 @@ test("the service worker does not cache authenticated API responses", async () =
     return pending;
   }
 
-  assert.equal(dispatch("http://127.0.0.1:8831/api/diagnostics?token=secret"), undefined);
-  assert.equal(dispatch("http://127.0.0.1:8831/api/session", "POST"), undefined);
+  assert.equal(
+    dispatch("http://127.0.0.1:8831/api/diagnostics?token=secret"),
+    undefined,
+  );
+  assert.equal(
+    dispatch("http://127.0.0.1:8831/api/session", "POST"),
+    undefined,
+  );
   assert.deepEqual(puts, []);
 
   const asset = await dispatch("http://127.0.0.1:8831/assets/index-abc.js");
   assert.equal(asset.ok, true);
   assert.deepEqual(puts, ["/assets/index-abc.js"]);
 
-  const offline = await dispatch("http://127.0.0.1:8831/?surface=device&offline=1");
+  const offline = await dispatch(
+    "http://127.0.0.1:8831/?surface=device&offline=1",
+  );
   assert.equal(offline.body, "shell");
   assert.equal(puts.includes("/"), false);
-  assert.equal(puts.some((path) => path.startsWith("/api")), false);
+  assert.equal(
+    puts.some((path) => path.startsWith("/api")),
+    false,
+  );
 
   let installed;
   sandbox.self.listeners.install({
@@ -133,7 +173,10 @@ test("the service worker does not cache authenticated API responses", async () =
   });
   await installed;
   assert.equal(added.includes("/api"), false);
-  assert.equal(added.some((path) => String(path).startsWith("/api")), false);
+  assert.equal(
+    added.some((path) => String(path).startsWith("/api")),
+    false,
+  );
   assert.ok(added.includes("/index.html"));
 
   let activated;

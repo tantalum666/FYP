@@ -1,4 +1,4 @@
-"""A loopback-only static origin for the test card SDK, separate from the owner's desk."""
+"""Static-only origin for the test card SDK, separate from the owner's desk."""
 
 from pathlib import Path
 
@@ -31,26 +31,40 @@ def static_response(request, dist: Path, enabled):
             return Response(status_code=403)
     except (ValueError, AttributeError):
         return Response(status_code=403)
-    target = dist / name
-    if not target.is_file():
-        return Response(status_code=404)
     port = f":{request.url.port}" if request.url.port else ""
     parents = " ".join(
         f"{request.url.scheme}://{h}{port}" for h in ("127.0.0.1", "localhost", "[::1]")
     )
-    return FileResponse(
-        target,
-        headers={
-            "Content-Security-Policy": (
-                "default-src 'none'; script-src 'self' https://js.stripe.com; "
-                "frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.network; "
-                "connect-src https://api.stripe.com https://*.stripe.com https://*.stripe.network; "
-                "img-src https://*.stripe.com data:; style-src 'unsafe-inline'; "
-                f"base-uri 'none'; form-action 'none'; frame-ancestors {parents} capacitor://localhost"
-            ),
-            "Referrer-Policy": "no-referrer",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-        },
-    )
+    return _asset(dist / name, parents + " capacitor://localhost")
+
+
+def hosted_response(request, dist: Path, desk):
+    if request.method not in {"GET", "HEAD"} or request.url.path not in {"/" + FRAME, "/" + SCRIPT}:
+        return Response(status_code=404)
+    return _asset(dist / request.url.path[1:], " ".join(sorted(desk.origins)), desk)
+
+
+def _asset(target, parents, desk=None):
+    if not target.is_file():
+        return Response(status_code=404)
+    headers = {
+        "Content-Security-Policy": (
+            "default-src 'none'; script-src 'self' https://js.stripe.com; "
+            "frame-src https://js.stripe.com https://hooks.stripe.com https://*.stripe.network; "
+            "connect-src https://api.stripe.com https://*.stripe.com https://*.stripe.network; "
+            "img-src https://*.stripe.com data:; style-src 'unsafe-inline'; "
+            f"base-uri 'none'; form-action 'none'; frame-ancestors {parents}"
+        ),
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+    if desk and target.name == FRAME:
+        # Only canonical origins from server configuration, never query-string inputs.
+        html = target.read_text(encoding="utf-8").replace(
+            '<html lang="en">',
+            f'<html lang="en" data-parents="{parents}" data-frame="{desk.card}">',
+        )
+        return Response(html, media_type="text/html", headers=headers)
+    return FileResponse(target, headers=headers)

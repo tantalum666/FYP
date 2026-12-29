@@ -8,7 +8,8 @@ import pytest
 from ui_fixture_paths import CHROME, compiled_fixture, stop_fixture
 
 
-def test_shopify_checkout_does_not_multiply_when_the_composer_updates(tmp_path):
+@pytest.fixture
+def store_page(tmp_path):
     ui = pytest.importorskip("playwright.sync_api")
     root = Path(__file__).resolve().parents[1]
     if not Path(CHROME).is_file() or not (root / "frontend/dist/index.html").is_file():
@@ -55,57 +56,137 @@ uvicorn.run(app, host="127.0.0.1", port={port}, log_level="warning", access_log=
             page.set_default_timeout(10000)
             page.add_init_script('localStorage.setItem("desk.language","zh")')
             page.goto(base + "/?page=assistant&conversation=open", wait_until="domcontentloaded")
-            box = page.get_by_role("textbox", name="向助理发送消息")
-            send = page.get_by_role("button", name="发送消息", exact=True)
-            box.fill("帮我找两本笔记本")
-            send.click()
-            page.locator(".real-product-choice").click()
-            guest = page.get_by_role("button", name="向商家索取结账明细")
-            guest.wait_for()
-            detail = page.locator(".real-product-detail")
-            review = detail.inner_text()
-            assert review.count("Current paper notebook") == 1
-            assert "Navy" in review and "A5" in review and "数量 2" in review
-            assert "Fixture Stationery" in review and "HK$49.98" in review
-            guide = page.get_by_text("测试网关怎么填？", exact=True)
-            assert guide.count() == 0
-            # Trigger repeated renders, as live captions do, without a paid model.
-            box.press_sequentially("那就模拟付款")
-            assert page.locator("details.shopify-test").count() == 1
-            assert guest.count() == 1
-            send.click()
-            draft = page.get_by_role("button", name="创建测试草稿")
-            draft.wait_for()
-            assert guest.count() == 0 and draft.count() == 1
-            assert guide.count() == 0 and "Navy" in detail.inner_text()
-            page.set_viewport_size({"width": 390, "height": 844})
-            assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-            draft.click()
-            checkout = page.get_by_role("link", name="打开测试结账页")
-            checkout.wait_for()
-            guide.click()
-            assert "Test payment gateway" in detail.inner_text() and "111" in detail.inner_text()
-            assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
-            page.set_viewport_size({"width": 1152, "height": 780})
-            page.reload(wait_until="domcontentloaded")
-            checkout.wait_for()
-            assert checkout.count() == 1 and draft.count() == 0 and guest.count() == 0
-            assert guide.count() == 1
-            page.get_by_role("button", name="更多助理选项").click()
-            page.get_by_role("button", name="购买记录", exact=True).click()
-            page.get_by_role("button", name="Shopify 测试结账", exact=False).click()
-            verify = page.get_by_role("button", name="核验原单")
-            verify.wait_for()
-            # The chat stays mounted behind history. Only a fresh, successful
-            # verification can expose the invoice and guide inside a receipt.
-            receipt = page.locator(".purchase-detail")
-            assert not detail.is_visible()
-            assert receipt.locator(".shopify-test-guide, a").count() == 0
-            assert page.locator(".shopify-test-guide:visible").count() == 0
-            verify.click()
-            page.get_by_role("link", name="继续测试付款").wait_for()
-            assert receipt.locator(".shopify-test-guide").count() == 1
-            assert page.locator(".shopify-test-guide:visible").count() == 1
+            yield page, base
             browser.close()
     finally:
         stop_fixture(server)
+
+
+def test_shopify_checkout_does_not_multiply_when_the_composer_updates(store_page):
+    page, _ = store_page
+    box = page.get_by_role("textbox", name="向助理发送消息")
+    send = page.get_by_role("button", name="发送消息", exact=True)
+    box.fill("帮我找两本笔记本")
+    send.click()
+    page.locator(".real-product-choice").click()
+    guest = page.get_by_role("button", name="向商家索取结账明细")
+    guest.wait_for()
+    detail = page.locator(".real-product-detail")
+    review = detail.inner_text()
+    assert review.count("Current paper notebook") == 1
+    assert "Navy" in review and "A5" in review and "数量 2" in review
+    assert "Fixture Stationery" in review and "HK$49.98" in review
+    guide = page.get_by_text("测试网关怎么填？", exact=True)
+    assert guide.count() == 0
+    # Trigger repeated renders, as live captions do, without a paid model.
+    box.press_sequentially("那就模拟付款")
+    assert page.locator("details.shopify-test").count() == 1
+    assert guest.count() == 1
+    send.click()
+    draft = page.get_by_role("button", name="创建测试草稿")
+    draft.wait_for()
+    assert guest.count() == 0 and draft.count() == 1
+    assert guide.count() == 0 and "Navy" in detail.inner_text()
+    page.set_viewport_size({"width": 390, "height": 844})
+    assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    draft.click()
+    checkout = page.get_by_role("link", name="打开测试结账页")
+    checkout.wait_for()
+    guide.click()
+    assert "Test payment gateway" in detail.inner_text() and "111" in detail.inner_text()
+    assert detail.evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.set_viewport_size({"width": 1152, "height": 780})
+    page.reload(wait_until="domcontentloaded")
+    checkout.wait_for()
+    assert checkout.count() == 1 and draft.count() == 0 and guest.count() == 0
+    assert guide.count() == 1
+    page.get_by_role("button", name="更多助理选项").click()
+    page.get_by_role("button", name="购买记录", exact=True).click()
+    page.get_by_role("button", name="Shopify 测试结账", exact=False).click()
+    verify = page.get_by_role("button", name="核验原单")
+    verify.wait_for()
+    # The chat stays mounted behind history. Only a fresh, successful
+    # verification can expose the invoice and guide inside a receipt.
+    receipt = page.locator(".purchase-detail")
+    assert not detail.is_visible()
+    assert receipt.locator(".shopify-test-guide, a").count() == 0
+    assert page.locator(".shopify-test-guide:visible").count() == 0
+    verify.click()
+    page.get_by_role("link", name="继续测试付款").wait_for()
+    assert receipt.locator(".shopify-test-guide").count() == 1
+    assert page.locator(".shopify-test-guide:visible").count() == 1
+    # A failed second provider check cannot leave the previous verification
+    # label or a resumable invoice on the visible receipt.
+    page.route("**/purchases/shopify/**", lambda r: r.fulfill(
+        status=409, json={"error": {"code": "PURCHASE_ORIGINAL_UNAVAILABLE"}},
+    ), times=1)
+    verify.click()
+    page.get_by_text("暂未取得原商户的最新回执。", exact=False).wait_for()
+    assert "已从原商户核验" not in receipt.inner_text()
+    assert "上次记录" in receipt.inner_text()
+    assert receipt.get_by_role("link").count() == 0
+    verify.click()
+    receipt.get_by_role("link", name="继续测试付款").wait_for()
+
+
+def test_alert_requires_approval_and_survives_reopening_on_phone(store_page):
+    page, base = store_page
+    request = page.context.request
+    watches = base + "/api/assistant/price-watches"
+    box = page.get_by_role("textbox", name="向助理发送消息")
+    submit = page.get_by_role("button", name="发送消息", exact=True)
+    start = page.get_by_role("button", name="开始到价提醒", exact=True)
+    box.fill("帮我找两本笔记本")
+    submit.click()
+    page.get_by_role("button", name="按条件盯价").wait_for()
+    box.fill("两本加起来低于四十港元就通知我，先别买。")
+    submit.click()
+    panel = page.locator("section.price-watches")
+    start.wait_for()
+    assert panel.locator('input[type="number"]').input_value() == "39.99"
+    assert "× 2" in panel.inner_text()
+    assert not request.get(watches).json()["watches"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    start.scroll_into_view_if_needed()
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth+1")
+    assert start.evaluate("e=>{const r=e.getBoundingClientRect();return r.top>=0 && r.bottom<=innerHeight}")
+    start.click()
+    row = panel.locator(".price-watch-row")
+    row.wait_for()
+    active = request.get(watches).json()["watches"]
+    assert len(active) == 1 and active[0]["ceiling_minor"] == 3999
+    page.reload(wait_until="domcontentloaded")
+    box.fill("查看我的价格提醒")
+    submit.click()
+    row.wait_for()
+    assert row.count() == 1 and "39.99" in row.inner_text()
+    assert not page.locator(".shopify-test-guide, .shopping-payment").count()
+    assert [a["id"] for a in request.get(watches).json()["watches"]] == [active[0]["id"]]
+
+
+def test_repeated_timestamp_retains_turns_and_only_the_new_quantity_card(store_page):
+    from datetime import UTC, datetime
+    from playwright.sync_api import expect
+
+    page, _ = store_page
+    page.clock.set_fixed_time(datetime.now(UTC))
+    box = page.get_by_role("textbox", name="向助理发送消息")
+    send = page.get_by_role("button", name="发送消息", exact=True)
+
+    def message(text):
+        box.fill(text)
+        with page.expect_response("**/api/assistant/messages/stream") as posted:
+            send.click()
+        assert posted.value.ok
+        posted.value.finished()
+
+    message("帮我找两本笔记本")
+    expect(page.locator(".real-product-choice")).to_have_count(1)
+    message("改成三本")
+    expect(page.locator(".assistant-turn.user")).to_have_count(2)
+    expect(page.locator(".real-product-choice")).to_have_count(1)
+    message("就第一款")
+    expect(page.locator(".assistant-turn.user")).to_have_count(3)
+    expect(page.locator(".real-product-detail")).to_contain_text("数量 3")
+    expect(page.locator(".real-product-detail")).to_contain_text("HK$74.97")
+    expect(page.locator(".real-product-choice")).to_have_count(1)

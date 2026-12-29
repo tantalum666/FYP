@@ -159,8 +159,33 @@ def test_joined_greetings_keep_the_complete_name_and_different_names_are_not_cal
     assert _longer_word(["D"] + alice)
     assert _longer_word(["W", "IY1", "N", "P"] + alice)
     assert _longer_word(alice + ["AH0", "N"])
+    assert _longer_word(["ài", "l", "ì", "s", "ēn"])
+    assert _longer_word(["ài", "l", "ì", "s", "ūn"])
     assert not _longer_word(alice)
     assert not _longer_word(["HH", "AY1"] + alice)
+
+
+def test_close_name_veto_requires_agreement_and_cannot_accept_a_partial_greeting(monkeypatch):
+    np = pytest.importorskip("numpy")
+    from desk.agents.isolated_name import IsolatedName
+
+    samples = np.r_[np.zeros(3840), np.ones(5280) * 0.1, np.zeros(4800)]
+    checker = IsolatedName({})
+    for tokens, decision, veto in [
+        (["EH1", "L", "AH0", "S"], False, True),
+        (["HH", "EY1", "L", "AH0"], False, False),
+        (["HH", "EY1", "L", "AH0", "S"], True, False),
+        (["ài", "l", "ì", "s", "ēn"], False, True),
+    ]:
+        checker.reset()
+        monkeypatch.setattr(checker, "_phones", lambda values: tokens)
+        assert checker._matches(samples, 33) is decision
+        assert bool(checker.veto_frames) is veto
+    checker.reset()
+    sounds = iter([["EH1", "L", "AH0", "S"]] * 2 + [["AE1", "L", "AH0", "S"]])
+    monkeypatch.setattr(checker, "_phones", lambda values: next(sounds))
+    assert checker._matches(samples, 33)
+    assert not checker.veto_frames
 
 
 def test_wrong_name_veto_lasts_for_one_late_keyword_only():

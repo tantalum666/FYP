@@ -4,6 +4,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 
 from .price_watches import WatchRequest, WatchScope
+from .hotel_alerts import reopen
+from .flight_booking.checkout_routes import require_secure_form
 
 
 def routes(runtime, authenticated):
@@ -45,5 +47,10 @@ def routes(runtime, authenticated):
     @router.post("/{ident}/stop")
     def stop(ident: str, payload: WatchScope, p=Depends(who)):
         return result(runtime.price_watches.stop(p, payload.task_id, ident))
+
+    @router.post("/{ident}/hotel-review")
+    def hotel(ident: str, payload: WatchScope, request: Request, p=Depends(who)):
+        require_secure_form(request)
+        return result(reopen(runtime.price_watches, p, payload.task_id, ident))
 
     return router
