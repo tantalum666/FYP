@@ -234,7 +234,7 @@ class TextSessions:
         try:
             def capture_cost():
                 if self.runtime.openai_spend.path and turn and usage_ids:
-                    usage = api.terminal_usage(sid, turn)
+                    usage = api.terminal_usage(sid, turn, retiring=True)
                     if usage:
                         self.record_usage(usage_ids[0], usage)
                         self.runtime.openai_spend.usage(usage_ids, token_estimate(usage), final=True)
