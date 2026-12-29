@@ -542,8 +542,8 @@ class TextSessions:
             observer.close()
             if record and not keep and isinstance(sid, str) and SESSION_ID.fullmatch(sid):
                 usage_ids = [] if not usage_id or responder.final_usage_received else [usage_id, *responder.budget_ids]
-                self._retire(api, record["marker"], sid, turn_id, key, usage_ids,
-                             background=bool(observed_reply and responder.local_reply))
+                self._retire(api, record["marker"], sid, turn_id or responder.tool_turn, key, usage_ids,
+                             background=bool(responder.local_reply))
             else:
                 api.client.close()
                 if record:
@@ -661,6 +661,7 @@ class TextFunctions:
         self.budget_ids = []
         self.budget_scope = None
         self.final_usage_received = False
+        self.tool_turn = None
         self.calls = {}
         self.local_reply = None
         self.weather_result = None
@@ -686,6 +687,10 @@ class TextFunctions:
         # An ambiguous parallel batch has no authority to choose among mutations.
         if len(actions) > 1 and any(CAPABILITIES[a["name"]].risk != "read" for a in actions):
             raise ValueError("Parallel action needs a single choice")
+        # A denied continuation or lost acknowledgement can leave observe()
+        # without a return value. Preserve only the verified root turn so the
+        # closer can reconcile the already admitted input without resubmission.
+        self.tool_turn = turn_id
         for a in actions:
             ident = a["call_id"]
             signature = digest(encode([a["name"], a["arguments"]]))

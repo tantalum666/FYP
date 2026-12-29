@@ -17,13 +17,17 @@ from desk.text_ai import TextConfig
 from session_protocol_fixture import install_session_protocol
 
 
-def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path, monkeypatch):
+@pytest.mark.parametrize("share, sent_results", [(3_000_000, 1), (200_000, 0)])
+def test_late_cost_and_delete_conflict_after_a_local_draft(
+    tmp_path, monkeypatch, share, sent_results
+):
     app = create_app(tmp_path / "store", password="fixture", scheduler=False)
     rt = app.state.runtime
     provider = install_session_protocol(rt)
     provider.next_calls = [("task_create_draft", {"title": "Review tomorrow's itinerary"})]
     path = tmp_path / "ledger.sqlite"
-    provision(path, start="2026-12-01", through="2026-12-31", share=3_000_000)
+    # In the second case the original input fits but another tool result does not.
+    provision(path, start="2026-12-01", through="2026-12-31", share=share)
     ledger = rt.openai_spend = DailySpend(path, lambda: datetime(2026, 12, 1, tzinfo=UTC))
     ledger.reserve("unrelated", "other", 100_000)
     usage = {"input_tokens": 120, "output_tokens": 18}
@@ -43,7 +47,9 @@ def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path, monkeypatch
                 json={
                     "session_id": "sess_sample1",
                     "id": "turn_1",
-                    "status": "in_progress" if reads[-1] < 5.3 else "cancelled",
+                    "status": ("in_progress" if sent_results else "waiting")
+                    if reads[-1] < 5.3
+                    else "cancelled",
                     "usage": usage if reads[-1] >= 7.57 else None,
                 },
             )
@@ -89,7 +95,7 @@ def test_late_cost_and_delete_conflict_after_a_local_draft(tmp_path, monkeypatch
         release.set()
         rt.text_ai.sessions.shutdown()
     assert len(rt.assistant.proposals()) == 1 and not rt.tasks.listing()["tasks"]
-    assert len(provider.creations) == len(provider.functions) == 1
+    assert len(provider.creations) == 1 and len(provider.functions) == sent_results
     assert sum(e["type"].endswith(".cancel") for e in provider.events) == 1
     assert ledger.summary()["accounted_usd"] == (100_000 + token_estimate(usage)) / 1_000_000
     assert reads[-1] >= 7.57 and deletes == ["/sess_sample1"] * 2 and not provider.sessions
