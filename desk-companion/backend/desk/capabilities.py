@@ -125,7 +125,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("calendar_change_draft", "draft", ChangeProposal),
         Capability("posture_status", "read", EmptyArgs, text=False),
         Capability("owner_search", "read", OwnerSearch),
-        Capability("plate_summary", "read", PlateQuery),
+        Capability("plate_summary", "read", PlateQuery, timeout=12.0),
         Capability("owner_clock", "read", OwnerClockArgs),
         Capability("propose_plan", "read", ProposePlan),
     ]

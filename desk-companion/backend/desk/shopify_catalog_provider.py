@@ -12,6 +12,7 @@ import httpx
 from pydantic import Field, field_validator
 
 from .bounded_json import bounded_json_request
+from .preference_scope import no_defaults
 from .schemas import StrictModel
 from .store import DomainError
 
@@ -53,6 +54,7 @@ def money_unit(currency):
 
 
 class CatalogQuery(StrictModel):
+    skip_defaults: bool | None = no_defaults(item=True)
     query: str = Field(
         min_length=1, max_length=150, description="Only product keywords supplied by the buyer."
     )
@@ -207,14 +209,20 @@ def variant_options(raw):
     options = raw.get("options")
     if not isinstance(options, list):
         return {}
-    return {
-        field: value
-        for option in options
-        if isinstance(option, dict)
-        and (name := label(option.get("name")))
-        and (field := _ATTRIBUTE.get(name.casefold()))
-        and (value := label(option.get("label")))
-    }
+    selected = {}
+    for option in options:
+        if not isinstance(option, dict):
+            continue
+        field = _ATTRIBUTE.get((label(option.get("name")) or "").casefold())
+        value = label(option.get("label"))
+        if not field or not value:
+            continue
+        if field in selected and option_value(field, selected[field]).casefold() != option_value(field, value).casefold():
+            # A translated duplicate is possible, but a conflicting option
+            # cannot be silently resolved by whichever field appeared last.
+            return None
+        selected[field] = value
+    return selected
 
 
 def option_value(name, value):
@@ -238,8 +246,18 @@ def filter_attributes(query):
     return attributes
 
 
-_SHIRT = re.compile(r"\b(?:t[\s-]?shirts?|tees?)\b|[Tt][恤裇]", re.I)
-_MULTIPACK = re.compile(r"\b(\d{1,2})[\s-]*(?:pack|pcs?|pieces?)\b|\bpack of (\d{1,2})\b|(\d{1,2})件[装裝]", re.I)
+_SHIRT = re.compile(
+    r"\b(?:t[\s‐‑–-]?shirts?|tees?)(?:\b|(?-i:(?<=[a-z])(?=[A-Z])))|t\s*[恤裇]|[tＴ]シャツ|티셔츠", re.I,
+)
+_USB_DRIVE = re.compile(
+    r"u\s*[盘盤]|[随隨]身碟|\b(?:(?:flash|thumb|pen|jump)[ -]?drives?|"
+    r"usb(?:[- .\d]+| (?:type[- ]?)?[ac] )?(?:flash|sticks?|drives?)|cl[ée]s? usb)\b",
+    re.I,
+)
+_MULTIPACK = re.compile(
+    r"(?<![a-z0-9])(\d{1,2})[\s-]*(?:pack|pcs?|pieces?|pk)\b"
+    r"|\bpack of (\d{1,2})\b|(\d{1,2})\s*件[装裝]", re.I,
+)
 
 
 def pack_size(text):
@@ -249,11 +267,21 @@ def pack_size(text):
 
 def matches_options(raw, query, product=None):
     values = variant_options(raw)
+    if values is None:
+        return False
+    group = label(product.get("title")) if product is not None else None
+    # Only make category claims that the seller's product itself supports.
+    # A variant titled "White XL" or "128GB" cannot establish the product type.
+    if product is not None:
+        for kind in (_SHIRT, _USB_DRIVE):
+            if kind.search(query.query) and not kind.search(group or ""):
+                return False
+    titles = [name for name in (group, label(raw.get("title"))) if name]
     if _SHIRT.search(query.query):
-        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
         # Two individually priced T-shirts are not two three-packs. Retain
         # explicit multipack searches without treating XL numbers as pack sizes.
-        if (pack_size(title) or 1) != (pack_size(query.query) or 1):
+        packs = {count for title in titles if (count := pack_size(title))}
+        if (packs or {1}) != {pack_size(query.query) or 1}:
             return False
     if storage := requested_storage(query):
         # Marketplace titles may advertise several capacities while the
@@ -261,8 +289,7 @@ def matches_options(raw, query, product=None):
         specific = values.get("capacity")
         if not specific and capacities(values.get("size", "")):
             specific = values["size"]
-        title = " ".join(filter(None, (label(raw.get("title")), label((product or {}).get("title")))))
-        if capacities(specific or title) != {storage}:
+        if capacities(specific or " ".join(titles)) != {storage}:
             return False
     return all(
         option_value(name, values.get(name, "")).casefold() == option_value(name, expected).casefold()
@@ -338,6 +365,8 @@ def merchant_variant(product, raw):
     }
     if options := variant_options(raw):
         candidate["options"] = options
+        if "color" in options and _SHIRT.search(title):
+            candidate["pattern_unverified"] = True
     if isinstance(rating := raw.get("rating"), dict):
         value, count = rating.get("value"), rating.get("count")
         if (rating.get("scale_max") == 5 and type(value) in {int, float}

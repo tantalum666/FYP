@@ -49,12 +49,18 @@ class Plan:
     problem: str | None = None
     focused: int | None = None
     watch_target: int | None = None
+    shared_calendar: bool = False
 
 
 def previous_id(chat, voice_turn=None):
     last = preceding_user(chat, voice_turn)
     reference = last.get("shown_offer")
     return reference[1] if reference and reference[0] == "trip" else last.get("trip_parent")
+
+
+def retry_id(chat, voice_turn):
+    reference = preceding_user(chat, voice_turn).get("shown_offer")
+    return reference[1] if reference and reference[0] == "trip_retry" else None
 
 
 class TripPlans:
@@ -82,6 +88,10 @@ class TripPlans:
         from ..recall import zone_of
 
         prior = previous_id(chat, voice_turn)
+        if not prior and retry_id(chat, voice_turn):
+            again = local_request(words, True)
+            if again and again.action == "retry":
+                return again
         if not prior and (match := resume_reference(normalized(words))):
             prior = self._last_shown(chat, match)
         if prior and re.fullmatch(
@@ -241,10 +251,12 @@ class TripPlans:
         if ident and previous_id(chat, voice_turn) != ident:
             return problem("expired", zh)
         reference = ident or previous_id(chat, voice_turn)
+        if request.action == "retry":
+            reference = reference or retry_id(chat, voice_turn)
         if request.action == "show" and (match := resume_reference(text)):
             reference = self._last_shown(chat, match)
         previous = self._read(
-            reference, scope, allow_refresh=request.action in {"refresh", "revise", "show"}
+            reference, scope, allow_refresh=request.action in {"refresh", "revise", "show", "retry"}
         )
 
         def guard(db=None):
@@ -315,7 +327,7 @@ class TripPlans:
         busy = read_calendar(self.runtime, principal, start, end)
         guard()
         if busy.google in {"unavailable", "reconnect"}:
-            return problem("calendar", zh)
+            return {**problem("calendar", zh), "trip_retry": plan.id}
         if busy.clashes(option.out, option.back) or (
             request.action == "show"
             and any(busy.clashes(row.out, row.back) for row, _ in plan.options)
@@ -406,7 +418,7 @@ class TripPlans:
                 )
 
             started = monotonic()
-            earlier = prior if request.action == "revise" and not prior.faults else None
+            earlier = prior if request.action in {"revise", "retry"} else None
             batches, faults = self.inventory.fetch(
                 query,
                 city,
@@ -479,6 +491,7 @@ class TripPlans:
             iso(expires),
             options,
             problem=reason,
+            shared_calendar=bool(getattr(self.runtime, "shared_desk", None)),
         )
         from ..price_watches import requested_target
         target = requested_target(words)

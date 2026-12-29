@@ -11,6 +11,8 @@ export function useAliceWake({
   engaged,
   onWake,
   ownerKey,
+  shared = false,
+  language,
   occupied = false,
 }: {
   available: boolean;
@@ -18,6 +20,8 @@ export function useAliceWake({
   engaged: boolean;
   onWake: (takeInput: TakeWakeInput) => Promise<void>;
   ownerKey?: string;
+  shared?: boolean;
+  language?: string;
   occupied?: boolean;
 }) {
   const [enabled, setEnabled] = useState(false);
@@ -27,9 +31,10 @@ export function useAliceWake({
   >("off");
   const current = useRef<WakeAudio | null>(null);
   const restored = useRef<string | undefined>(undefined);
-  const preference = ownerKey
-    ? `desk.alice-wake.v1:${apiOrigin()}:${ownerKey}`
-    : undefined;
+  const preference =
+    ownerKey && !shared
+      ? `desk.alice-wake.v1:${apiOrigin()}:${ownerKey}`
+      : undefined;
   const savePreference = useCallback(
     (value: boolean) => {
       if (!preference) return;
@@ -125,19 +130,33 @@ export function useAliceWake({
             (
               await request<{ ticket: string }>("/wake/tickets", {
                 method: "POST",
+                ...(shared
+                  ? { headers: { "X-Desk-Wake-Audio": "this-page" } }
+                  : {}),
                 body: "{}",
               })
             ).ticket,
           () => live && current.current === engine,
         ),
       url.href,
+      shared ? language : undefined,
     );
     return () => {
       live = false;
       engine.stop();
       if (current.current === engine) current.current = null;
     };
-  }, [enabled, available, paused, engaged, pause, failed, attempt]);
+  }, [
+    enabled,
+    available,
+    paused,
+    engaged,
+    pause,
+    failed,
+    attempt,
+    shared,
+    language,
+  ]);
   return {
     enabled,
     state,

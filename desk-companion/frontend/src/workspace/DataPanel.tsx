@@ -39,6 +39,24 @@ interface ImportResult {
   tasks_kept: number;
   memories_created: number;
   memories_kept: number;
+  persona_created?: number;
+  jobs_created?: number;
+  mailbox_created?: number;
+  offline_calendar_created?: number;
+  shopping_created?: number;
+}
+
+function backupSummary(metadata: Preview["metadata"], t: Translate) {
+  return [
+    ["tasks_count", t("Tasks", "待办")],
+    ["memories_count", t("Saved facts", "记忆")],
+    ["persona_count", t("Assistant style", "回复风格")],
+    ["jobs_count", t("Computer jobs", "电脑任务")],
+    ["mailbox_connections", t("Mail sources", "邮件来源")],
+    ["offline_calendar_connections", t("Calendars", "日历来源")],
+    ["shopping_connections", t("Shopping sources", "购物来源")],
+  ].filter(([key]) => Number(metadata[key]) > 0)
+    .map(([key, label]) => `${label} ${Number(metadata[key])}`).join(" · ");
 }
 
 export function DataPanel({ t }: { t: Translate }) {
@@ -71,12 +89,23 @@ export function DataPanel({ t }: { t: Translate }) {
   const fence = useRef(new ResponseFence()).current;
   fence.update(JSON.stringify([scope, google?.version, google?.review_version]), canReview);
   const epoch = fence.capture();
+  const files = useRef(new ResponseFence()).current;
+  files.update(session, visible);
+  const fileEpoch = files.capture();
   const busy = activity === true || activity === epoch;
   const lastWrite = useRef<{ key: string; epoch: number } | null>(null);
   const isGoogle = draft?.kind === "google" || draft?.kind === "google_refresh";
-  const preview =
-    isGoogle && (draft.epoch !== epoch || !canReview || draft.metadata.review_version !== google?.review_version)
-      ? null : draft;
+  const preview = isGoogle
+    ? draft.epoch === epoch && canReview && draft.metadata.review_version === google?.review_version ? draft : null
+    : draft?.epoch === fileEpoch && files.accepts(fileEpoch) ? draft : null;
+  const contents = preview?.kind === "backup" ? backupSummary(preview.metadata, t) : "";
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (preview?.preview_id && !isGoogle) {
+      previewHeading.current?.focus({ preventScroll: true });
+      previewHeading.current?.scrollIntoView({ block: "start" });
+    }
+  }, [preview?.preview_id, isGoogle]);
   const reviewingRefresh = preview?.kind === "google_refresh";
   const verified = reviewingRefresh ? verifiedChangeIds(preview.rows) : [];
   const reviewKey = `${epoch}/${preview?.preview_id}`;
@@ -85,6 +114,10 @@ export function DataPanel({ t }: { t: Translate }) {
   const message = typeof notice === "string"
     ? notice
     : notice.session === session && (notice.epoch === undefined || fence.accepts(notice.epoch)) && notice.text;
+  const outcome = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error || message) outcome.current?.scrollIntoView({ block: "nearest" });
+  }, [error, message]);
   useDraftGuard(!!preview, busy);
   const loadGeneration = useRef(0);
   const load = useCallback(async () => {
@@ -113,14 +146,17 @@ export function DataPanel({ t }: { t: Translate }) {
     return () => { loadGeneration.current += 1; };
   }, [load]);
   useEffect(() => {
-    if (isGoogle && !preview) setPreview(null);
-  }, [isGoogle, preview]);
+    if (draft && !preview) setPreview(null);
+  }, [draft, preview]);
   useEffect(() => {
     const sessionChanged = () => {
       fence.update("session-changing", false);
+      files.update("session-changing", false);
       setSessionEpoch((value) => value + 1);
       setGoogle(null);
-      setPreview((old) => old?.kind.startsWith("google") ? null : old);
+      setPreview(null);
+      setShares([]);
+      setLink("");
       setNotice("");
       setError(null);
     };
@@ -128,10 +164,11 @@ export function DataPanel({ t }: { t: Translate }) {
     window.addEventListener("desk:personal-context", sessionChanged);
     return () => {
       fence.update("unmounted", false);
+      files.update("unmounted", false);
       window.removeEventListener("desk:session", sessionChanged);
       window.removeEventListener("desk:personal-context", sessionChanged);
     };
-  }, [fence]);
+  }, [fence, files]);
   useEffect(() => {
     // retryPending emits the same operation object at start and completion.
     // Reopening this panel cannot adopt a retry begun by the previous session.
@@ -139,13 +176,23 @@ export function DataPanel({ t }: { t: Translate }) {
     const retrying = (event: Event) => {
       const operation = (event as CustomEvent<PendingWrite>).detail;
       const last = lastWrite.current;
-      if (fence.accepts(epoch) && (last?.key !== operation.key || last.epoch === epoch))
+      const fileApply = preview && !isGoogle && files.accepts(fileEpoch) &&
+        operation.path === `/exchange/${preview.preview_id}/apply`;
+      if (fileApply || (fence.accepts(epoch) && (last?.key !== operation.key || last.epoch === epoch)))
         retry = operation;
     };
     const recovered = (event: Event) => {
       const { operation, result } = (event as CustomEvent<{ operation: PendingWrite; result: Preview }>).detail;
-      if (!fence.accepts(epoch) || operation !== retry) return;
+      if (operation !== retry) return;
       retry = null;
+      if (preview && !isGoogle && files.accepts(fileEpoch) &&
+          operation.path === `/exchange/${preview.preview_id}/apply`) {
+        setPreview(null);
+        setError(null);
+        void refresh();
+        return;
+      }
+      if (!fence.accepts(epoch)) return;
       if (["/google/preview", "/google/refresh"].includes(operation.path) &&
           result.metadata.review_version === google?.review_version) {
         setError(null);
@@ -167,7 +214,7 @@ export function DataPanel({ t }: { t: Translate }) {
       window.removeEventListener("desk:write-retrying", retrying);
       window.removeEventListener("desk:write-recovered", recovered);
     };
-  }, [epoch, fence, google?.review_version, isGoogle, load, preview, refresh]);
+  }, [epoch, fence, fileEpoch, files, google?.review_version, isGoogle, load, preview, refresh]);
   function writeReview<T>(path: string, body: unknown) {
     if (!fence.accepts(epoch)) throw new ApiError("IMPORT_EXPIRED", 410);
     const pending = pendingWrite();
@@ -203,20 +250,26 @@ export function DataPanel({ t }: { t: Translate }) {
     }
   }
   async function importFile(file: File | undefined, kind: "ics" | "backup") {
-    if (!file) return;
+    if (!file || !files.accepts(fileEpoch) || preview) return;
     if (file.size > (kind === "ics" ? 1_000_000 : 100_000_000)) {
       setNotice(t("This file is too large.", "文件太大。"));
       return;
     }
     await act(async () => {
       const content = await file.text();
-      const result = await write<Preview>(
-        `/exchange/${kind}/preview`,
-        kind === "ics"
+      if (!files.accepts(fileEpoch)) return;
+      if (pendingWrite()) throw new ApiError("PENDING_WRITE");
+      // Reading a file for preview has no business effect. Keep the file out
+      // of browser storage. Only the small, explicit apply request is resumable.
+      const result = await request<Preview>(`/exchange/${kind}/preview`, {
+        method: "POST",
+        headers: { "X-Operation-Id": crypto.randomUUID() },
+        body: JSON.stringify(kind === "ics"
           ? { content, start, end, source_name: file.name.slice(0, 80) }
-          : { content },
-      );
-      setPreview(result);
+          : { content }),
+      });
+      if (!files.accepts(fileEpoch)) return;
+      setPreview({ ...result, epoch: fileEpoch });
       setReplace(false);
     });
   }
@@ -233,7 +286,7 @@ export function DataPanel({ t }: { t: Translate }) {
     }, true);
   }
   async function confirmPreview() {
-    if (!preview) return;
+    if (!preview || (!isGoogle && !files.accepts(fileEpoch))) return;
     const submit = isGoogle ? writeReview : write;
     const resolutions = selectedIds.filter((id) => !verified.includes(id));
     const result = await submit<ImportResult>(`/exchange/${preview.preview_id}/apply`, {
@@ -241,7 +294,7 @@ export function DataPanel({ t }: { t: Translate }) {
       ...(verified.length ? { selected_event_ids: verified.filter((id) => selectedIds.includes(id)) } : {}),
       ...(reviewingRefresh && resolutions.length ? { resolve_event_ids: resolutions } : {}),
     });
-    if (isGoogle && !fence.accepts(epoch)) return;
+    if (isGoogle ? !fence.accepts(epoch) : !files.accepts(fileEpoch)) return;
     if (reviewingRefresh) {
       setNotice({ session, epoch, text: refreshCounts(result, t) });
     } else if (isGoogle) {
@@ -252,6 +305,18 @@ export function DataPanel({ t }: { t: Translate }) {
           `新增 ${result.created} 项 · 更新 ${result.updated} 项 · 保留 ${result.kept} 项`,
         ),
       });
+    } else if (preview.kind === "backup") {
+      const restored = backupSummary({
+        tasks_count: result.tasks_created, memories_count: result.memories_created,
+        persona_count: result.persona_created, jobs_count: result.jobs_created,
+        mailbox_connections: result.mailbox_created,
+        offline_calendar_connections: result.offline_calendar_created,
+        shopping_connections: result.shopping_created,
+      }, t);
+      setNotice({ session, text: restored || result.created
+        ? [t("Recovered", "恢复完成"), result.created ? t(`Events ${result.created}`, `日程 ${result.created}`) : "", restored]
+          .filter(Boolean).join(" · ")
+        : t("Everything was already here. Nothing was overwritten.", "已有这些内容，未覆盖原记录。") });
     } else {
       setNotice(t(
         `Imported: ${result.created} added, ${result.updated} updated; ${result.kept} kept. Tasks: ${result.tasks_created} added, ${result.tasks_kept} kept. Facts: ${result.memories_created ?? 0} added, ${result.memories_kept ?? 0} kept.`,
@@ -268,6 +333,16 @@ export function DataPanel({ t }: { t: Translate }) {
     if (isGoogle) {
       await writeReview(`/google/${preview.preview_id}/discard`, {});
       if (!fence.accepts(epoch)) return;
+    } else {
+      if (!files.accepts(fileEpoch)) return;
+      try {
+        await request(`/exchange/${preview.preview_id}/discard`, {
+          method: "POST", headers: { "X-Operation-Id": crypto.randomUUID() },
+        });
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 410)) throw e;
+      }
+      if (!files.accepts(fileEpoch)) return;
     }
     setPreview(null);
   }
@@ -279,7 +354,7 @@ export function DataPanel({ t }: { t: Translate }) {
   }
   const review = preview && (
     <section className="workspace-section">
-      <h3>{reviewingRefresh ? t("Review refresh", "检查刷新") : t("Review import", "检查导入")}</h3>
+      <h3 ref={previewHeading} tabIndex={-1}>{reviewingRefresh ? t("Review refresh", "检查刷新") : t("Review import", "检查导入")}</h3>
       {preview.kind !== "backup" && !reviewingRefresh && (
         <p>
           {t(
@@ -301,20 +376,12 @@ export function DataPanel({ t }: { t: Translate }) {
       {preview.kind === "backup" && (
         <p>
           {t(
-            "Recovery merges missing events, tasks and saved facts. Existing data and preferences are kept. Restored tasks have follow-ups paused.",
-            "恢复合并缺少的日程、事务和已保存的事实，保留已有数据及当前偏好。恢复的事务暂不自动跟进。",
+            "Only missing items will be added. Your existing data and preferences stay as they are. Task follow-ups stay paused and unfinished jobs need review.",
+            "只添加缺少的内容，保留已有记录和当前偏好。恢复的待办暂停跟进，未完成的电脑任务需重新核对。",
           )}
         </p>
       )}
-      {preview.kind === "backup" && (
-        <p>
-          {Number(preview.metadata.tasks_count ?? 0)}{" "}
-          {t("tasks in this backup", "项事务在此备份中")}
-          {" · "}
-          {Number(preview.metadata.memories_count ?? 0)}{" "}
-          {t("saved facts in this backup", "条已保存的事实在此备份中")}
-        </p>
-      )}
+      {contents && <p>{contents}</p>}
       <div className="import-preview-list">
         {preview.rows.map((r, i) => {
           const action = reviewingRefresh && refreshAction(r);
@@ -364,9 +431,7 @@ export function DataPanel({ t }: { t: Translate }) {
           className="primary"
           disabled={
             busy ||
-            (!reviewingRefresh && !preview.rows.length &&
-              !Number(preview.metadata.tasks_count) &&
-              !Number(preview.metadata.memories_count))
+            (!reviewingRefresh && !preview.rows.length && !contents)
           }
           onClick={() => void act(confirmPreview, isGoogle)}
         >
@@ -421,20 +486,20 @@ export function DataPanel({ t }: { t: Translate }) {
         </p>
       </details>
       <div className="workspace-inline-actions">
-        <label className="secondary file-choice">
+        {visible && <label className="secondary file-choice">
           <Upload size={17} />
           {t("Choose ICS file", "选择ICS文件")}
           <input
             type="file"
             accept=".ics,text/calendar"
-            disabled={busy}
+            disabled={busy || !!preview}
             onChange={(e) => {
               void importFile(e.target.files?.[0], "ics");
               e.target.value = "";
             }}
           />
-        </label>
-        {owner && (
+        </label>}
+        {visible && (
           <ExportLink
             path="/exchange/calendar.ics"
             filename="desk-calendar.ics"
@@ -460,14 +525,14 @@ export function DataPanel({ t }: { t: Translate }) {
               <>
                 <button
                   className="secondary"
-                  disabled={busy || !canReview}
+                  disabled={busy || !canReview || (!!preview && !isGoogle)}
                   onClick={() => previewGoogle("/google/preview")}
                 >
                   {t("Preview date range", "预览所选日期")}
                 </button>
                 <button
                   className="secondary"
-                  disabled={busy || !canReview}
+                  disabled={busy || !canReview || (!!preview && !isGoogle)}
                   onClick={() => previewGoogle("/google/refresh")}
                 >
                   {t("Refresh imported events", "刷新已导入事项")}
@@ -561,14 +626,14 @@ export function DataPanel({ t }: { t: Translate }) {
       {!reviewingRefresh && review}
       {owner ? (
         <>
-          <details className="workspace-details">
+          {visible ? <details className="workspace-details">
             <summary>
               <FileClock size={18} /> {t("Backup & recovery", "备份与恢复")}
             </summary>
             <p>
               {t(
-                "Backups contain calendar details, tasks and their latest 20 progress records, saved facts, plus settings. Login and provider secrets are excluded. Store the file privately.",
-                "备份包含日历、事务及各事务最近20条进展、已保存的事实与设置，不含登录或服务密钥。请妥善保存文件。",
+                "Keep this file private. It includes events, tasks and up to 20 updates per task, saved facts, assistant style and job history. Sign-ins, payments and permission to act are not restored.",
+                "文件含私人日程、待办及各自最近 20 条进展、记忆、回复风格和电脑任务记录。请妥善保管。不会恢复登录、付款或执行授权。",
               )}
             </p>
             <div className="workspace-inline-actions">
@@ -587,7 +652,7 @@ export function DataPanel({ t }: { t: Translate }) {
                 <input
                   type="file"
                   accept=".json,application/json"
-                  disabled={busy}
+                  disabled={busy || !!preview}
                   onChange={(e) => {
                     void importFile(e.target.files?.[0], "backup");
                     e.target.value = "";
@@ -595,7 +660,9 @@ export function DataPanel({ t }: { t: Translate }) {
                 />
               </label>
             </div>
-          </details>
+          </details> : <p className="workspace-hint">
+            {t("Reconnect and show private details to import or export files.", "连接并显示私人内容后可导入或导出文件。")}
+          </p>}
           <details className="workspace-details">
             <summary>
               <Link2 size={18} /> {t("Share a date range", "分享一段日期")}
@@ -694,18 +761,17 @@ export function DataPanel({ t }: { t: Translate }) {
       ) : (
         <p className="workspace-hint">
           {t(
-            "Open your main desk for exports, backup and sharing.",
-            "请在主桌面导出、备份和分享。",
+            "Sign in as the owner to import, export, recover or share data.",
+            "以拥有者身份登录后可导入、导出、恢复或分享资料。",
           )}
         </p>
       )}
       {!owner && <OwnerAccess t={t} />}
-      {message && <p role="status">{message}</p>}
-      {!!error && (
-        <p className="error-message" role="alert">
+      {error ? (
+        <p ref={outcome} className="error-message" role="alert">
           {errorText(error, t)}
         </p>
-      )}
+      ) : message && <p ref={outcome} role="status">{message}</p>}
     </div>
   );
 }

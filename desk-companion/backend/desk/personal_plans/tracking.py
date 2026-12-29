@@ -179,13 +179,7 @@ def _result(runtime, spec, guard):
     }
 
 
-def _notify(runtime, ident, notice_id, state):
-    def approved(db):
-        item = db.execute(
-            "SELECT * FROM personal_arrangements WHERE id=? AND notice=?", (ident, notice_id)
-        ).fetchone()
-        return authorized(runtime, db, item) and not runtime.price_watches._allowed(db)[1]
-
+def _notice(notice_id, state):
     titles = {
         "lower": ("Your trip estimate dropped", "原行程的机酒估价降了"),
         "conflict": ("New calendar conflict", "行程出现日历冲突"),
@@ -194,7 +188,7 @@ def _notify(runtime, ident, notice_id, state):
         "clear": ("Calendar conflict cleared", "行程的日历冲突已解除"),
     }
     en, cn = titles[state]
-    notice = Notice(
+    return Notice(
         notice_id,
         "personal_trip",
         en,
@@ -204,7 +198,6 @@ def _notify(runtime, ident, notice_id, state):
         "No reservation or purchase was made.",
         "没有自动预订或付款。",
     )
-    runtime.notify.publish(notice, quiet=False, guard=approved)
 
 
 def advance(runtime, ident=None, *, principal=None, parent=None):
@@ -319,6 +312,12 @@ def advance(runtime, ident=None, *, principal=None, parent=None):
                 ident,
             ),
         )
-        store.bump(db)
+        if notice_id:
+            # The guard, quiet policy and transition were checked in this write
+            # transaction. Keep the alert and its signal inseparable on restart.
+            notice = _notice(notice_id, change)
+            delivery = runtime.notify.enqueue(db, notice)
+        else:
+            store.bump(db)
     if notice_id:
-        _notify(runtime, ident, notice_id, change)
+        runtime.notify.after_commit(notice, delivery)

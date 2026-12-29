@@ -35,7 +35,24 @@ def _salutation(tokens):
 
 
 def _called_name(phones):
-    return alice_phones(phones[_salutation(phones):])
+    prefix = _salutation(phones)
+    name = phones[prefix:]
+    if alice_phones(name):
+        return True
+    # The transducer can attach the aspirate to the following vowel, or
+    # merge the first vowel into the end of "hi". Keep the final S mandatory.
+    return (
+        (prefix and name[:1] == ["HH"] and alice_phones(name[1:]))
+        or (phones[:1] in (["AY1"], ["EY1"]) and alice_phones(phones[1:]))
+    )
+
+
+def _joined_ending(tokens):
+    """Require a recognizable greeting before an elided vowel and a full ending."""
+    prefix = _salutation(tokens)
+    return bool(prefix) and tuple(tokens[prefix:]) in {
+        ("L", "AH0", "S"), ("L", "IH0", "S"), ("ER0", "L", "AH0", "S"),
+    }
 
 
 def _longer_word(tokens):
@@ -45,7 +62,8 @@ def _longer_word(tokens):
     # An additional syllable after Alice (as in Allison), or a stressed
     # syllable with an attached initial consonant (as in palace or Dallas).
     return (
-        (alice_phones(tokens[:4]) and tokens[4] in {"AH0", "IH0", "IY0"})
+        (alice_phones(tokens[:4]) and (tokens[4] in {"AH0", "IH0", "IY0"}
+                                      or _vowel(tokens[4]) in {"en", "un", "an"}))
         or (tokens[-5] in {"P", "B", "T", "D", "K", "G", "M", "F"}
             and tokens[-4].endswith("1") and tokens[-3] in {"L", "N"}
             and tokens[-2] in {"AH0", "IH0", "ER0"} and tokens[-1] in {"S", "Z"})
@@ -87,7 +105,7 @@ class IsolatedName:
     # reject isolated taps; 300 ms at the end allows word-final consonants through.
     LEAD = 24
     END = 30
-    LONG_END = 55
+    LONG_END = 40
     MAX = 240
     FRAME = 160
 
@@ -135,7 +153,13 @@ class IsolatedName:
             ending = self.LONG_END if duration >= 100 else self.END
             if self.quiet == ending:
                 if self.frames and duration >= 15:
-                    self.matched = self._matches(list(chain.from_iterable(self.frames)), duration)
+                    samples = list(chain.from_iterable(self.frames))
+                    if duration >= 100:
+                        # Once the long word has finished, the tempo pass still
+                        # needs right context. Supply 150 ms of local padding
+                        # instead of waiting for more microphone audio.
+                        samples.extend([0.0] * (15 * self.FRAME))
+                    self.matched = self._matches(samples, duration)
                 self.frames = None
                 self.elapsed = self.quiet = 0
         self.history.append(frame)
@@ -165,10 +189,11 @@ class IsolatedName:
         ):
             # An accent can change the opening vowel or switch the decoder
             # language. The alternate alignment must recover the full name.
-            return any(
-                _called_name(self._phones(values[(self.LEAD - lead) * self.FRAME:]))
-                for lead in (12, 20)
-            )
+            for lead in (12, 20):
+                alternative = self._phones(values[(self.LEAD - lead) * self.FRAME:])
+                if _called_name(alternative) or (_joined_ending(phones) and _joined_ending(alternative)):
+                    return True
+            return False
         # A longer word or a different initial consonant cannot be a stand-alone
         # Alice. Recheck ambiguous short names, not general speech.
         if (len(phones) > 5
@@ -177,16 +202,35 @@ class IsolatedName:
                 or (len(phones) > 3 and phones[3] not in {"s", "S"})
                 or (len(phones) == 5 and _vowel(phones[4]) != "i")):
             return False
+        # Web Audio resampling can introduce very quiet samples before the
+        # name. Keep the second energy-aligned window independent of where
+        # the noise gate first noticed the microphone.
+        if start >= 4 * self.FRAME and _called_name(self._phones(values[start - 4 * self.FRAME:end])):
+            return True
         # Check the untouched word at two neighbouring encoder alignments.
+        near_name = tuple(phones) == ("EH1", "L", "AH0", "S")
         for lead in (12, 16):
-            if _called_name(self._phones(values[(self.LEAD - lead) * self.FRAME:])):
+            alternative = self._phones(values[(self.LEAD - lead) * self.FRAME:])
+            if _called_name(alternative):
                 return True
+            near_name = near_name and alternative == phones
+        if near_name:
+            # The window alignments agree on Ellis. Do not
+            # suppress an accented Alice if even one complete pass matches it.
+            self.veto_frames = 45
+            return False
         if duration >= 100:
             # The last syllable of a slow name gets a longer quiet ending. Try
             # a normal speaking pace without increasing the speaker's pitch.
-            for lead in (8, 12):
+            for lead in (8, 12, 16):
                 word = values[(self.LEAD - lead) * self.FRAME:]
-                if alice_phones(self._phones(_double_tempo(word))):
+                compressed = _double_tempo(word)
+                if alice_phones(self._phones(compressed)):
+                    return True
+                # Peak normalization is only for this local second pass.
+                # Never amplify background noise or send altered audio.
+                peak = float(np.max(np.abs(compressed)))
+                if peak >= .05 and alice_phones(self._phones(compressed * min(4., .5 / peak))):
                     return True
         return False
 

@@ -364,6 +364,12 @@ def test_remote_outage_never_reads_as_a_clear_calendar(world):
     response = world.send("选第一套")
     assert "完整读取" in response["message"]
     assert not response.get("live_flight_checkout")
+    calls = len(world.legs), len(world.hotels)
+    world.block.clear()
+    recovered = world.plan("那再试一次吧")
+    assert recovered["google"] == "checked" and not recovered["selected"]
+    assert (len(world.legs), len(world.hotels)) == calls
+    assert not world.seller.prebooks and not world.seller.orders
 
 
 def test_explicit_production_request_never_uses_sandbox(world):
@@ -550,6 +556,38 @@ def test_issuer_failure_is_not_an_invented_combination(world):
     world.block.add("hotel")
     card = world.plan("重新查机酒")
     assert not card["options"] and card["problem"] == "failed"
+
+
+def test_recover_only_missing_airports_without_mutating_a_prior_plan(world):
+    world.block.add("HND")
+    first = world.plan()
+    prior = world.rt.trip_plans.entries[first["id"]]
+    previous = [len(b.flights) for b in prior.batches]
+    assert all(previous) and first["faults"] == ["flight"]
+    world.block.clear()
+    again = world.plan("刚刚没查到的再试一下")
+    assert again["expires_at"] == first["expires_at"] and not again["faults"]
+    assert len(world.hotels) == 2 and len(world.legs) == 6 and len(world.google) == 2
+    assert [leg["legs"][0]["destination"] for leg in world.legs[4:]] == ["HND", "HND"]
+    assert [len(b.flights) for b in prior.batches] == previous
+    assert again["stats"]["flights"] == 2 * first["stats"]["flights"]
+    world.now += timedelta(minutes=10)
+    fresh = world.plan("retry missing quotes")
+    assert fresh["expires_at"] != first["expires_at"]
+    assert len(world.hotels) == 4 and len(world.legs) == 10
+
+
+def test_partial_recovery_keeps_explicit_conditions_and_does_not_carry_memory(world):
+    world.rt.memory.create("我旅行只坐直飞", uuid4().hex)
+    world.block.add("hotel")
+    initial = world.plan("我想去东京玩两晚")
+    assert initial["nonstop"] and initial["faults"] == ["hotel"]
+    world.block.clear()
+    world.model.next_calls = [("plan_trip", {"action": "revise", "skip_defaults": True})]
+    recovered = world.plan("之前记住的习惯这一次都别套用。")
+    assert not recovered["nonstop"] and recovered["nights"] == 2 and recovered["options"]
+    assert len(world.legs) == 4 and len(world.hotels) == 2
+    assert not world.seller.prebooks and not world.seller.orders
 
 
 def test_busy_days_permit_shorter_assumed_stays_but_not_shorter_explicit_stays(world):

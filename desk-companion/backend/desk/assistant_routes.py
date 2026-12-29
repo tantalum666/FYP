@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from . import purchase_history
+from . import purchase_history, checkout_handoff
 from .assistant import AssistantMessage, ProposalDecision
 from .mailbox import proposal_kind, visible_proposals
 from .offline_calendar import visible_proposals as visible_calendar_proposals
@@ -104,6 +104,13 @@ def assistant_routes(runtime, authenticated, operation_id):
         data = purchase_history.listing(runtime, who, task_id, kind, cursor)
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
+    @router.post("/purchases/resume")
+    def resume_checkout(payload: checkout_handoff.ResumeCheckout, request: Request,
+                        principal=Depends(authenticated)):
+        who = {**principal, "session": request.cookies.get("desk_companion_session")}
+        return JSONResponse(checkout_handoff.resume(runtime, who, payload),
+                            headers={"Cache-Control": "no-store"})
+
     @router.get("/purchases/{source}/{ident}")
     def purchase(source: str, ident: str, request: Request, task_id: str | None = None,
                  verify: bool = False, principal=Depends(authenticated)):
@@ -119,6 +126,8 @@ def assistant_routes(runtime, authenticated, operation_id):
 
     @router.get("/proposals")
     def proposals(request: Request, principal=Depends(authenticated)):
+        if principal["kind"] == "display":
+            return {"proposals": []}
         principal = {**principal, "session": request.cookies.get("desk_companion_session")}
         proposals = visible_proposals(
             runtime.assistant.proposals(allow_memory=principal["kind"] == "owner"), principal
@@ -145,6 +154,8 @@ def assistant_routes(runtime, authenticated, operation_id):
         key=Depends(operation_id),
         principal=Depends(authenticated),
     ):
+        if principal["kind"] == "display":
+            raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
         principal = {**principal, "session": request.cookies.get("desk_companion_session")}
         if (
             proposal_kind(runtime, proposal_id)

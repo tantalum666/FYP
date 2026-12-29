@@ -1,5 +1,11 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 29 December · Recovering a completed turn
+
+Keep the existing HTTP Sessions transport and the selected Sol model. If a completed root turn has no usable final output in the first read, Alice can retrieve up to four pages of items for that same turn. It verifies session, turn, authority and cursor progression, ignores unrelated output, and never resubmits a tool or payment to fill a missing response. Interruption recovery uses the original operation ID.
+
+An unambiguous question about today's priorities can call the same scoped `plate_summary` read directly. Complex requests still use the configured model. Without a text provider, ordinary greetings, a small set of complete requests and service availability messages remain available. Unsupported requests should elicit clarification. Agent Sessions, Live and the application’s approved follow-up worker have distinct responsibilities. [Official references, installed versions and protocol checks](../../output/qa/2026-12-29-alice-daily/verification.md#a1)
+
 ## 27 December · Preparing an owner plan
 
 The read-only `prepare_owner_plan` function runs through the ordinary session adapter. It can return verified time blocks, checklist items, approved preference suggestions and product quotes to the current conversation. Only a compact result marker is needed by the remote tool transcript. The owner reviews each proposed effect in the app. [Plan lifecycle](personal-plans.md).

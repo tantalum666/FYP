@@ -47,13 +47,20 @@ class OfferChoice(StrictModel):
         "price_alert",
     ]
     number: int | None = Field(default=None, ge=1, le=MAX_OFFERS, strict=True)
+    product_reference: Literal["recommendation", "selection"] | None = None
+    quantity: int | None = Field(default=None, ge=1, le=99, strict=True)
     nonstop_only: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def valid_choice(self):
         if self.action == "price_alert" and self.nonstop_only:
             raise ValueError("Price alerts cover the whole flight search.")
-        if self.action == "inspect" and self.number is None:
+        if self.product_reference or self.quantity is not None:
+            if self.category != "product" or self.action not in {"inspect", "test_checkout"}:
+                raise ValueError("Use product references and quantities only for a product review.")
+            if self.number is not None and self.product_reference:
+                raise ValueError("Use one reference to the product.")
+        if self.action == "inspect" and self.number is None and not self.product_reference:
             raise ValueError("Supply the displayed position to inspect.")
         if self.number is not None and self.action not in {"inspect", "test_checkout"}:
             raise ValueError("Only inspection and test checkout use a displayed position.")
@@ -81,12 +88,15 @@ TOOL = {
         "use price_alert on a product or flight list or a selected hotel room. It opens a review only. "
         "A product alert covers matching results across shops, excluding delivery and taxes. "
         "Use test_checkout for a Shopify test payment on the current list. "
-        "Omit number or repeat the checked position. It never selects another item. "
+        "When the buyer specifies an option and test payment in one sentence, pass its number. "
+        "For products, use product_reference recommendation to accept the last value pick or "
+        "selection for the already checked seller, never guess a number. Include quantity only "
+        "for an explicit new count of the same product. This only inspects the variant. "
         "Use lowest_price, fastest, highest_rating or most_reviewed only for an explicit preference. "
         "For flights compare verified total and travel time. Set nonstop_only only for direct flights. "
         "Use reopen when the owner wants to see the current test hotel review or continue its payment. "
         "Use lowest_refundable only for an explicit request for the lowest refundable hotel rate. "
-        "A new destination, date, quantity or variant needs a fresh search. "
+        "A new destination, date or variant needs a fresh search. "
         "This only opens a review. It cannot pay, place an order or confirm a booking."
     ),
     "parameters": OfferChoice.model_json_schema(),
@@ -97,10 +107,14 @@ def remember(chat, result, *, operation=None, voice_turn=None):
     """Tag only the originating utterance. References stay in the login-scoped chat."""
     if not chat:
         return
-    if personal := result.get("personal_plan"):
+    if personal := result.get("personal_plan") or result.get("schedule_options"):
         reference = ("personal", personal["id"])
     elif trip := result.get("trip_plan"):
         reference = ("trip", trip["id"])
+    elif blocked := result.get("trip_retry"):
+        # A failed calendar recheck allows a read-only comparison retry, not
+        # another selection or a silent handoff of the stale itinerary.
+        reference = ("trip_retry", blocked)
     elif hotel := result.get("hotel_checkout"):
         reference = ("hotel", hotel["id"])
     elif catalogue := result.get("catalog_handle"):
@@ -120,6 +134,8 @@ def remember(chat, result, *, operation=None, voice_turn=None):
             voice_turn and (turn.get("voice_stream"), turn.get("voice_group")) == voice_turn
         ):
             turn["shown_offer"] = reference
+            if reference[0] == "product":
+                turn["suggested_number"] = catalogue.get("suggested_number")
             if result.get("trip_parent"):
                 turn["trip_parent"] = result["trip_parent"]
             if voice_turn and reference[0] == "flight":
@@ -143,8 +159,8 @@ def spoken_offer(chat, voice_turn):
 def quantity_change(runtime, principal, chat, words, voice_turn=None):
     """A quantity alone can refine only the just-shown, unexpired catalogue."""
     match = re.fullmatch(
-        r"(?:(?:我?要|改[为為成]|[买買]|一共|就)\s*)?(\S{1,4}?)\s*件(?:吧|就好)?"
-        r"|([1-9][0-9]?)\s*(?:pieces?|items?|units?)",
+        r"(?:(?:我?要|改[为為成]|[买買]|一共|就)\s*)?(\S{1,4}?)\s*(?:件|本)(?:吧|就好)?"
+        r"|(?:make (?:it|that) )?([1-9][0-9]?)\s*(?:pieces?|items?|units?|copies)",
         command_words(words), re.I,
     )
     if not match:
@@ -154,9 +170,30 @@ def quantity_change(runtime, principal, chat, words, voice_turn=None):
     if not reference or reference[0] != "product" or not count or count > 99:
         return None
     view = runtime.shop_catalogue.read(principal, chat, reference[1])
-    if view and not view.get("guest_draft") and not view.get("checked_offer"):
+    if view and view.get("checked_offer"):
+        return OfferChoice(category="product", action="inspect", product_reference="selection", quantity=count)
+    if view and not view.get("guest_draft"):
         return {**view["query"], "quantity": count}
     return None
+
+
+def test_item(words):
+    """Extract an explicit position, never infer it from a count or payment alone."""
+    text = command_words(words).casefold()
+    if not re.search(r"(?:[测測][试試]|模[拟擬])(?:卡|付款|支付|结账|結帳)|\btest (?:card|payment|checkout)\b", text):
+        return None
+    if re.search(r"不|[别別换換改]|唔|取消|[还還]是|[对對]比|[颜顏]色|[尺码碼]|机票|酒店|\b(?:don't|instead|not|or|change|cancel|size)\b", text):
+        return None
+    count = r"[一二三四五六七八九十两兩百零〇0-9]{1,6}"
+    positions = re.findall(rf"第\s*({count})\s*(?:款|件|项|項|个|個)?|\b(?:option|item|number)\s*#?(\d+)\b", text)
+    if len(positions) != 1:
+        return None
+    number = read_count("".join(positions[0]))
+    if not number or number > MAX_OFFERS:
+        return None
+    rest = re.sub(rf"第\s*{count}\s*(?:款|件|项|項|个|個)?", "", text)
+    counts = re.findall(rf"({count})\s*(?:件|本|个|個|pieces?\b|units?\b|copies\b)", rest)
+    return number, {read_count(n) for n in counts}
 
 
 def direct_choice(chat, words, voice_turn=None):
@@ -174,6 +211,17 @@ def direct_choice(chat, words, voice_turn=None):
     if category == "hotel" and test_mode_continuation(text):
         return OfferChoice(category="hotel", action="reopen")
     if category == "product":
+        if suggestion := re.fullmatch(
+            r"(?:那就|就|[选選买買]|我要)?(?:按|听|聽)?你推[荐薦]的(?:那?[款个個件])?"
+            r"(?:[,、 ]*(?:要|[买買]|改成)?([一二两兩三四五六七八九十0-9]{1,2})\s*[本件个個])?"
+            r"(?:[,、 ]*(?:用|走)?([测測][试試](?:卡|付款|支付)|模[拟擬]付款))?吧?", text
+        ):
+            count = read_count(suggestion[1]) if suggestion[1] else None
+            if not suggestion[1] or count and count <= 99:
+                return OfferChoice(category="product", product_reference="recommendation",
+                                   action="test_checkout" if suggestion[2] else "inspect", quantity=count)
+        if picked := test_item(text):
+            return OfferChoice(category=category, action="test_checkout", number=picked[0])
         if re.fullmatch(
             r"(?:[帮幫]我|我想|那就|就|请|請)?(?:用|走)?(?:shopify\s*)?(?:[测測][试試]|模[拟擬])"
             r"(?:卡|付款|支付|结账|結帳)(?:[买買](?:这|這)[个個件款]?)?(?:吧)?"
@@ -269,7 +317,18 @@ def review(runtime, principal, chat, choice, language, *, voice_turn=None, words
         return live_chat.reply(view, chat, "", language)
     if choice.category == "hotel":
         return hotel_rates.review_option(runtime, principal, chat, reference[1], choice, zh)
-    return shopify_catalogue.review_option(runtime, principal, chat, reference[1], choice, zh)
+    picked = test_item(words or "") if choice.action in {"test_checkout", "inspect"} else None
+    token = reference[1]
+    if picked or choice.product_reference or choice.quantity:
+        origin = preceding_user(chat, voice_turn if not spoken_offer(chat, voice_turn) else None)
+        number, quantities = picked or (choice.number, set())
+        if choice.quantity:
+            quantities.add(choice.quantity)
+        return shopify_catalogue.review_selection(
+            runtime, principal, chat, token, choice, zh, number=number, quantities=quantities,
+            suggestion=origin.get("suggested_number"), test=bool(picked) or choice.action == "test_checkout",
+        )
+    return shopify_catalogue.review_option(runtime, principal, chat, token, choice, zh)
 
 
 def turn(runtime, payload, principal, chat):
@@ -290,5 +349,8 @@ def turn(runtime, payload, principal, chat):
             words=payload.message,
         )
     if query := quantity_change(runtime, principal, chat, payload.message):
+        if isinstance(query, OfferChoice):
+            return review(runtime, principal, chat, query, language_for(payload.message, payload.language),
+                          words=payload.message)
         return {"shopify_query": query, "saved": False}
     return None

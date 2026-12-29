@@ -57,7 +57,8 @@ TOOL = {
     "description": (
         "Look up Nuitée hotel prices in HKD for a one-room stay. Use a city, country, both dates, "
         "adult count and the traveller's stated nationality. Ask for missing details. "
-        "Read the owner's intent and the stay's conversation to identify the requested environment. "
+        "Keep the requested environment while the traveller answers questions about a property, "
+        "dates, people or nationality. Only an explicit change by the traveller switches it. "
         "This function only quotes and cannot reserve rooms or process a payment."
     ),
     "parameters": HotelRateQuery.model_json_schema(),
@@ -128,6 +129,16 @@ def follow_up(runtime, payload, principal, chat):
         return None
     bare_request = _BARE_HOTEL_TEST.fullmatch(payload.message.strip(" .,，。!！?？"))
     previous = chat.preceding_hotel()
+    if (not runtime.text_ai.config.valid() and not previous and not payload.task_id
+            and prefers_connect(payload.message, reversed(chat.items))
+            and _sandbox_for_turn(payload.message, chat)
+            and not runtime.hotel_rates.profiles[True]):
+        return reply(
+            "这台 Alice 还没接通酒店测试服务，暂时查不到测试房价。没有订房或扣款。"
+            if language_for(payload.message, payload.language) == "zh" else
+            "This Alice isn't connected to test hotel rates yet. No booking or charge was made.",
+            clarify=True,
+        )
     if not bare_request and not (previous and test_mode_continuation(payload.message)):
         return None
     if not previous and (chat.items or (
@@ -207,11 +218,17 @@ def _sandbox_for_turn(words, chat, retained=(), voice_turn=None):
     return False
 
 
-def property_answer(words, query):
-    """An answer consisting of a hotel name cannot switch a test stay to live prices."""
-    if not query.hotel_name or _production_requested(words):
+def stay_answer(words, query):
+    """Filling missing details does not switch an ongoing rehearsal to live inventory."""
+    if _production_requested(words):
         return False
     compact = words.strip(" .!！。")
+    if _STAY_DETAILS.search(compact) or _STAY_FOLLOW_UP.search(compact):
+        return True
+    if compact.casefold() in {query.city.casefold(), query.nationality.casefold()}:
+        return True
+    if not query.hotel_name:
+        return False
     if re.fullmatch(r"[^，。！？,?!\n]{1,60}(?:酒店|旅[馆館])", compact):
         return not re.search(r"查|搜|[订訂]|改|价格|價錢|[实實][际際]|官网|官網", compact)
     return compact.casefold() == query.hotel_name.casefold()
@@ -292,9 +309,15 @@ class HotelRates:
                 names[ident]=" ".join(label.split())[:120]
         return rows,names
 
-    def search(self, query, *, sandbox, shortlist=None):
+    def _keys(self, sandbox):
         profile = self.profiles[sandbox]
-        keys = credentials(Path(profile), production=not sandbox) if profile else None
+        return credentials(Path(profile), production=not sandbox) if profile else None
+
+    def connected(self, *, sandbox):
+        return bool(self._keys(sandbox))
+
+    def search(self, query, *, sandbox, shortlist=None):
+        keys = self._keys(sandbox)
         if not keys:
             raise DomainError(
                 "HOTEL_SANDBOX_REQUIRED" if sandbox else "HOTEL_PRODUCTION_KEY_REQUIRED", 409,
@@ -386,11 +409,11 @@ class HotelRates:
 
 ERRORS = {
     "HOTEL_PRODUCTION_KEY_REQUIRED": (
-        "真实房价需要 Nuitée Connect 生产密钥。行程已保留，说「走一遍测试」就能按原条件查测试房价。",
-        "Live prices require a Nuitée Connect production key. Say “use the sandbox” to check the same stay with test rates.",
+        "Nuitée 实时房价还没接通。入住条件已保留，说「走一遍测试」可以按原条件查测试房价。",
+        "Nuitée live rates aren't connected. Say “use the sandbox” to check test rates for the same stay.",
     ),
     "HOTEL_SANDBOX_REQUIRED": ("这台设备还没接入 Nuitée 沙盒。", "The Nuitée sandbox has not been connected on this desk."),
-    "HOTEL_NUITEE_ACCESS_REQUIRED": ("Nuitée 拒绝了酒店查询，请核对该环境的权限。", "Nuitée denied the hotel lookup. Check the key and access for that environment."),
+    "HOTEL_NUITEE_ACCESS_REQUIRED": ("Nuitée 没有授权这次房价查询。没有订房。", "Nuitée denied access to these rates. No room was booked."),
     "HOTEL_ENVIRONMENT_UNVERIFIED": ("房价返回的环境无法核实。", "The environment of the returned prices could not be verified."),
     "HOTEL_RATES_UNAVAILABLE": ("Nuitée 暂时没有返回可核对的酒店报价。", "Nuitée did not return verifiable hotel rates this time."),
 }
@@ -498,10 +521,11 @@ def present(runtime, principal, payload, request, *, chat=None, key=None, voice_
     ):
         query.environment = "production"
     elif query.environment is None or (
-        query.environment == "production" and property_answer(payload.message, query)
+        query.environment == "production" and chat and (chat.items or chat.home_generation is not None)
+        and stay_answer(payload.message, query)
     ):
-        # A model can fill in a default of production while soliciting a hotel
-        # name. Preserve the explicitly selected mode for that narrow answer.
+        # A delegate can default to production after a clarification. Look
+        # only at the current hotel exchange, never a different login or topic.
         retained = (
             runtime.home_history.provider_turns(principal, "text")
             if chat and not chat.items and chat.home_generation is not None
@@ -518,9 +542,17 @@ def present(runtime, principal, payload, request, *, chat=None, key=None, voice_
     try:
         version, options = runtime.hotel_rates.search(query, sandbox=sandbox)
     except DomainError as error:
+        reason = error.code if error.code in ERRORS else "HOTEL_RATES_UNAVAILABLE"
+        if reason == "HOTEL_PRODUCTION_KEY_REQUIRED" and not runtime.hotel_rates.connected(sandbox=True):
+            message = (
+                "Nuitée 实时房价还没接通。这次没有查到报价，也没有订房或扣款。" if zh else
+                "Nuitée live rates aren't connected. I couldn't get a price. Nothing was booked or charged."
+            )
+        else:
+            message = ERRORS[reason][0 if zh else 1]
         if error.code not in {"HOTEL_PRODUCTION_KEY_REQUIRED", "HOTEL_SANDBOX_REQUIRED"}:
             note_tool("nuitee_hotel_rates", error.code, duration_ms=round((monotonic() - started) * 1000))
-        return reply(ERRORS.get(error.code, ERRORS["HOTEL_RATES_UNAVAILABLE"])[0 if zh else 1], clarify=True)
+        return {**reply(message, clarify=True), "rate_issue": reason}
     runtime.personal_context.require_visible(principal)
     note_tool("nuitee_hotel_rates", "ok", duration_ms=round((monotonic() - started) * 1000))
     label = ("Nuitée 沙盒酒店报价" if sandbox else "Nuitée 酒店查询报价") if zh else (

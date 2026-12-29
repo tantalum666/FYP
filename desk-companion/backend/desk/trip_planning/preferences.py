@@ -4,6 +4,7 @@ import re
 from collections import defaultdict
 
 from ..flight_booking.nuitee_travellers import FIXTURES
+from ..preference_scope import opted_out
 from ..personal_plans.preferences import defaults as personal_defaults
 from .availability import DAY
 from .brief import TripRequest, explicit_mode, normalized
@@ -121,14 +122,23 @@ def weekend_preference(query, prior, words, defaults):
 
 
 def resolve(request, prior, words, facts, timezone, production):
-    if request.action == "refresh":
+    if request.action in {"refresh", "retry"}:
         query, defaults = prior.query, set(prior.assumptions)
         defaults.discard("alternative")
         defaults.discard("date_change")
     else:
         query, defaults = merge(request, prior)
+    if request.action in {"plan", "revise"} and (request.skip_defaults or opted_out(words)):
+        # Keep the owner's explicit changes. Only values still marked as
+        # inherited can be discarded during a revision of the same trip.
+        inherited = {name for name in defaults if name.startswith("memory_")}
+        query = query.model_copy(update={
+            **{name.removeprefix("memory_"): None for name in inherited},
+            "skip_defaults": True,
+        })
+        defaults -= inherited
     if request.action == "plan":
-        saved = {} if re.search(r"不用偏好|忽略.{0,6}偏好|ignore my preferences", words, re.I) else saved_values(facts)
+        saved = {} if query.skip_defaults else saved_values(facts)
         if query.return_date and query.departure:
             saved.pop("nights", None)
         if query.hotel_name:

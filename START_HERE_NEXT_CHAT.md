@@ -1,9 +1,11 @@
-# Group 2 · New chat entry
+# Group 2 · FYP 新对话入口
 
-从公开仓库 `tantalum666/FYP` 的最新相关分支创建工作分支，留意尚在主线之外的草稿。先读 [AGENTS](AGENTS.md)、[product](product.md)、[handoff](handoff.md) 和最近的 [decisions](decision-log.md)。原有本地工作树可以保留自己的修改。
+在这个项目里可以直接说目标，也可以说“继续”。助手先读[项目约定](AGENTS.md)和[当前交接](handoff.md)，从任意项目子目录执行下面的本机检查。
 
-日常 Mac 的本人手动测试继续计量。当前安装 `4afc12d8`。开发分支 [#220](https://github.com/tantalum666/FYP/pull/220) 待合并，接续本轮请先核对该分支和主线。[我的安排](desk-companion/docs/personal-plans.md) · [本轮设备与服务验收](output/qa/2026-12-27-personal-agent/verification.md)。[整趟旅行规划](output/qa/2026-12-26-personal-trips/verification.md)，语音使用 GPT-Live 1.2。[WebRTC、待机和价格跟进](output/qa/2026-12-26-alice-webrtc/verification.md)。[语音、接话时机和设备验收](output/qa/2026-12-26-live12/verification.md) · [原手动测试约定](output/qa/2026-12-03-owner-testing/verification.md)。
+```sh
+python3 -B "$(git rev-parse --show-toplevel)/scripts/check_handoff.py"
+```
 
-日常 Mac 的购物与出票入口已并入[原有对话](http://127.0.0.1:8831/?page=assistant&conversation=open)。当前设备版本与两项原商户验收见[日常购买记录](output/qa/2026-12-03-everyday-purchases/verification.md)。
+[交接](handoff.md)给出目标、入口、可试版本、唯一下一步和工作树位置。[产品入口](product.md)指向当前要求，[工作流](workflow.md)说明如何接续并结束任务，[验收标准](quality-gates.md)说明该拿什么结果作证。
 
-[11 月 24 日主线评审](output/qa/2026-11-24-mainline-review/verification.md)保留软件、Pi 唤醒和定位原型的来源与验证范围。[五个 API 开发分工](output/qa/2026-11-23-api-astra-team/verification.md) · [三端在用版本](output/qa/2026-11-23-owner-flow-hotfix/verification.md) · [ArUco 独立原型](research/2026-11-24-aruco-localisation/README.md)。
+已有聊天首次切换时也读磁盘上的新规则。旧提示、历史结论和服务配置不恢复操作权限。日常资料目录的旧软件副本不作为 Alice 当前开发基线。

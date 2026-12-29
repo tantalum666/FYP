@@ -33,6 +33,7 @@ export interface VoiceEvent extends Partial<TurnMeasurement> {
   cloud_standby?: boolean;
   activity?: "hotel" | "flight" | "catalog" | "review" | "alerts" | "trip" | "plan";
   personal_plan?: import("./personalPlan").PersonalPlan;
+  schedule_options?: import("./personalPlan").ScheduleOptions;
   trip_plan?: import("./TripPlan").TravelPlan;
   video?: boolean;
   request_id?: number;
@@ -89,6 +90,7 @@ export class VoiceAudio {
   private completedTurnId: number | undefined;
   private ready = false;
   private continuous = false;
+  private interruptPending = false;
   private inputMarkers = false;
   private timeoutReceipt = false;
   private serverTurnWait = false;
@@ -142,6 +144,7 @@ export class VoiceAudio {
     this.rtc = options.rtc;
     this.mode = options.mode ?? "voice";
     if (options.wakeTriggered && this.mode === "voice") this.wakeCue = "requested";
+    let directTicket: string | undefined;
     try {
       if (this.mode === "voice") {
         const handoff = options.wakeTriggered ? options.takeWakeInput?.() : undefined;
@@ -150,7 +153,12 @@ export class VoiceAudio {
           this.wakeBoundary = handoff.detectedAt;
           this.inputNode = handoff.input; this.capture = handoff.capture; this.muteNode = handoff.mute;
           this.bindCapture();
-          acknowledgeWake(this.context);
+          directTicket = handoff.voiceTicket;
+          // The exact selected greeting can arrive with the authenticated
+          // keyword event. This is audio feedback only. Never mark Live ready.
+          if (directTicket && handoff.cue) {
+            this.receive({ type: "wake_cue", sample_rate: 24000, audio: handoff.cue });
+          } else acknowledgeWake(this.context);
         } else await this.prepareCapture(options.wakeTriggered === true);
         if (!this.stopped && this.stream) this.onEvent({ type: "capture_ready" });
       }
@@ -162,7 +170,7 @@ export class VoiceAudio {
         () => this.fail("VOICE_CONNECT_TIMEOUT"),
         10000,
       );
-      const ticket = await getTicket();
+      const ticket = directTicket ?? await getTicket();
       if (this.stopped) {
         this.close();
         return;
@@ -181,7 +189,7 @@ export class VoiceAudio {
               prebuffer_ms: 5000,
               ...(this.rtc?.token ? { rtc: this.rtc.token } : {}),
               ...(options.cloudStandby ? { cloud_standby: true } : {}),
-              ...(this.wakeCue === "requested"
+              ...(this.wakeCue !== "off"
                 ? { wake_triggered: true, wake_cue: true }
                 : {}),
             }),
@@ -364,6 +372,11 @@ export class VoiceAudio {
       );
   }
   private receive(event: VoiceEvent) {
+    if (event.type === "interrupted") this.interruptPending = false;
+    if (this.interruptPending && (
+      event.type === "audio" || event.type === "turn_complete" ||
+      (event.type === "transcript" && event.role === "assistant")
+    )) return;
     if (event.type === "vision" && this.rtc) {
       // A delayed acknowledgement must never restart a cancelled share.
       if (event.active && event.request_id === this.visionGeneration)
@@ -660,6 +673,7 @@ export class VoiceAudio {
     const scheduled = this.playbackSchedule.reserve(
       context.currentTime,
       buffer.duration,
+      event.type === "wake_cue",
     );
     const source = context.createBufferSource();
     source.buffer = buffer;
@@ -738,11 +752,14 @@ export class VoiceAudio {
     this.marks = [];
     this.turn = null;
   }
-  interrupt() {
+  interrupt(keepListening = false) {
     this.clearPlayback();
     this.clearTurn();
-    if (this.socket?.readyState === WebSocket.OPEN)
-      this.socket.send(JSON.stringify({ type: "interrupt" }));
+    if (this.socket?.readyState === WebSocket.OPEN && !this.interruptPending) {
+      this.interruptPending = keepListening && this.continuous;
+      this.socket.send(JSON.stringify({ type: "interrupt",
+        ...(this.interruptPending ? { continue_listening: true } : {}) }));
+    }
   }
   private visionReady() {
     return (

@@ -37,6 +37,7 @@ export async function request<T>(
   options: RequestInit = {},
 ): Promise<T> {
   const controller = new AbortController();
+  const login = sharedLogin;
   const cancel = () => controller.abort();
   if (options.signal?.aborted) cancel();
   else options.signal?.addEventListener("abort", cancel, { once: true });
@@ -53,9 +54,11 @@ export async function request<T>(
         "Content-Type": "application/json",
         "X-Desk-Request": "1",
         ...options.headers,
+        ...(login ? { "X-Desk-Login": login } : {}),
       },
     });
     const body = await response.json();
+    if (login !== sharedLogin) throw new ApiError("AUTH_REQUIRED", 401);
     if (!response.ok) {
       if (
         path !== "/session" &&
@@ -93,6 +96,21 @@ export interface PendingWrite {
 }
 const pendingKey = "desk.pending-write";
 let identityGeneration = 0;
+const scopeKey = "desk.shared-recovery-scope";
+let sharedLogin: string | undefined;
+
+/** Retain uncertain delivery only for the same login, including server restarts. */
+export function bindSharedLogin(value?: string) {
+  sharedLogin = value;
+  const prior = sessionStorage.getItem(scopeKey);
+  if (!value || value !== prior) {
+    clearPending();
+    for (const key of ["desk.public-shop-review", "desk-owner-flight-review", "desk.flight-review-chat"])
+      sessionStorage.removeItem(key);
+  }
+  if (value) sessionStorage.setItem(scopeKey, value);
+  else sessionStorage.removeItem(scopeKey);
+}
 export function pendingWrite(): PendingWrite | null {
   try {
     return JSON.parse(sessionStorage.getItem(pendingKey) ?? "null");
@@ -156,6 +174,7 @@ export async function writeStream(
   const operation = existing ?? { path, body, key: crypto.randomUUID() };
   sessionStorage.setItem(pendingKey, JSON.stringify(operation));
   const controller = new AbortController();
+  const generation = identityGeneration;
   const timer = window.setTimeout(() => controller.abort(), 75000);
   try {
     const response = await Promise.race([
@@ -167,11 +186,13 @@ export async function writeStream(
           "Content-Type": "application/json",
           "X-Desk-Request": "1",
           "X-Operation-Id": operation.key,
+          ...(sharedLogin ? { "X-Desk-Login": sharedLogin } : {}),
         },
         body: JSON.stringify(body),
       }),
       aborted(controller.signal),
     ]);
+    if (generation !== identityGeneration) throw new ApiError("AUTH_REQUIRED", 401);
     if (!response.ok) {
       let code = "REQUEST_FAILED";
       try {
@@ -185,9 +206,12 @@ export async function writeStream(
       throw new ApiError(code, response.status);
     }
     const state = await Promise.race([
-      readReply(response, onState),
+      readReply(response, (state) => {
+        if (generation === identityGeneration) onState(state);
+      }),
       aborted(controller.signal),
     ]);
+    if (generation !== identityGeneration) throw new ApiError("AUTH_REQUIRED", 401);
     if (state.error) throw new ApiError(state.error, state.status ?? 500);
     if (!state.done || !state.reply) throw new ApiError("CONNECTION_LOST");
     clearPending(operation.key);
@@ -232,27 +256,46 @@ export function clearPending(key?: string) {
 }
 
 export async function downloadFile(path: string, filename: string) {
-  if (!isNative) {
-    await request("/session");
+  const generation = identityGeneration;
+  const login = sharedLogin;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  window.addEventListener("desk:session", cancel);
+  window.addEventListener("desk:personal-context", cancel);
+  const timer = window.setTimeout(cancel, 75000);
+  try {
+    const response = await apiFetch(path, {
+      signal: controller.signal,
+      headers: { "X-Desk-Request": "1", ...(login ? { "X-Desk-Login": login } : {}) },
+    });
+    if (!response.ok) {
+      const body = await response.json();
+      throw new ApiError(body.error?.code ?? "REQUEST_FAILED", response.status);
+    }
+    const bytes = await response.arrayBuffer();
+    // The native bridge can finish a read even after fetch was cancelled.
+    if (controller.signal.aborted || generation !== identityGeneration || login !== sharedLogin)
+      throw new ApiError("AUTH_REQUIRED", 401);
+    if (isNative) {
+      let raw = "";
+      for (const value of new Uint8Array(bytes)) raw += String.fromCharCode(value);
+      await native.exportFile({ filename, bodyBase64: btoa(raw) });
+      return;
+    }
     const link = document.createElement("a");
-    link.href = "/api" + path;
     link.download = filename;
+    link.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
     document.body.appendChild(link);
-    link.click();
-    link.remove();
-    return;
-  }
-  const response = await apiFetch(path, { headers: { "X-Desk-Request": "1" } });
-  if (!response.ok) {
-    const body = await response.json();
-    throw new ApiError(body.error?.code ?? "REQUEST_FAILED", response.status);
-  }
-  if (isNative) {
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    let raw = "";
-    for (const value of bytes) raw += String.fromCharCode(value);
-    await native.exportFile({ filename, bodyBase64: btoa(raw) });
-    return;
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+  } finally {
+    clearTimeout(timer);
+    window.removeEventListener("desk:session", cancel);
+    window.removeEventListener("desk:personal-context", cancel);
   }
 }
 
@@ -262,6 +305,18 @@ export function errorText(
 ) {
   const code = error instanceof ApiError ? error.code : "REQUEST_FAILED";
   const messages: Record<string, [string, string]> = {
+    NATIVE_FILE_TOO_LARGE: [
+      "This file exceeds the app’s transfer size. Open the same Alice address in your phone browser and sign in to transfer it.",
+      "这份文件超出了应用的传输大小。请在手机浏览器打开同一个 Alice 地址，登录后再导入或下载。",
+    ],
+    CONVERSATION_NOT_FOUND: [
+      "The previous conversation expired. Your draft is here. For an existing order, open Purchases first.",
+      "上一段临时对话已失效，草稿已保留。已有订单请先到购买记录核对。",
+    ],
+    CONVERSATION_SCOPE_CHANGED: [
+      "The task or sign-in changed. Reopen the current task before continuing.",
+      "任务或登录状态有变化，请在当前任务里继续。",
+    ],
     EMAIL_REPLY_UNAVAILABLE: ["The original message does not provide a clear reply target. Select another message or prepare a new email.", "原邮件无法确定回复对象，请重新选择邮件，或另行准备新邮件。"],
     EMAIL_REPLY_CHANGED: ["The reply target changed. Prepare the reply again so you can review its current recipient and subject.", "回复对象已变化，请重新准备草稿并核对收件人与主题。"],
     MAIL_THREAD_INVALID: ["This email thread could not be read. Select the message again.", "无法读取这段邮件对话，请重新选择邮件。"],
@@ -727,8 +782,12 @@ export function errorText(
       "请先撤销不再使用的分享链接。",
     ],
     OWNER_SIGN_IN_REQUIRED: [
-      "Manage access from your main desk.",
-      "请在主桌面管理访问权限与重要设置。",
+      "Sign in as the owner on this device to continue.",
+      "请在这台设备上以拥有者身份登录后继续。",
+    ],
+    OWNER_REQUIRED: [
+      "Sign in as the owner and review the request again.",
+      "请以拥有者身份登录，再核对这项请求。",
     ],
     PAIRING_EXPIRED: [
       "This pairing request expired or was revoked. Create a new code.",

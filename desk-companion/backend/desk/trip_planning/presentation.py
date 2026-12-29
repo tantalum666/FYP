@@ -67,8 +67,8 @@ def problem(code, zh):
             "This planning quote cannot open a booking review. Nothing has been booked.",
         ),
         "calendar": (
-            "无法完整读取日历，暂时不能确认这份行程。请稍后再查。",
-            "I couldn't read the full calendar. Please check again before using this itinerary.",
+            "无法完整读取日历，暂时不能确认这份行程。说「再试一次」就能按原条件核对。",
+            "I couldn't read the full calendar. Say “try again” to recheck the same trip.",
         ),
         "changed": (
             "日历刚有变化，原方案可能有冲突。请重新规划，没有订票或订房。",
@@ -134,6 +134,9 @@ def present(plan, zh):
         if plan.google == "checked"
         else ("桌面日历" if zh else "desktop calendar")
     )
+    if getattr(plan, "shared_calendar", False):
+        checked = ((" Alice 服务日历和 Google 主日历" if zh else "Alice and primary Google calendars")
+                   if plan.google == "checked" else (" Alice 服务日历" if zh else "Alice service calendar"))
     subject = f"已查{checked}" if zh else f"Checked the {checked}"
     if plan.google == "reconnect":
         subject += (

@@ -1065,9 +1065,9 @@ class JobService:
 
         return self.store.operation(key, {"type": "computer_folder_clear"}, apply)
 
-    def export(self):
+    def export(self, conn=None):
         """Job records and the chosen folder. Run tokens are left out."""
-        with self.store.connection() as conn:
+        with self.store.read_snapshot(conn) as conn:
             jobs = []
             events = []
             for row in conn.execute("SELECT * FROM computer_jobs ORDER BY created_at, id"):

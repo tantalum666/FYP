@@ -862,8 +862,8 @@ class OfflineCalendarService:
                 (until, until),
             )
 
-    def export(self) -> dict:
-        return export_bundle(self.store)
+    def export(self, conn=None) -> dict:
+        return export_bundle(self.store, conn)
 
     def validate_backup(self, bundle, *, task_ids: set[str], event_ids: set[str]) -> dict:
         return validate_bundle(bundle, task_ids=task_ids, event_ids=event_ids)

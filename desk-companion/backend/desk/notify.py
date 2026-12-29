@@ -206,45 +206,58 @@ class Notifier:
         """Deliver once per channel, or to none of them during quiet hours."""
         if quiet:
             return [{"channel": channel.name, "status": "quiet"} for channel in self.channels]
-        if not notice.id or len(notice.id) > 80:
-            raise DomainError("NOTICE_ID_INVALID", 422)
-        at = self.store.clock()
-        results = []
-        browser_delivered = False
         with self.store.connection(write=True) as conn:
             if guard is not None and not guard(conn):
                 return [
                     {"channel": channel.name, "status": "suppressed"} for channel in self.channels
                 ]
-            wrote = False
-            for channel in self.channels:
-                seen = conn.execute(
-                    "SELECT 1 FROM notice_deliveries WHERE notice_id=? AND channel=?",
-                    (notice.id, channel.name),
-                ).fetchone()
-                if seen:
-                    results.append({"channel": channel.name, "status": "duplicate"})
-                    continue
-                if channel.accept(notice, conn, at) is False:
-                    results.append({"channel": channel.name, "status": "skipped"})
-                    continue
-                conn.execute(
-                    "INSERT INTO notice_deliveries VALUES(?,?,?)",
-                    (notice.id, channel.name, iso(self.store.clock())),
-                )
-                results.append({"channel": channel.name, "status": "delivered"})
-                wrote = True
-                if channel.name == "browser":
-                    browser_delivered = True
-            if on_inbox is not None and any(
-                item["channel"] == "in_app" and item["status"] in {"delivered", "duplicate"}
-                for item in results
-            ):
-                on_inbox(conn)
-            if browser_delivered and self.locked:
-                self.locked.enqueue(conn, notice, at)
-            if wrote:
-                self.store.bump(conn)
+            results = self.enqueue(conn, notice, on_inbox=on_inbox)
+        self.after_commit(notice, results)
+        return results
+
+    def enqueue(self, conn, notice: Notice, *, on_inbox=None) -> list[dict]:
+        """Write local channels into the caller's authorized transaction. No network I/O."""
+        if not notice.id or len(notice.id) > 80:
+            raise DomainError("NOTICE_ID_INVALID", 422)
+        at = self.store.clock()
+        results = []
+        browser_delivered = False
+        wrote = False
+        for channel in self.channels:
+            seen = conn.execute(
+                "SELECT 1 FROM notice_deliveries WHERE notice_id=? AND channel=?",
+                (notice.id, channel.name),
+            ).fetchone()
+            if seen:
+                results.append({"channel": channel.name, "status": "duplicate"})
+                continue
+            if channel.accept(notice, conn, at) is False:
+                results.append({"channel": channel.name, "status": "skipped"})
+                continue
+            conn.execute(
+                "INSERT INTO notice_deliveries VALUES(?,?,?)",
+                (notice.id, channel.name, iso(self.store.clock())),
+            )
+            results.append({"channel": channel.name, "status": "delivered"})
+            wrote = True
+            if channel.name == "browser":
+                browser_delivered = True
+        if on_inbox is not None and any(
+            item["channel"] == "in_app" and item["status"] in {"delivered", "duplicate"}
+            for item in results
+        ):
+            on_inbox(conn)
+        if browser_delivered and self.locked:
+            self.locked.enqueue(conn, notice, at)
+        if wrote:
+            self.store.bump(conn)
+        return results
+
+    def after_commit(self, notice: Notice, results: list[dict]) -> None:
+        """Only an already committed delivery can reach the optional push transport."""
+        browser_delivered = any(
+            row["channel"] == "browser" and row["status"] == "delivered" for row in results
+        )
         if (browser_delivered and not self.locked and self.push is not None
                 and (preview := self.preview(notice.id)) and self.push.dispatch(web_envelope(notice.id, preview))):
             # A browser outbox entry is local. Record the separate push-service
@@ -254,7 +267,6 @@ class Notifier:
                     "INSERT OR IGNORE INTO notice_deliveries VALUES(?,?,?)",
                     (notice.id, "web_push_accepted", iso(self.store.clock())),
                 )
-        return results
 
     def _inbox_projection(self, item):
         item = self.owner_projection(item)

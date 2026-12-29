@@ -84,12 +84,6 @@
 .commerce-choice:hover {
   background: #819fa516;
 }
-.assistant-conversation .commerce-open {
-  min-height: 36px;
-  padding: 4px 8px;
-  font: inherit;
-}
-
 .classroom-search-actions, .commerce-draft-fields {
   display: flex;
   flex-wrap: wrap;
@@ -165,11 +159,23 @@
 .purchase-list strong, .purchase-detail dd { overflow-wrap: anywhere; }
 .purchase-list span { grid-column: 1; font-size: .9em; }
 .purchase-list b { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-variant-numeric: tabular-nums; }
+.pending-checkouts { padding-block: .9rem .4rem; }
+.pending-checkouts p { margin: 0; font-size: .88em; line-height: 1.5; }
+.pending-checkouts .purchase-list span:last-child { color: var(--device-accent, currentColor); font-weight: 600; }
 .purchase-detail { display: grid; gap: .6rem; }
 .purchase-detail h4, .purchase-detail p, .purchase-detail dl { margin: 0; }
 .purchase-detail dl > div { display: grid; grid-template-columns: minmax(5rem,35%) minmax(0,1fr); gap: .6rem; padding-block: .3rem; }
 .purchase-detail dd { margin: 0; font-variant-numeric: tabular-nums; }
-.purchase-detail .secondary { justify-self: start; }
+.purchase-history .purchase-detail .secondary {
+  justify-self: start;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+  min-height: 2.75rem;
+}
+.purchase-history .purchase-detail .secondary:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
 .purchase-ticket-numbers { display: grid; gap: .22rem; }
 .purchase-detail details > summary { padding-block:.5rem; cursor:pointer; }
 
@@ -194,6 +200,13 @@
 .real-product-choice > strong { flex:none; font-variant-numeric:tabular-nums; }
 .real-product-choice > strong small { display:block; margin-top:.25rem; font-weight:500; text-align:end; }
 .real-product-choice .comparison-note { color:var(--assistant-accent,#b8d6c5); }
+.real-product-list .real-product-choice[data-suggested] {
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  box-shadow: inset .18rem 0 var(--assistant-accent, #99c7b0);
+  padding-inline: .75rem;
+}
+.real-shop-results details.catalogue-price-note > summary { cursor:pointer; padding-block:.25rem; }
+.real-product-list .real-product-choice:hover { background:color-mix(in srgb, currentColor 9%, transparent); }
 .real-product-list .real-product-choice[aria-pressed=true] { background:var(--device-line,#90a5ac22); }
 .real-product-choice img { width:4.5rem; height:4.5rem; flex:none; object-fit:contain; border-radius:.5rem; background:#f4f5f2; }
 .real-product-detail { border-top:1px solid var(--device-line,#90a5ac55); padding:.7rem 0 .2rem; display:grid; gap:.35rem; }

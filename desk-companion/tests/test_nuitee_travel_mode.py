@@ -117,6 +117,43 @@ def opened(tmp_path, monkeypatch):
     return client, app.state.runtime
 
 
+def test_clean_install_does_not_offer_legacy_travel_even_with_an_old_sandbox_flag(tmp_path, monkeypatch):
+    monkeypatch.delenv("DESK_TRAVEL_SUPPLIER", raising=False)
+    monkeypatch.delenv("DESK_NUITEE_PRODUCTION_PROFILE", raising=False)
+    monkeypatch.delenv("DESK_NUITEE_SANDBOX_PROFILE", raising=False)
+    monkeypatch.setenv("DESK_LETSFG_SANDBOX_ENABLED", "1")
+    app = create_app(tmp_path, password="fixture", scheduler=False, clock=lambda: NOW, connector_configs=())
+    with TestClient(app, base_url="https://testserver", headers={"X-Desk-Request": "1"}) as client:
+        client.post("/api/session", json={"username": "owner", "password": "fixture"}).raise_for_status()
+        assert "letsfg" not in {a["id"] for a in client.get("/api/apps").json()["apps"]}
+        assert not app.state.runtime.flight_bookings.enabled
+        first = send(client, "帮我买机票", "start")
+        reply = send(client, "香港去羽田，19号出发，单程", "journey", first["conversation_id"])
+        card = reply["live_flight_checkout"]
+        assert card["provider"] == "nuitee_production" and card["state"] == "source"
+        assert not card["choices"] and "Nuitée" in reply["message"]
+        assert card["reason"] == "FLIGHT_NUITEE_PRODUCTION_KEY_REQUIRED"
+        assert not card["test_search_available"] and "走一遍测试" not in reply["message"]
+        assert client.post("/api/apps/letsfg/connect").status_code == 404
+
+
+@pytest.mark.parametrize("environment", ["production", "sandbox"])
+def test_voice_search_requires_a_current_source_but_not_a_payment_merchant(tmp_path, monkeypatch, environment):
+    from desk.voice_commerce import quote_tools
+
+    monkeypatch.delenv("DESK_NUITEE_SANDBOX_PROFILE", raising=False)
+    client, rt = opened(tmp_path, monkeypatch)
+    principal = {"kind": "owner", "session": client.cookies[COOKIE]}
+    service = rt.live_flight_checkouts
+    assert not service.test_purchase_available and "live_flight_search" not in quote_tools(rt, principal)
+    provider = service.nuitee if environment == "sandbox" else service.production_rates
+    provider.keys = {"private": "fixture-" + environment}
+    assert "live_flight_search" in quote_tools(rt, principal) and not service.test_purchase_available
+    assert "live_flight_search" not in quote_tools(rt, {**principal, "kind": "device"})
+    provider.keys = None
+    assert "live_flight_search" not in quote_tools(rt, principal)
+
+
 @pytest.mark.parametrize(("fragment", "later_group", "kg"), [
     ("，單程，要托運二十公斤的行李", 1, 20),
     ("，不要托运二十公斤的行李", 1, 0),
@@ -300,7 +337,9 @@ def test_retired_supplier_cannot_search_or_reconnect_and_sandbox_stays_explicit(
     incoming = send(c, WORDS, "production-key-missing")
     view = incoming["live_flight_checkout"]
     assert view["state"] == "source" and view["provider"] == "nuitee_production"
-    assert not view["choices"] and "生产密钥" in incoming["message"]
+    assert not view["choices"] and view["reason"] == "FLIGHT_NUITEE_PRODUCTION_KEY_REQUIRED"
+    assert "实时票价还没接通" in incoming["message"] and "生产密钥" not in incoming["message"]
+    assert view["test_search_available"] and "走一遍测试" in incoming["message"]
     chat_id = incoming["conversation_id"]
     chat = runtime.voice.conversations.entries[chat_id]
     archived = service.insert({

@@ -79,7 +79,9 @@ class Runtime:
             ).fetchone():
                 raise DomainError("PERSONAL_MEMORY_MIGRATION_REQUIRED")
         self.store = store
-        travel_supplier = os.getenv("DESK_TRAVEL_SUPPLIER", "letsfg")
+        # A clean install and the shared service must use the same route.
+        # Neither a missing key nor an old sandbox flag opts into a retired supplier.
+        travel_supplier = os.getenv("DESK_TRAVEL_SUPPLIER", "nuitee")
         if travel_supplier not in {"letsfg", "nuitee"}:
             raise ValueError("DESK_TRAVEL_SUPPLIER must be letsfg or nuitee")
         self.letsfg_enabled = travel_supplier == "letsfg"
@@ -212,7 +214,7 @@ class Runtime:
             "personal_context_visible": private,
             "computer": self.jobs.capabilities(),
             "workers": dict(self.worker_health),
-            "tasks": self.tasks.snapshot(),
+            "tasks": self.tasks.snapshot(conceal_private=not private),
             "text_ai": self.text_ai.snapshot(),
             "posture": self.posture.snapshot(),
             "outputs": self.outputs.snapshot(),
@@ -226,6 +228,11 @@ class Runtime:
             "output_history": self.outputs.history(),
         }
         if principal["kind"] == "owner":
+            if private and getattr(self, "shared_desk", None):
+                result["checkout_change"] = getattr(self, "checkout_change", "initial")
+                # A restart retires the in-memory chat handles, not the owner's
+                # durable plans or checkout receipts. Never expose a session id.
+                result["chat_instance"] = self.text_ai.sessions.sessions.instance
             result["home_history"] = self.home_history.status()
             result["pairing"] = self.access.listing()
             result["permissions"] = self.permissions.snapshot()
@@ -252,6 +259,7 @@ class Runtime:
 
     def tick(self):
         self.store.tick()
+        self.exchange.expire_files()
         self.posture.tick()
         self.tasks.tick()
         self.mailbox.release_quiet_notices()

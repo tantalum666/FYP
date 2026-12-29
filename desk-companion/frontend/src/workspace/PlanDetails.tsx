@@ -1,5 +1,6 @@
 import { ArrowUpRight, Check, Clock3, Dot } from "lucide-react";
 import type { Translate } from "../types";
+import { useCalendarLabel } from "./SharedAccess";
 import { formatCurrencyMinor } from "./commercePresentation";
 import {
   clockLabel,
@@ -21,19 +22,14 @@ function interval(start: string, end: string) {
 }
 
 export function TimeBlocks({ card, t }: Details) {
+  const calendar = useCalendarLabel(t, card.google);
   if (!card.events?.length) return null;
   return (
     <div>
       <div className="agenda-subhead">
         <Clock3 size={14} />
         {card.timezone}
-        {card.google && (
-          <span>
-            {card.google === "checked"
-              ? t("Desk + Google", "桌面与 Google 日历")
-              : t("Desk calendar", "桌面日历")}
-          </span>
-        )}
+        {card.google && <span>{calendar}</span>}
       </div>
       <ol className="agenda-blocks">
         {card.events.map((event, i) => (
@@ -231,7 +227,8 @@ export function OriginalOrders({ card, t }: Details) {
             {stateLabel(row.status, t)}
             {row.charged_minor != null &&
               " · " +
-                t("Paid ", "已付 ") +
+                (row.source === "hotel" && row.payment_basis !== "captured"
+                  ? t("Payment total ", "付款金额 ") : t("Paid ", "已付 ")) +
                 formatCurrencyMinor(row.charged_minor, row.currency, t)}
             {row.held_minor != null &&
               " · " +

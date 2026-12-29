@@ -7,7 +7,7 @@ import {
   MToonMaterial,
   type VRM,
 } from "@pixiv/three-vrm";
-import { mouthLevel, subscribePlayback, type PlaybackSample } from "./output";
+import { Articulation, mouthLevel, subscribePlayback, type PlaybackSample } from "./output";
 import type { Presentation } from "./renderer";
 import { MODELS, DEFAULT_APPEARANCE, readAppearance, type Appearance } from "./appearance";
 import { CharacterColours } from "./character-colours";
@@ -77,6 +77,7 @@ export class VrmViewer {
   private faces: FacePerformance | null = null;
   private unsubscribeDelivery: (() => void) | null = null;
   private sample: PlaybackSample = { level: 0, at: 0 };
+  private articulation = new Articulation();
   private unsubscribe: (() => void) | null = null;
   private intersection: IntersectionObserver;
   private inView = true;
@@ -142,6 +143,7 @@ export class VrmViewer {
         )
           return;
         this.cues.respond(this.elapsed, value);
+        if (value === "neutral") this.speakingUntil = 0;
         this.schedule();
       });
     }
@@ -477,10 +479,16 @@ export class VrmViewer {
             ? motion.smile * (1 - (motion.face?.weight ?? 0)) * this.appearance.expressionStrength
             : 0,
       );
+      const lips = this.articulation.sample(playback, playback ? this.sample.shape : undefined, elapsed);
       const mouth = (this.expression === "speak"
         ? 0.1 + 0.14 * (0.5 + 0.5 * Math.sin(this.elapsed * 9))
-        : playback * 0.5) * this.appearance.mouthStrength;
-      manager.setValue("aa",mouth);
+        : lips.opening * 0.5) * this.appearance.mouthStrength;
+      const round = lips.round && manager.getExpression("ou") ? lips.round : 0;
+      const wide = lips.wide && manager.getExpression("ih") ? lips.wide : 0;
+      manager.setValue("aa", mouth * (1 - round - wide));
+      if (round) manager.setValue("ou", mouth * round);
+      if (wide) manager.setValue("ih", mouth * wide);
+      this.host.dataset.viseme = mouth < .02 ? "rest" : round > .37 ? "round" : wide > .32 ? "wide" : "open";
       if (!this.paused && this.expression === "neutral") {
         const face = motion.face && this.appearance.expressionStrength !== 1
           ? {...motion.face, weight:Math.min(1,motion.face.weight*this.appearance.expressionStrength)} : motion.face;

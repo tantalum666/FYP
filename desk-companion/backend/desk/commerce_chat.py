@@ -2,7 +2,7 @@
 
 import re
 
-from . import commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
+from . import catalog_keywords, commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
 from .trip_planning.brief import TripRequest
 from .trip_planning.service import previous_id
@@ -103,7 +103,7 @@ def turn(runtime, payload, principal, chat, *, key=None):
             and not chat.attachment_ids and not payload.selected_commerce_card
             and not payload.flight_calendar_requested and not payload.calendar_flight_choice):
         if personal:
-            action = {"refresh": "revise", "reschedule": "revise", "item": "shopping",
+            action = {"refresh": "revise", "reschedule": "revise", "adjust": "revise", "item": "shopping",
                       "habit": "preferences","alternatives":"resume"}.get(personal.action, personal.action)
             brief = Brief(kind=action, number=personal.number, watch=True if action == "trip" else None)
         else:
@@ -165,12 +165,43 @@ def turn(runtime, payload, principal, chat, *, key=None):
     classroom_query = getattr(payload, "classroom_query", None)
     public_query = getattr(payload, "public_shop_query", None)
     keywords = shopify_catalogue.direct_keywords(payload.message)
+    if (not public_query and not keywords and chat and principal and principal.get("kind") == "owner"
+            and runtime.shop_orders.shopify_only
+            and not form_input(payload) and not payload.attachment_ids and not chat.attachment_ids
+            and not payload.selected_commerce_card and not payload.shopping_review and not payload.flight_review):
+        if catalog_keywords.practice(payload.message):
+            runtime.personal_context.require_visible(principal)
+            zh = language_for(payload.message, payload.language) == "zh"
+            if not runtime.shop_catalogue.dev_orders.enabled:
+                return {"kind": "clarify", "mode": "local", "saved": False, "message": (
+                    "可以先查真实商品、比较价格。开发店还没接通，暂时不能测试付款。你想买什么？"
+                    if zh else
+                    "I can look up real products and compare prices. Test payment needs a connected dev store. What would you like?"
+                )}
+            return {"kind": "clarify", "mode": "local", "saved": False, "message": (
+                "可以用真实商品练习，付款只走测试流程。想买什么？颜色、尺码和件数可以分开说。"
+                if zh else
+                "I'll look up real products and keep checkout in test mode. What would you like? You can add details as we go."
+            )}
+        if not runtime.text_ai.config.valid():
+            from .conversation import preceding_user
+
+            prior = preceding_user(chat)
+            reference = prior.get("shown_offer")
+            catalog = (runtime.shop_catalogue.read(principal, chat, reference[1])
+                       if reference and reference[0] == "product" else None)
+            public_query = catalog_keywords.offline_lookup(
+                payload.message,
+                answering=catalog_keywords.practice(prior.get("text", "")),
+                previous=catalog["query"] if catalog else None,
+            )
     if public_query or (keywords and chat and principal and principal.get("kind") == "owner"
                          and not payload.shopping_review and not payload.flight_review and not payload.attachment_ids):
         if not public_query:
             from pydantic import ValidationError
             try:
-                public_query = shopify_catalogue.CatalogQuery(query=keywords)
+                literal = shopify_catalogue.CatalogQuery(query=keywords)
+                public_query = catalog_keywords.apparel(literal.query) or literal
             except ValidationError:
                 return {"kind":"clarify","mode":"local","saved":False,
                         "message":"请只输入商品关键词。" if payload.language=="zh" else "Enter just the product keywords."}
@@ -293,10 +324,10 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
-    if chat and (reply.get("personal_plan") or reply.get("personal_request")):
+    if chat and (reply.get("personal_plan") or reply.get("schedule_options") or reply.get("personal_request")):
         # A retry during preparation must not repeat lookups or persist private arguments.
         return {"kind":"personal_plan","mode":"local","saved":False,
-                "personal_id":(reply.get("personal_plan") or {}).get("id","pending"),
+                "personal_id":(reply.get("personal_plan") or reply.get("schedule_options") or {}).get("id","pending"),
                 "personal_scope":{"login":chat.owner,"chat":chat.id,"task":chat.task_id}}
     if chat and (trip := reply.get("trip_plan")):
         return {"kind":"trip_plan","mode":"local","saved":False,"trip_id":trip["id"],
@@ -697,7 +728,9 @@ def context_instructions(runtime, principal, chat, context, *, test_selection=Fa
             "For a price alert on a product search, flight or selected room use review_current_offer with action "
             "price_alert. Not buying now is compatible with watching prices. Starting the alert "
             "requires confirmation on screen. Do not search again just to open the alert review. "
-            "Use a new search for changed requirements. Never assume a position or authorize payment."
+            "Use product_reference for the prior recommendation or selected seller and quantity "
+            "for a changed count. Other changed requirements need a new search. "
+            "Never assume a position or authorize payment."
         )
     if "hotel_rate_search" in tools:
         instructions.append(
