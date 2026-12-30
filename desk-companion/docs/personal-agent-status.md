@@ -1,5 +1,9 @@
 # Group 2 · Personal agent delivery status
 
+## 30 December · Other stores and hotels
+
+The [candidate](../../handoff.md) handles seller choice, price comparison, a separate website review and two independent demonstration merchants. The [acceptance record](../../output/qa/2026-12-30-alice-options/verification.md) distinguishes catalogue quotes, seller handoff, a simulated WooCommerce payment and an unpaid Mews test reservation. Current installation status and instructions belong to the handoff.
+
 ## 29 December · Daily services
 
 The first merged release, `af908474`, reached the [ordinary Mac desk and the independent shared service](operator-guide.md). Both retain their own owner data and voice settings. The [release checks](../../output/qa/2026-12-29-alice-release/verification.md) distinguish running versions, actual model and audio tests, merchant lookups and earlier test transactions. The [handoff](../../handoff.md) names the latest verified build on each service.

@@ -1,5 +1,9 @@
 # Shopify shopping in Alice
 
+## 30 December · Seller choice
+
+Shopify remains the default for a new search. The owner can name another website or explicitly exclude Shopify. [Other merchants](other-merchants.md) use separate listing evidence and checkout. No product, cart or authorization crosses from a seller listing to a development store.
+
 ## 29 December · Choosing an item and checking it again
 
 A new desk can use the public catalog before a development store is connected. “现在我想测试买东西” starts a practice request. Reply with the item, color, size and quantity over several turns. A practice list stays in test mode even if payment is unavailable. A flight settlement profile alone cannot enable the earlier test shop. Only an explicitly configured legacy shop without a Shopify profile retains its older basket path.

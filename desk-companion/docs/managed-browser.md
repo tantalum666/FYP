@@ -1,5 +1,9 @@
 # Group 2 · Official browser execution
 
+## 30 December · Checking a different seller
+
+A clean public product or hotel URL can open a review with the exact origin and lookup terms. An unpriced [site handoff](other-merchants.md) can also request a review using the server's original search URL. Clicking the direct seller link does not authorize cloud browsing. Cancelling a draft retires the approval control as soon as the decision succeeds. A delayed pending list cannot restore it. Only the original merchant can establish an order or payment.
+
 ## 29 December · Website outcome
 
 A successful job lifecycle alone does not establish a result. A structured reading has to describe the requested outcome. Alice checks the reported outcome and the text against each other, including older unstructured receipts. Access denied, a required human step or an inconclusive read cannot mark the requested information as verified.

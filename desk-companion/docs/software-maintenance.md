@@ -1,5 +1,11 @@
 # Group 2 · Software maintenance contract
 
+## 30 December · Other merchants
+
+- [Site requests](../backend/desk/merchant_sites/request.py) validate public criteria. [Routing](../backend/desk/merchant_sites/routing.py) uses actual owner words and the previous relevant turn. The existing text, voice and browser services retain their original scope checks.
+- [SiteOffers](../backend/desk/merchant_sites/service.py) binds a result to a login, task, conversation and privacy epoch. The read-only public clients and the two optional demo adapters are isolated. [Decisions](../backend/desk/merchant_sites/actions.py) recheck the exact quote and claim the write once. Purchase history can verify an original receipt without obtaining checkout authority.
+- [useSiteReview](../frontend/src/workspace/useSiteReview.ts) reads the card, performs explicit actions and handles expiry, focus and late replies. [SiteOffers](../frontend/src/workspace/SiteOffers.tsx) renders the evidence and approved next steps inline. [Operator setup](other-merchants.md)
+
 ## 29 December · Ownership of new behavior
 
 - `day_focus.py` uses the scoped day summary, existing task ordering and calendar coverage. The conversation retains a bounded time constraint. Rechecking a suggestion reads current business state. `DayFocus` only presents the result and navigates.
