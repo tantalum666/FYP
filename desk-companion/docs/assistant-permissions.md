@@ -1,5 +1,11 @@
 # Assistant permissions and action UX · Group 2
 
+## 30 December · Marketplace records
+
+[Owner checkout](marketplace-checkout.md) keeps the chosen product and the outcome in the owner's purchase history. A return to the page, a model response, a screenshot and an owner report cannot certify a merchant charge. Full access does not authorize the model to submit a purchase. Do not send payment details, authentication codes or a full order number in chat.
+
+A private Mac browser can opt in per record to recovery for seven days. The port-scoped, HTTP-only cookie contains a sealed random value and the site binding. The service stores a matching digest and limits recovery to the same privacy epoch, original task and fresh automatic local login after the previous login expires. A signed-out owner loses this option. The limit controls recovery access, not database deletion. Neither a chat nor a live payment approval transfers. On a shared desk, a different owner login must explicitly take over an eligible manual record before changing it.
+
 ## 29 December · Login and draft boundaries
 
 An owner login is required for private event detail, calendar and reminder changes, settings, record downloads and file import. A paired calendar view receives only allowed fields, including when viewed through chat. Newly created private proposals carry their origin in storage. Changing to a display or controller cannot reveal or authorize them. Existing controller drafts remain subject to their original rules. Review or retire older unclassified drafts before handing the service to a shared display.
