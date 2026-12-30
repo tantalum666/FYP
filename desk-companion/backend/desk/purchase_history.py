@@ -17,6 +17,7 @@ from .store import DomainError
 # These table and column expressions are fixed by the application. Old records can
 # lack a purchase timestamp. Do not show a search expiry as the time a buyer paid.
 SOURCES = {
+    "market_test": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 8),
     "woo_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 6),
     "mews_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 7),
     "shopify": (
@@ -52,7 +53,7 @@ SOURCES = {
 }
 FILTERS = {
     "all": tuple(SOURCES),
-    "shop": ("shop", "shopify", "woo_demo"),
+    "shop": ("shop", "shopify", "woo_demo", "market_test"),
     "flights": ("air", "flight_sandbox"),
     "hotels": ("hotel", "mews_demo"),
 }
@@ -80,8 +81,8 @@ SUBMITTED = (
     "unverified",
     "needs_attention",
 )
-CURSOR = re.compile(r"([0-9]{1,12})\.([1-7])\.([a-f0-9]{32})")
-DEMO_SOURCES = {"woo_demo": "woo", "mews_demo": "mews"}
+CURSOR = re.compile(r"([0-9]{1,12})\.([1-8])\.([a-f0-9]{32})")
+DEMO_SOURCES = {"woo_demo": "woo", "mews_demo": "mews", "market_test": "market_test"}
 
 
 def amount(value):
@@ -165,7 +166,20 @@ def describe(source, row, stamp, *, detail=False):
                       status="test_unverified", charged_minor=None, held_minor=None)
         valid = (row["state"]=="confirmed" and bool(receipt.get("number"))
                  and offer["total_minor"]==approved)
-        if source == "woo_demo":
+        if source == "market_test":
+            from .merchant_sites.marketplace import Listing
+            item = Listing.from_offer(offer)
+            result.update(products=[offer["title"]], product_count=1, test_quantity=offer["units"])
+            if detail:
+                result.update(item_url=item.url, market=item.market, options=offer["options"])
+            if valid:
+                phase = receipt["phase"]
+                result.update(status="zinc_"+phase, test_total=receipt.get("total_minor"),
+                              test_fees=receipt.get("fee_minor"), held_minor=receipt.get("held_minor"),
+                              charged_minor=receipt.get("captured_minor") if receipt["paid"] else None)
+                if detail:
+                    result["merchant_order"]=receipt["number"]
+        elif source == "woo_demo":
             result.update(products=[offer["title"]], product_count=1, test_quantity=offer["units"])
             if detail:
                 result["items"]=[{"name":offer["title"],"sku":offer["sku"],"quantity":offer["units"]}]
@@ -403,7 +417,9 @@ def verify_original(runtime, source, row):
             proof = provider.receipt(row)
         except (DomainError, *FAILURES):
             raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE",409) from None
-        if row.get("receipt") and row["receipt"]!=proof:
+        # Zinc independently validates identity and monotone delivery/payment
+        # transitions before returning a later observation of the same order.
+        if source != "market_test" and row.get("receipt") and row["receipt"]!=proof:
             raise DomainError("PURCHASE_RECORD_CHANGED",409)
         if row.get("receipt")!=proof or row["state"]!="confirmed":
             row.update(receipt=proof,state="confirmed",version=row["version"]+1)

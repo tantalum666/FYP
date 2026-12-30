@@ -12,17 +12,21 @@ from ..flight_booking.checkout_routes import require_secure_form
 from ..schemas import StrictModel
 from ..store import DomainError
 from .request import DEMO, SiteQuery
+from . import market_review
+from .marketplace import TEST_STORE
 from .service import AUTH, FAILURES
 
 
 class SiteDecision(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1, strict=True)
-    action: Literal["review", "confirm", "check", "decline", "refresh"]
+    action: Literal["review", "confirm", "check", "decline", "refresh", "test"]
     number: int | None = Field(default=None, ge=1, le=8, strict=True)
     total_minor: int | None = Field(default=None, gt=0, strict=True)
     currency: Literal["HKD", "GBP", "EUR", "USD"] | None = None
     confirm_demo: bool = Field(False, strict=True)
+    item: str | None = Field(None, max_length=64, strict=True)
+    units: int | None = Field(None, ge=1, le=20, strict=True)
 
 
 def require(ok):
@@ -35,7 +39,17 @@ def action(service, principal, ident, decision):
     chat = decision.conversation_id
     row = service._get(ident, owner, chat)
     service._verify(principal, row)
-    require(row["source"] in DEMO and row["version"] == decision.version)
+    require(row["version"] == decision.version)
+    if decision.action == "test":
+        return market_review.start(service, principal, row, decision)
+    market = row["source"] == TEST_STORE
+    require(row["source"] in DEMO or market)
+    if market and decision.action == "confirm":
+        market_review.approve(row, decision)
+    else:
+        require(decision.item is None and decision.units is None)
+    if market:
+        require(decision.action in ("confirm", "check", "decline"))
     provider = service.providers.get(row["source"])
     require(provider and row["binding"] == provider.binding())
     unsubmitted = row["state"] in {"offers", "review"}
@@ -46,9 +60,11 @@ def action(service, principal, ident, decision):
     if decision.action != "review":
         require(decision.number is None)
 
-    def save():
+    def save(*, claim=False):
         with service.store.connection(write=True) as db:
             service._same_scope(db, principal, row)
+            if market and claim:
+                market_review.prevent_duplicate(db, row)
             service._write_row(db, row)
 
     def check():
@@ -133,9 +149,12 @@ def action(service, principal, ident, decision):
             # The original login keeps sole control of unsubmitted reviews.
             row["shared_epoch"] = row["epoch"]
         service._state(row, "checking")
-        save()
+        save(claim=True)
         try:
-            provider.submit(row, check)
+            order_id = provider.submit(row, check)
+            if market:
+                row["zinc_id"] = order_id
+                save()
         except DomainError as problem:
             if problem.code in AUTH:
                 raise
@@ -145,12 +164,19 @@ def action(service, principal, ident, decision):
     try:
         proof = provider.receipt(row)
     except (DomainError, *FAILURES) as problem:
+        if market and row.get("receipt"):
+            raise DomainError("SITE_UNVERIFIED", 502) from None
         row.pop("receipt", None)
         if getattr(problem, "code", None) == "SITE_BUSY":
             row["issue"] = "busy"
-        service._state(row, "unverified")
+        if market and getattr(problem, "code", None) == "SITE_PROCESSING":
+            service._state(row, "checking")
+        else:
+            service._state(row, "unverified")
     else:
         row.pop("issue", None)
+        if market and row.get("receipt") and row["receipt"] != proof:
+            row["version"] += 1
         row.update(receipt=proof)
         service._state(row, "confirmed")
     save()

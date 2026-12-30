@@ -9,12 +9,17 @@ import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./Live
 import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
-type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel" | "woo_demo" | "mews_demo";
+type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel" | "woo_demo" | "mews_demo" | "market_test";
 export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean; continuation?:Continued};
 interface Purchase {
   id: string;
   source: PurchaseSource;
   test_quantity?: number;
+  item_url?: string;
+  market?: string;
+  options?: {color?:string;size?:string};
+  test_total?: number;
+  test_fees?: number;
   provider: string;
   status: string;
   currency: string;
@@ -88,6 +93,10 @@ const statuses: Record<string, [string, string]> = {
   payment_unconfirmed: ["Test payment not confirmed", "测试付款结果待核实"],
   shopify_test_paid: ["Test payment verified", "测试付款已核实"],
   woo_simulated: ["Simulated checkout verified", "模拟支付已核实"],
+  zinc_ordered: ["Test order placed", "模拟订单已下单"],
+  zinc_shipped: ["Test shipment in transit", "模拟订单已发货"],
+  zinc_delivered: ["Test delivery verified", "模拟订单已送达"],
+  zinc_failed: ["Test order not completed", "模拟订单未完成"],
   mews_confirmed: ["Demo stay confirmed · unpaid", "演示预订已确认 · 未付款"],
   test_unverified: ["Check original test record", "测试结果待核实"],
   shopify_test_pending: ["Test payment not verified", "测试付款尚未核实"],
@@ -106,6 +115,7 @@ const statuses: Record<string, [string, string]> = {
 const providers: Record<string, [string, string]> = {
   woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
   woo_demo: ["WooCommerce · Dummy Payments", "WooCommerce · 模拟支付"],
+  market_test: ["Zinc Sandbox", "Zinc 沙盒"],
   mews_demo: ["Mews demo hotel", "Mews 演示酒店"],
   shopify_dev: ["Shopify dev store", "Shopify 开发店"],
   nuitee_agency: [
@@ -118,6 +128,7 @@ const providers: Record<string, [string, string]> = {
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
+  if (p.source === "market_test") return (p.products?.[0] || "Zinc") + " ×\u00a0" + p.test_quantity;
   if (p.source === "woo_demo") return (p.products?.[0] || "WooCommerce") + " ×\u00a0" + p.test_quantity;
   if (p.source === "mews_demo") return t("Mews demo hotel", "Mews 演示酒店");
   if (p.source === "shopify") return t("Shopify test checkout", "Shopify 测试结账") + " × " + p.test_quantity;
@@ -204,27 +215,32 @@ function Receipt({
     p.ticket_holders?.map((h) => [h.ticket_number, h.name]),
   );
   const hotel = p.source === "hotel" || p.source === "mews_demo";
+  const marketTest = p.source === "market_test";
   const received = hotel && p.payment_basis === "captured" && p.amount_received_minor != null;
   const paidLabel = hotel
     ? received ? t("Amount received", "测试实收金额") : t("Test payment total", "测试付款金额")
-    : p.source === "shopify" || p.source === "woo_demo" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款");
+    : p.source === "shopify" || p.source === "woo_demo" || marketTest ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款");
   const fields: [string, string | undefined][] = [
     [
       t("Merchant", "商户"),
       t(...(providers[p.provider] ?? [p.provider, p.provider])),
     ],
     [
-      t("Order number", "商家订单号"),
+      marketTest ? t("Zinc test reference", "Zinc 测试单号") : t("Order number", "商家订单号"),
       typeof p.merchant_order === "string" ? p.merchant_order
         : p.merchant_order ? "#" + p.merchant_order : undefined,
     ],
-    [p.source === "shopify" ? t("Test subtotal", "测试小计") : t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [marketTest ? t("Test ceiling", "模拟订单上限") : p.source === "shopify" ? t("Test subtotal", "测试小计") : t("Approved total", "确认总额"), money(p.approved_minor, p.currency)],
+    [t("Store region", "站点地区"), p.market],
+    [t("Requested options", "要求规格"), [p.options?.color,p.options?.size].filter(Boolean).join(" ") || undefined],
+    [t("Simulated total", "模拟订单金额"), money(p.test_total,p.currency)],
+    [t("Simulated processing fees", "模拟处理费"), money(p.test_fees,p.currency)],
     [t("Check-in", "入住"), p.checkin],
     [t("Check-out", "退房"), p.checkout],
     [t("Room", "房型"), p.room],
     [t("Guests", "入住人数"), hotel && p.adults ? String(p.adults) : undefined],
     [t("Hotel confirmation", "酒店确认码"), p.confirmation ?? undefined],
-    [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
+    [marketTest ? t("Simulated authorization","测试卡预授权") : t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
     [paidLabel, money(received ? p.amount_received_minor : p.charged_minor, p.currency)],
     [t("Delivery", "运费"), money(p.shipping_minor, p.currency)],
     [t("Settled refund", "已退金额"), money(p.refund_minor, p.currency)],
@@ -247,6 +263,11 @@ function Receipt({
       aria-label={t("Purchase receipt", "购买收据")}
     >
       <h4>{title(p, t)}</h4>
+      {marketTest && <>
+        <p>{t("Zinc simulation only. No marketplace order, real payment or shipment.", "仅为 Zinc 测试记录。商城没有收到订单，不扣款、不发货。")}</p>
+        {p.held_minor && !p.charged_minor ? <p>{t("Test authorization only. No capture confirmed.", "测试卡只有预授权，未核实扣款。")}</p> : null}
+        {p.item_url && <a href={p.item_url} rel="noreferrer noopener" target="_blank">{t("Original product","原商品页")}</a>}
+      </>}
       {p.status === "payment_unconfirmed" && (
         <p role="status">{t("Check the original payment on the device where you started it. Avoid placing another order.",
           "请先在发起付款的设备上核对原订单，暂时不要重新下单。")}</p>
@@ -609,7 +630,7 @@ export function PurchaseHistory({
           <ul className="purchase-list">
             {page.purchases.map((item) => {
               const date = orderDate(item);
-              const paid =
+              const paid = item.source === "market_test" ? item.test_total :
                 item.net_minor ??
                 item.charged_minor ??
                 item.held_minor ??

@@ -5,8 +5,18 @@ export type Offer = {
   title: string;
   seller: string;
   currency: string;
-  total_minor: number;
+  total_minor: number | null;
+  site?: string;
+  item_code?: string;
+  units?: number;
+  options?: { color?: string; size?: string };
+  basis?: "index" | "web" | "link" | "catalog" | "sandbox";
+  citation?: string;
+  citation_host?: string;
+  variants?: boolean;
+  condition?: "new" | "used" | "open_box" | "refurbished";
   unit_minor?: number;
+  listed_units?: number | null;
   extra_minor?: number;
   platform?: string;
   place?: string;
@@ -20,6 +30,13 @@ export type SiteView = {
   demo: boolean;
   source: string;
   label: string;
+  market?: string;
+  market_test?: boolean;
+  native_test?: boolean;
+  test_requested?: boolean;
+  can_rehearse?: boolean;
+  listing?: Offer;
+  item_url?: string;
   kind: "product" | "stay";
   state:
     | "offers"
@@ -52,9 +69,18 @@ export type SiteView = {
   focus?: number;
   unit_only?: boolean;
   comparison?: { zh: string; en: string };
-  receipt?: { number: string; paid: boolean };
+  receipt?: {
+    number: string;
+    paid: boolean;
+    phase?: "ordered" | "shipped" | "delivered" | "failed";
+    total_minor?: number;
+    held_minor?: number;
+    captured_minor?: number;
+    fee_minor?: number;
+  };
 };
-type Action = "review" | "confirm" | "check" | "decline" | "refresh";
+export type Action =
+  "review" | "confirm" | "check" | "decline" | "refresh" | "test";
 
 export function useSiteReview(
   review: { id: string; chat: string },
@@ -128,10 +154,10 @@ export function useSiteReview(
     return () => window.clearTimeout(timer);
   }, [view]);
 
-  async function act(action: Action, number?: number) {
+  async function act(action: Action, number?: number, units?: number) {
     if (
       !view ||
-      !view.demo ||
+      (!view.demo && !(action === "test" && view.can_rehearse)) ||
       sending.current ||
       (action === "confirm" && !view.selected)
     )
@@ -140,6 +166,12 @@ export function useSiteReview(
     setBusy(action);
     sending.current = true;
     setIssue(undefined);
+    const item =
+      action === "test" && number
+        ? view.offers?.[number - 1]
+        : action === "confirm" && view.market_test
+          ? view.selected
+          : undefined;
     try {
       const next = await request<SiteView>(path, {
         method: "POST",
@@ -148,6 +180,12 @@ export function useSiteReview(
           version: view.version,
           action,
           number,
+          ...(item
+            ? {
+                item: [item.site, item.market, item.item_code].join("/"),
+                units: units ?? item.units,
+              }
+            : {}),
           ...(action === "confirm" && view.selected
             ? {
                 total_minor: view.selected.total_minor,
@@ -173,5 +211,30 @@ export function useSiteReview(
     }
   }
 
+  const reads = useRef(0);
+  useEffect(() => {
+    // Only read the original test reference. No automatic submission, even
+    // after timeout, reconnect, a stale tab, or a lost creation response.
+    if (
+      busy ||
+      issue ||
+      !view?.market_test ||
+      earlier ||
+      !(
+        view.state === "checking" ||
+        (view.state === "confirmed" &&
+          ["ordered", "shipped"].includes(view.receipt?.phase ?? ""))
+      )
+    )
+      return;
+    const wait = [3000, 5000, 8000, 12000, 20000][reads.current];
+    if (!wait) return;
+    const timer = window.setTimeout(() => {
+      if (document.hidden || !navigator.onLine) return;
+      reads.current += 1;
+      void act("check");
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [busy, issue, view, earlier]);
   return { view, busy, issue, tooLate, retryAfter, refresh, act };
 }

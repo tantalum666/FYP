@@ -4,11 +4,17 @@ import re
 
 from ..shopify_catalog_provider import money_unit
 from . import routing
+from .marketplace import MARKETPLACES, WHOLE_CURRENCIES
+from .market_review import summary as market_summary
 from .request import SITES
 
 
 def message(code, source, zh):
     error = {
+        "insufficient": (
+            "公开页面显示这款数量不足。尚未提交，请减少数量或重新查询。",
+            "The listing shows too few units. Nothing was submitted. Choose fewer or search again.",
+        ),
         "dates": (
             "请核对日期和人数。退房要晚于入住，每间房至少一名成人，最多查 30 晚。",
             "Check the dates and guest count. Each room needs an adult. Choose 1–30 nights.",
@@ -52,7 +58,25 @@ def message(code, source, zh):
     return error[code][0 if zh else 1]
 
 
-def comparison(offers, stay):
+def marketplace_comparison(offers, unit_only):
+    """Only name a price winner when all displayed listings have comparable evidence."""
+    if len(offers) < 2:
+        return None
+    missing = sum(x.get("total_minor") is None for x in offers)
+    if missing:
+        return {
+            "zh": f"有 {missing} 项需要在原站核价，暂时无法判断哪项最便宜。",
+            "en": f"{missing} need price checks on site. I can't identify the lowest price yet.",
+        }
+    if len({x.get("condition") for x in offers}) > 1:
+        return {
+            "zh": "这些商品的成色不同或未注明，请先核对新旧和卖家。",
+            "en": "Conditions differ or are unknown. Check the item condition and seller first.",
+        }
+    return comparison(offers, False, unit_only=unit_only)
+
+
+def comparison(offers, stay, *, unit_only=False):
     """Only compare the displayed, seller-specific subtotal or full-stay amount."""
     if len(offers) < 2:
         return None
@@ -69,9 +93,13 @@ def comparison(offers, stay):
             "zh": "最低报价有多项，请核对后按序号选。",
             "en": "Several offers share the lowest price. Check the details and choose by number.",
         }
-    saving = f"{currency} {(next_low - low) * money_unit(currency):,.2f}"
-    basis = "住宿全程价" if stay else "商品小计"
-    label = "stay price" if stay else "product subtotal"
+    saving = (
+        f"{currency} {next_low - low:,}"
+        if currency in WHOLE_CURRENCIES
+        else f"{currency} {(next_low - low) * money_unit(currency):,.2f}"
+    )
+    basis = "单件参考价" if unit_only else "住宿全程价" if stay else "商品小计"
+    label = "unit price" if unit_only else "stay price" if stay else "product subtotal"
     return {
         "lowest": first,
         "zh": f"按本页{basis}，第 {first} 项比第 {second} 项低 {saving}。",
@@ -122,6 +150,9 @@ def describe(view, zh):
         return message("expired", view["source"], zh)
     if view["state"] == "declined":
         return "这次测试已取消，没有提交。" if zh else "This test was closed without submitting."
+    if view.get("market_test") or view["source"] in MARKETPLACES:
+        if response := market_summary(view, zh):
+            return response
     if view.get("receipt"):
         return (
             "这是已经核实的测试记录，没有真实消费。"

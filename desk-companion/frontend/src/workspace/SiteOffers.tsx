@@ -2,6 +2,7 @@ import { ArrowUpRight, Check, ChevronRight, RefreshCw } from "lucide-react";
 import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import { useSiteReview, type Offer } from "./useSiteReview";
+import { MarketplaceOffers } from "./MarketplaceOffers";
 import "./site-offers.css";
 
 function OfferLine({
@@ -39,7 +40,11 @@ function OfferLine({
         {features.length > 0 && <small>{features.join(" · ")}</small>}
       </span>
       <span className="site-price">
-        <strong>{money(item.total_minor)}</strong>
+        <strong>
+          {item.total_minor == null
+            ? t("Check at seller", "到店核价")
+            : money(item.total_minor)}
+        </strong>
         {!!item.unit_minor && quantity > 1 && (
           <small>
             {quantity} × {money(item.unit_minor)}
@@ -71,20 +76,36 @@ export function SiteOffers({
   const problem = issue && (
     <div role="alert" className="site-issue">
       <span>
-        {issue === "SITE_BUSY"
+        {issue === "SITE_REVIEW_CHANGED"
           ? t(
-              "This site is busy. Try again later.",
-              "商家暂时限制了查询，稍后再试。",
+              "This offer changed. Reload to check the current item and quantity before confirming.",
+              "这份报价已更新。请重新读取，核对当前商品或房型和数量后再确认。",
             )
-          : issue === "SITE_NOT_FOUND" || issue === "PRIVATE_CONTEXT_HIDDEN"
+          : issue === "SITE_CHECK_ORIGINAL"
             ? t(
-                "Return to the original login to check this offer.",
-                "请回原登录查看这张报价。",
+                "This item has a test order awaiting verification. Check it in Purchases first.",
+                "这件商品还有一笔测试单未核实。请先到「购买记录」核对原单。",
               )
-            : t(
-                "I couldn't verify the current state. Check the original before proceeding.",
-                "暂时无法核实当前状态，请先查看原记录。",
-              )}
+            : issue === "SITE_DEMO_DISABLED"
+              ? t(
+                  "The test merchant isn't connected or its access expired. No real order was placed.",
+                  "测试服务未连接或已过期，没有提交真实订单。",
+                )
+              : issue === "SITE_BUSY"
+                ? t(
+                    "This site is busy. Try again later.",
+                    "商家暂时限制了查询，稍后再试。",
+                  )
+                : issue === "SITE_NOT_FOUND" ||
+                    issue === "PRIVATE_CONTEXT_HIDDEN"
+                  ? t(
+                      "Return to the original login to check this offer.",
+                      "请回原登录查看这张报价。",
+                    )
+                  : t(
+                      "I couldn't verify the current state. Check the original before proceeding.",
+                      "暂时无法核实当前状态，请先查看原记录。",
+                    )}
       </span>
       <button
         type="button"
@@ -115,6 +136,20 @@ export function SiteOffers({
   const headline = stay
     ? t("Compare stays", "住宿报价")
     : t("Compare products", "商品报价");
+  if (!expired && (view.market_test || (view.market && view.offers?.length))) {
+    return (
+      <>
+        <MarketplaceOffers
+          view={view}
+          t={t}
+          act={act}
+          busy={busy}
+          error={!!issue}
+        />
+        {problem}
+      </>
+    );
+  }
   const offers = view.offers || [];
   const option = (item: Offer, i: number) => {
     const line = (
@@ -368,7 +403,7 @@ export function SiteOffers({
                     : t("Confirm test purchase", "确认测试购买")}{" "}
                   ·{" "}
                   {formatCurrencyMinor(
-                    view.selected.total_minor,
+                    view.selected.total_minor ?? 0,
                     view.selected.currency,
                     t,
                   )}
