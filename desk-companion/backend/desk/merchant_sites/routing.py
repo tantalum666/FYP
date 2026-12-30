@@ -7,7 +7,7 @@ from ..offer_review import price_action
 from ..flight_booking.itinerary_text import command_words
 from ..flight_booking.shortlist import plain_offer_selection
 
-from .request import DEMO, RETAIL, SITES, STAYS, explicit_site, route, test_mode
+from .request import DEMO, DEMO_ITEM_TOOL, RETAIL, SITES, STAYS, explicit_site, route, test_mode
 
 _NEW_LOOKUP = re.compile(
     r"查|搜|找|看|比[价價]|另[一個个款件]|真[实實]|\b(?:look|search|find|browse|compare|another|real)\b",
@@ -281,7 +281,7 @@ def constrain(context, chat):
     # A short reply could be a new topic. Keep the ordinary assistant available
     # while excluding competing commerce tools from a follow-up.
     context["tools"] = [
-        t
+        DEMO_ITEM_TOOL if source == "woo" and t["name"] == "merchant_search" else t
         for t in context["tools"]
         if t["name"] == "merchant_search"
         or (not explicit and t["name"] not in DIRECTED_TOOLS | BROWSE)
@@ -309,10 +309,36 @@ def constrain(context, chat):
     )
 
 
+def _unclear_shop(chat, words, voice_turn):
+    """Do not turn an ambiguous venue or orphaned spoken fragment into a default lookup."""
+    if re.search(r"shopify|在[线線]|在[网網]上|在香港|喺香港", words, re.I):
+        return False
+    if re.match(r"^(?:(?:[请請]|[帮幫]我|麻[烦煩]|我想)\s*)*(?:在|喺)\s*\S+", words.strip()):
+        return True
+    if not re.search(r"[\u3400-\u9fff]", words) or preceding_user(chat, voice_turn):
+        return False
+    return not re.search(
+        r"[买買购購搜查找看要想挑选選]|下[单單]|推[荐薦]|[价價][格錢钱]|[几幾]多[钱錢]|比[价價]|有[没沒冇]",
+        words,
+    )
+
+
 def refusal(chat, tool, words, voice_turn=None):
     if tool not in DIRECTED_TOOLS | BROWSE | {"merchant_search"}:
         return None
     source = target(chat, words, voice_turn)
+    if source == "choose" or (
+        not source
+        and tool in {"public_shop_search", "sandbox_shop_search", "sandbox_shop_quote"}
+        and _unclear_shop(chat, words, voice_turn)
+    ):
+        # A clipped spoken fragment beginning with a location or store lacks
+        # reliable evidence for a default catalogue. Ask, don't guess a seller.
+        return {
+            "error": "MERCHANT_SITE_UNCLEAR",
+            "saved": False,
+            "message": "Ask the owner which store or site they meant. No search has run.",
+        }
     if source in SITES and tool != "merchant_search":
         return {
             "error": "MERCHANT_SITE_REQUIRED",

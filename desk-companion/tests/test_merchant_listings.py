@@ -186,6 +186,21 @@ def test_external_failure_can_handoff_but_never_confirms(tmp_path, monkeypatch):
     assert len(llm.creations) == 1
 
 
+@pytest.mark.parametrize("host", ["item.taobao.com", "detail.tmall.com"])
+def test_public_item_id_stays_in_the_review_but_never_admits_private_parameters(
+    tmp_path, monkeypatch, host
+):
+    c, rt, llm = start(tmp_path, monkeypatch)
+    rt.jobs.computer_use.enabled = True
+    url = f"https://{host}/item.htm?id=12345678901"
+    query = "帮我核对这件商品的价格 " + url
+    allowed = send(c, query, "public-item")["proposal"]["data"]["browser"]
+    assert allowed["allowed_origins"] == ["https://" + host] and allowed["start_url"] == url
+    for n, extra in enumerate(("&id=2", "&token=X", "#private", "%20", "&spm=abc")):
+        assert send(c, query + extra, "reject-param" + str(n))["kind"] == "clarify"
+    assert not llm.creations and not rt.jobs.listing()
+
+
 def test_authorized_public_link_creates_only_a_scoped_review(tmp_path, monkeypatch):
     c, rt, llm = start(tmp_path, monkeypatch)
     rt.jobs.computer_use.enabled = True

@@ -58,6 +58,8 @@ def variant(query, title):
         return False
     for field, word in (("color", query.color), ("size", query.size)):
         if word and not capacities(word):
+            if field == "color":
+                word = re.sub(r"^only\s+|\s+only$", "", word, flags=re.I)
             value = option_value(field, COLORS.get(word, word))
             if field == "color" and re.fullmatch(r"(?:solid|plain|all|pure)[ -]white", value, re.I):
                 value = "White"
@@ -66,6 +68,8 @@ def variant(query, title):
                 if field == "size" and value == "XL"
                 else re.escape(value)
             )
+            if field == "size" and re.fullmatch(r"\d+\s*ml", word, re.I):
+                pattern = re.match(r"\d+", word)[0] + r"\s*ml"
             if not re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", title, re.I):
                 return False
             if (

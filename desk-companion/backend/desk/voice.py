@@ -414,7 +414,9 @@ class VoiceService:
                     instructions += (" For another site, such as Taobao, Amazon, Lazada, WooCommerce, "
                                      "Booking.com, Agoda, trivago or Mews, or when avoiding Shopify or Nuitée, "
                                      "use merchant_search. On a plain selection after these results call "
-                                     "merchant_search with empty arguments. Keep that site on follow-ups. Never claim an "
+                                     "merchant_search with empty arguments. Keep that site on follow-ups. "
+                                     "On corrections keep the other conditions, including size and quantity. "
+                                     "If the site sounds ambiguous ask the caller which store. Never claim an "
                                      "order based on a search. Use only the spoken summary for its results.")
                 if "live_flight_search" in protocol.classroom_quotes:
                     instructions += (" Use live_flight_search with the owner's exact route, dates, party and checked baggage. "
@@ -1484,6 +1486,17 @@ class VoiceService:
                     while True:
                         event, result = await dispatcher.results.get()
                         result = dispatcher.current_result(event, result)
+                        if (result.get("error") == "MERCHANT_SITE_UNCLEAR" and conversation
+                                and "merchant_search" in (dispatcher.classroom_quotes or ())
+                                and event.get("_quote_group") == getattr(protocol, "input_group", None)):
+                            # A refused lookup has no offer. Leave a recoverable question
+                            # in the same turn even if spoken output is interrupted.
+                            line = ("想在哪个网站查？请再说一下网站名称。" if language == "zh" else
+                                    "Which site should I check? Please repeat its name.")
+                            await send_client({"type":"site_review", "site_review":None,
+                                "caption_group": event.get("_quote_group"), "message":line,
+                                "conversation_id":conversation.id})
+                            result = {"state":"clarify", "spoken_summary":line, "saved":False}
                         if result.get("error") in {"TOOL_ARGUMENTS_INVALID", "INVALID_OCCURRENCE"}:
                             signature = (
                                 event.get("_turn_id"),

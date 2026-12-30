@@ -248,6 +248,19 @@ def test_previous_checkout_stops_after_even_an_unfinished_edit(tmp_path, words, 
     assert not shop.writes
 
 
+def test_rejecting_other_colours_keeps_the_test_store_and_two_units(tmp_path):
+    app, c, shop, url, approval = setup(tmp_path)
+    model = install_session_protocol(app.state.runtime)
+    model.next_calls = [("merchant_search", {"product": "T-shirt", "size": "XL", "color": "white"})]
+    result = send(
+        c, "要 XL 码，纯白色的，别的颜色就不用了。", "only-white", approval["conversation_id"]
+    )
+    card = result["site_review"]
+    assert card["source"] == "woo" and card["query"]["quantity"] == 2
+    assert not card["unit_only"] and card["offers"][0]["total_minor"] == 15800
+    assert c.post(url, json=approval).status_code == 409 and not shop.writes
+
+
 def test_dismiss_cannot_cancel_or_hide_an_order_already_submitted(tmp_path):
     app, c, shop, url, approval = setup(tmp_path)
     assert c.post(url, json=approval).json()["state"] == "confirmed"

@@ -149,6 +149,14 @@ class OpenAILiveProtocol(RealtimeProtocol):
         )
         prompt += " Ask one short clarification at a time, using details already given."
         if self.classroom_quotes:
+            if "merchant_search" in self.classroom_quotes:
+                prompt += (
+                    " Keep the caller's spoken dialect. Listen for store names such as Taobao "
+                    "(淘宝), JD (京东), Booking.com and Agoda. Ask if the site is unclear. "
+                    "Delegate named site searches, corrections and choices on those lists to "
+                    "merchant_search. Repeat the site, the key variant or dates and the count "
+                    "so the caller can correct them. Do not switch to a default seller."
+                )
             prompt += (" Delegate multi-step project preparation, dinner plans, shopping lists, ongoing "
                        "trip monitoring, saved plans and reusable personal preferences to prepare_owner_plan. "
                        "It prepares a review only. Speak just the returned summary.")

@@ -56,6 +56,102 @@ def test_site_selection_stays_on_topic():
     assert not route("不在Booking.com上订房", turns)
     assert not route("帮我查香港的酒店")
     assert not route("去淘宝和京东之外的网站买T恤") == "jd"
+    assert route("要能免费取消的，谢谢。", turns) == "booking"
+    assert (
+        route("其他条件不变，换成白色。", [dict(role="user", text="在淘宝查两件 XL 短袖")])
+        == "taobao"
+    )
+    assert not route("不要了", turns)
+
+
+def test_an_unclear_spoken_venue_does_not_authorize_the_default_catalogue():
+    unclear = " 在桃園灰色嘅加大號短袖,數量係兩件"
+    result = routing.refusal(None, "public_shop_search", unclear, ("voice", 5))
+    assert result["error"] == "MERCHANT_SITE_UNCLEAR"
+    assert routing.refusal(
+        None, "public_shop_search", "再薄薄一点灰色的加大号短袖,数量是两件", ("voice", 5)
+    )
+    assert not routing.refusal(
+        None, "public_shop_search", "麻烦推荐两件灰色 XL 的衣服", ("voice", 5)
+    )
+    assert (
+        routing.refusal(None, "public_shop_search", "在桃園找兩件灰色的加大號短袖", ("voice", 5))[
+            "error"
+        ]
+        == "MERCHANT_SITE_UNCLEAR"
+    )
+    assert not routing.refusal(
+        None, "public_shop_search", "我在香港，想买两件白色 XL 的短袖", ("voice", 5)
+    )
+    assert not routing.refusal(None, "public_shop_search", "在 Shopify 搜白色短袖", ("voice", 5))
+    assert routing.refusal(
+        None, "hotel_rate_search", "在 Booking.com 或 Agoda 订酒店", ("voice", 5)
+    )
+
+
+def test_live_unclear_seller_leaves_a_clarification_and_no_new_order(tmp_path, monkeypatch):
+    import asyncio
+    from desk.app import COOKIE
+    from test_voice_offer_continuity import spoken
+
+    client, runtime, _ = start(tmp_path, monkeypatch)
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    event = asyncio.run(
+        spoken(
+            runtime,
+            owner,
+            None,
+            "在广州两件灰色的加大号短袖，数量是两件",
+            [("public_shop_search", {"query": "T-shirt", "quantity": 2})],
+        )
+    )
+    assert event["type"] == "site_review" and event.get("site_review") is None
+    assert "网站" in event["message"]
+    with runtime.store.connection() as db:
+        assert (
+            db.execute("SELECT outcome FROM tool_calls WHERE tool='public_shop_search'").fetchone()[
+                0
+            ]
+            == "MERCHANT_SITE_UNCLEAR"
+        )
+        assert not db.execute("SELECT 1 FROM site_offer_reviews").fetchone()
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "short-sleeve T-shirt",
+        "short sleeve T-shirts",
+        "short-sleeve shirts",
+        "短袖 T 恤",
+        "XL 纯白色短袖",
+        "plain white tee",
+    ],
+)
+def test_demo_store_searches_for_the_correct_category(term):
+    from desk.merchant_sites.woo_demo import search_term
+
+    assert search_term(term) == "T-shirt"
+    assert search_term("long sleeve T-shirt") != "T-shirt"
+    assert search_term("3-pack T-shirt") != "T-shirt"
+    assert search_term("USB flash drive case") != "USB flash drive"
+
+
+def test_inline_attributes_survive_a_broader_store_search():
+    from desk.merchant_sites.woo_demo import product
+
+    item = dict(
+        id=21,
+        type="simple",
+        name="纯白 T恤 · Cotton crew T-shirt · White XL",
+        is_in_stock=True,
+        is_purchasable=True,
+        sku="DEMO-CREW",
+        prices=dict(currency_code="HKD", currency_minor_unit=2, price="7900"),
+    )
+    assert product(item, SiteQuery(product="XL short-sleeve T-shirt", color="solid white only"))
+    assert not product(item, SiteQuery(product="black T-shirt"))
+    assert not product(item, SiteQuery(product="L T-shirt", size="XL"))
 
 
 @pytest.mark.parametrize(

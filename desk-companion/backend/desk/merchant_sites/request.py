@@ -1,6 +1,7 @@
 """The person chooses the seller. The model extracts public search conditions only."""
 
 from datetime import date
+from typing import Literal
 import re
 import unicodedata
 
@@ -76,6 +77,22 @@ class SiteQuery(StrictModel):
         return self
 
 
+class DemoItem(StrictModel):
+    """The test shop's vocabulary, without any assumed stock or prices."""
+
+    product: Literal["T-shirt", "USB flash drive", "notebook", "water bottle", "other"] | None = (
+        Field(
+            None,
+            description="Short sleeves or 短袖 mean T-shirt. Use other for unlisted products or unsupported styles.",
+        )
+    )
+    color: Literal["pure white", "white", "black", "other"] | None = Field(
+        None, description="Map plain or solid white to pure white. Other colors must use other."
+    )
+    size: Literal["XL", "L", "128 GB", "64 GB", "500 ml", "A5", "other"] | None = None
+    quantity: int = Field(1, ge=1, le=20, strict=True)
+
+
 TOOL = {
     "name": "merchant_search",
     "description": (
@@ -86,6 +103,12 @@ TOOL = {
         "name an item or give stay dates, ask for missing details. No checkout or reservation authority."
     ),
     "parameters": SiteQuery.model_json_schema(),
+}
+DEMO_ITEM_TOOL = {
+    "name": "merchant_search",
+    "description": "Read the independent WooCommerce test store only. Preserve explicit conditions. "
+    "Omit unspecified filters. Do not substitute items, create an order or assume availability.",
+    "parameters": DemoItem.model_json_schema(),
 }
 
 RETAIL = {
@@ -222,10 +245,20 @@ def route(words, previous=()):
     current = explicit_site(words)
     if current is not None:
         return current
-    if len(words) > 180 or re.search(
-        r"换个话题|換個話題|算了|不要了|不用了|取消|谢谢|謝謝|[机機]票|航班|\b(?:never mind|thank you|stop|no thanks|forget it)\b",
-        words,
-        re.I,
+    # Excluding an attribute ("别的颜色就不用了") or asking for free
+    # cancellation should not end the previously chosen merchant.
+    if (
+        len(words) > 180
+        or re.search(
+            r"换个话题|換個話題|[机機]票|航班|\b(?:never mind|forget it)\b",
+            words,
+            re.I,
+        )
+        or re.fullmatch(
+            r"(?:先|那|就|[这這]次)?(?:算了|不要了|不用了|取消|谢谢|謝謝|thank you|stop|no thanks)[。 .!！]*",
+            words.strip(),
+            re.I,
+        )
     ):
         return ""
     for item in previous:

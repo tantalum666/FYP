@@ -10,6 +10,7 @@ import re
 import httpx
 
 from ..shop_checkout.provider import BILLING
+from ..catalog_keywords import apparel
 from ..store import DomainError
 from .public import clean_text
 from .retail import variant
@@ -29,11 +30,42 @@ def number(value):
     return int(value)
 
 
+def apparel_words(product_name):
+    term = re.sub(
+        r"(?i)(?:short[ -]sleeve[d]?|短袖)\s*(?:t[ -]?(?:shirts?|[恤裇])|shirts?|tees?)",
+        "T-shirt",
+        product_name,
+    )
+    term = re.sub(r"(?i)短袖|t[\s-]?[恤裇]", "T-shirt", term)
+    term = re.sub(r"(?i)\b(?:solid|plain)[ -]white\b", "pure white", term)
+    return term
+
+
+def search_term(product_name):
+    """Broaden recognised category synonyms, never a different style or pack."""
+    term = apparel_words(product_name)
+    if apparel(term):
+        return "T-shirt"
+    if re.fullmatch(
+        r"(?i)(?:(?:\d+\s*(?:gb|tb))\s*)?(?:U\s*[盘盤]|[随隨]身碟|USB[ -]?(?:flash[ -]?)?(?:drives?|sticks?))(?:\s*\d+\s*(?:gb|tb))?",
+        term,
+    ):
+        return "USB flash drive"
+    return term
+
+
 def product(row, query):
     if not isinstance(row, dict) or row.get("type") != "simple":
         return None
     sku = clean_text(row.get("sku"), 80)
     title = clean_text(html.unescape(row.get("name") or ""))
+    # A voice call can keep a colour or size in the item name. Both this
+    # evidence and any separately requested attributes must match.
+    embedded = apparel(apparel_words(query.product))
+    if embedded and not variant(
+        query.model_copy(update={"color": embedded.color, "size": embedded.size}), title
+    ):
+        return None
     if (
         not title
         or not re.fullmatch(r"DEMO-[A-Z0-9-]+", sku)
@@ -116,15 +148,7 @@ class WooDemo:
             yield c, auth
 
     def offers(self, query, binding):
-        term = re.sub(r"(?i)t[\s-]?(?:shirt|恤)|短袖", "T-shirt", query.product)
-        if re.fullmatch(
-            r"(?:(?:plain|solid|pure|white|cotton|crew neck|xl|白色|纯白色?|純白色?)\s*)*T-shirts?",
-            term,
-            re.I,
-        ):
-            term = "T-shirt"
-        if re.search(r"U\s*[盘盤]|usb.*drive", term, re.I):
-            term = "USB flash drive"
+        term = search_term(query.product)
         with self.shop(binding) as (c, _):
             rows = (
                 c.get(STORE + "products", params={"search": term, "per_page": 20})
