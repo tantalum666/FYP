@@ -17,6 +17,8 @@ from .store import DomainError
 # These table and column expressions are fixed by the application. Old records can
 # lack a purchase timestamp. Do not show a search expiry as the time a buyer paid.
 SOURCES = {
+    "woo_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 6),
+    "mews_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 7),
     "shopify": (
         "shopify_test_checkouts",
         "$.approved",
@@ -50,9 +52,9 @@ SOURCES = {
 }
 FILTERS = {
     "all": tuple(SOURCES),
-    "shop": ("shop", "shopify"),
+    "shop": ("shop", "shopify", "woo_demo"),
     "flights": ("air", "flight_sandbox"),
-    "hotels": ("hotel",),
+    "hotels": ("hotel", "mews_demo"),
 }
 SUBMITTED = (
     "air_cancel_pending", "air_refund_pending", "air_cancelled", "air_cancel_attention",
@@ -78,7 +80,8 @@ SUBMITTED = (
     "unverified",
     "needs_attention",
 )
-CURSOR = re.compile(r"([0-9]{1,12})\.([12345])\.([a-f0-9]{32})")
+CURSOR = re.compile(r"([0-9]{1,12})\.([1-7])\.([a-f0-9]{32})")
+DEMO_SOURCES = {"woo_demo": "woo", "mews_demo": "mews"}
 
 
 def amount(value):
@@ -97,10 +100,13 @@ def source_select(source, *, shared=False):
     table, approval, clock, rank = SOURCES[source]
     scope = "owner=?"
     pending = ""
-    if shared and source in {"air", "hotel", "shopify"}:
+    if shared and source in {"air", "hotel", "shopify", *DEMO_SOURCES}:
         scope = f"(owner=? OR {checkout_handoff.SHARED})"
         if source in {"air", "hotel"}:
             pending = f" OR ({checkout_handoff.SHARED} AND json_extract(data,'$.state')='card_pending')"
+    if source in DEMO_SOURCES:
+        scope += f" AND json_extract(data,'$.source')='{DEMO_SOURCES[source]}'"
+        scope += " AND json_extract(data,'$.epoch')=(SELECT epoch FROM personal_settings WHERE id=1)"
     return (
         f"SELECT '{source}' AS kind, {rank} AS rank, id, owner, chat, serial, data, COALESCE({clock},0) AS stamp "
         f"FROM {table} WHERE {scope} AND chat<>'' AND json_extract(data,'$.task_id') IS ? "
@@ -153,6 +159,31 @@ def describe(source, row, stamp, *, detail=False):
         "held_minor": held,
         "at": iso(datetime.fromtimestamp(stamp, UTC)) if stamp else None,
     }
+    if source in DEMO_SOURCES:
+        offer = row["selected"]
+        result.update(provider=source, currency=offer["currency"], can_verify=True,
+                      status="test_unverified", charged_minor=None, held_minor=None)
+        valid = (row["state"]=="confirmed" and bool(receipt.get("number"))
+                 and offer["total_minor"]==approved)
+        if source == "woo_demo":
+            result.update(products=[offer["title"]], product_count=1, test_quantity=offer["units"])
+            if detail:
+                result["items"]=[{"name":offer["title"],"sku":offer["sku"],"quantity":offer["units"]}]
+            if valid and receipt.get("paid") is True:
+                result.update(status="woo_simulated", charged_minor=approved)
+                if detail:
+                    result["merchant_order"]=receipt["number"]
+        else:
+            query=row["query"]
+            result.update(hotel_name="Mews Demo",checkin=query["checkin"],checkout=query["checkout"],
+                          adults=query["adults"])
+            if detail:
+                result["room"]=offer["title"]
+            if valid and receipt.get("paid") is False:
+                result["status"]="mews_confirmed"
+                if detail:
+                    result["confirmation"]=receipt["number"]
+        return result
     if source == "hotel":
         stay = row["stay"]
         quote = row["quote"]
@@ -365,6 +396,19 @@ def read_row(runtime, principal, task_id, source, ident):
 
 def verify_original(runtime, source, row):
     """Read the existing merchant order and payment. Never advance a pending sale."""
+    if source in DEMO_SOURCES:
+        from .merchant_sites.service import FAILURES
+        try:
+            provider = runtime.site_offers.providers[DEMO_SOURCES[source]]
+            proof = provider.receipt(row)
+        except (DomainError, *FAILURES):
+            raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE",409) from None
+        if row.get("receipt") and row["receipt"]!=proof:
+            raise DomainError("PURCHASE_RECORD_CHANGED",409)
+        if row.get("receipt")!=proof or row["state"]!="confirmed":
+            row.update(receipt=proof,state="confirmed",version=row["version"]+1)
+            row.pop("issue",None)
+        return None
     if source == "shopify":
         return runtime.shop_catalogue.dev_orders.verify_original(row)
     elif source == "hotel":
@@ -434,10 +478,13 @@ def detail(runtime, principal, task_id, source, ident, refresh=False):
         previous, latest, _ = read_row(runtime, principal, task_id, source, ident)
         if serial != latest:
             raise DomainError("PURCHASE_RECORD_CHANGED", 409)
-        if source == "shopify" and row != previous:
+        if (source == "shopify" or source in DEMO_SOURCES) and row != previous:
             with runtime.store.connection(write=True) as db:
                 runtime.personal_context.require_owner_transaction(db, principal)
-                runtime.shop_catalogue.dev_orders._write_row(db, {**row, "_serial": serial})
+                service=runtime.shop_catalogue.dev_orders if source=="shopify" else runtime.site_offers
+                if source in DEMO_SOURCES:
+                    service._same_scope(db, principal, row)
+                service._write_row(db, {**row, "_serial": serial})
     return {
         **describe(source, row, stamp, detail=True),
         **row.get("_saved_events", {}),

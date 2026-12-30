@@ -128,6 +128,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
             elif expect_review and rejected_review is None and event["type"] == "turn_review":
                 self.queue.put_nowait({"type": "stop"})
             if event["type"] in {
+                "site_review",
                 "catalogue_review",
                 "shopping_checkout",
                 "flight_checkout",
@@ -153,6 +154,7 @@ async def spoken(runtime, owner, chat, words, calls, *, expect_review=False, rej
         for event in browser.messages
         if event["type"]
         in {
+            "site_review",
             "catalogue_review",
             "shopping_checkout",
             "hotel_checkout",

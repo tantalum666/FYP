@@ -9,6 +9,7 @@ import { needsDecision, needsOwnerReview, orderKey, orderStatus, typedReviewRef,
 import { useCommerceReviews, type CommerceRef } from "./commerceReviews";
 import type { CatalogueQuery } from "./CatalogueFilter";
 import { BasketQuantityEditor, type BasketChange } from "./BasketQuantityEditor";
+import { SiteOffers } from "./SiteOffers";
 import { RealShopResults, type RealShopQuery } from "./RealShopResults";
 import { PurchaseHistory, type PurchaseFilter, type PurchaseFocus } from "./PurchaseHistory";
 import { opensPurchaseHistory, browsesTestShop, repeatsShop } from "./purchaseLanguage";
@@ -451,6 +452,7 @@ export function AssistantPanel({
   const speechText = useRef({ user: "", assistant: "" });
   const activityReading = useRef(false);
   const reading = useRef(false);
+  const proposalRevision = useRef(0);
   const loadActivity = useCallback(async () => {
     if (
       !owner.current ||
@@ -822,10 +824,11 @@ export function AssistantPanel({
           if(alive.current && chat===conversationId.current) showOrderUpdates(updates);
         }
         const epoch = routineAccess.capture();
+        const revision = proposalRevision.current;
         const next = await request<{ proposals: Proposal[] }>(
           "/assistant/proposals",
         );
-        if (alive.current) {
+        if (alive.current && proposalRevision.current === revision) {
           // Leaving the pending list can mean accepted, cancelled or expired.
           // Only the decision receipt can establish whether an action happened.
           setProposalRead({ rows: next.proposals, epoch });
@@ -903,7 +906,7 @@ export function AssistantPanel({
         });
         if(immersive && !suspended) onExpandedChange?.(true);
       }
-      if ((result.hotel_checkout || result.trip_plan || result.personal_plan || result.schedule_options || result.day_focus) && immersive && !suspended) onExpandedChange?.(true);
+      if ((result.site_review || result.hotel_checkout || result.trip_plan || result.personal_plan || result.schedule_options || result.day_focus) && immersive && !suspended) onExpandedChange?.(true);
       const card = result.shopping_order
         ? { ...result.shopping_order, kind: "shop" as const }
         : result.flight_booking
@@ -912,7 +915,7 @@ export function AssistantPanel({
       const shortlist = !!result.flight_shortlist_chat;
       const catchUp = result.kind === "quiet_catch_up";
       const privateOverview = !!(result.approval_summary || result.day_focus || result.schedule_options);
-      const privateChat = card || shortlist || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || result.trip_plan || result.personal_plan || catchUp || privateOverview
+      const privateChat = card || shortlist || result.site_review || result.catalog_handle || result.flight_alternatives || result.live_flight_checkout || result.hotel_checkout || result.trip_plan || result.personal_plan || catchUp || privateOverview
         ? result.conversation_id : undefined;
       if ((card || shortlist) && result.conversation_id) {
         commerce.receive(result.conversation_id, card, taskId, shortlist);
@@ -973,6 +976,8 @@ export function AssistantPanel({
             kind: result.kind,
             jobId: result.job?.id,
             browserProposal: result.proposal?.kind === "browser_research" ? result.proposal.id : undefined,
+            siteReview: result.site_review && result.conversation_id
+              ? { id: result.site_review.id, chat: result.conversation_id } : undefined,
             hotelReview: result.hotel_checkout && result.conversation_id
               ? {id:result.hotel_checkout.id,chat:result.conversation_id} : undefined,
             turn_work: result.turn_work,
@@ -1021,6 +1026,7 @@ export function AssistantPanel({
     message: string; review?: CommerceRef; display?: string;
     trip?: TripControl;
     personal?: PlanControl;
+    siteResearch?: string;
     calendarFlightChoice?: CalendarFlightChoice; catchUpRef?: string;
     basketChange?: { ref: CommerceRef; change: BasketChange }; repeatShop?: string;
     catalogueFilter?: {ref: CommerceRef; query: CatalogueQuery}; realShopQuery?: RealShopQuery; watchReview?:string;
@@ -1121,6 +1127,7 @@ export function AssistantPanel({
         ...(choice?.basketChange ? {basket_change: choice.basketChange.change} : {}),
         ...(choice?.repeatShop ? {repeat_shop: choice.repeatShop} : {}),
         ...(choice?.realShopQuery ? {public_shop_query: choice.realShopQuery} : {}),
+        ...(choice?.siteResearch ? {site_research: choice.siteResearch} : {}),
         ...(choice?.watchReview ? {price_watch_review:choice.watchReview}:{}),
         ...(choice?.trip ? {trip_control:choice.trip}:{}),
         ...(choice?.personal ? {personal_control:choice.personal}:{}),
@@ -1267,6 +1274,11 @@ export function AssistantPanel({
     kind?: string,
     proposalId?: string,
   ) {
+    if (proposalId && (action === "cancel" || result.job || result.queued)) {
+      // A pending list fetched before this receipt must never restore the old action.
+      proposalRevision.current++;
+      setProposalRead(old => ({...old, rows: old.rows.filter(p => p.id !== proposalId)}));
+    }
     setNotice(proposalDecisionNotice(result, action, kind, t));
     const jobId = result.job?.id;
     if (
@@ -1441,7 +1453,7 @@ export function AssistantPanel({
         if (event.type === "turn_slow") setVoiceSlow(true);
         if (event.type === "turn_work_wait") setVoiceActivity(event.activity);
         if (["turn_listening", "turn_complete", "turn_review", "interrupted", "closed",
-             "ended", "error", "turn_waiting", "audio"].includes(event.type))
+             "ended", "error", "turn_waiting", "audio", "site_review"].includes(event.type))
           setVoiceActivity(undefined);
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
           if (event.response_started) setVoiceSlow(false);
@@ -1554,6 +1566,18 @@ export function AssistantPanel({
             const { turns: located, reply } = placeCardAtReply(old, anchor);
             return located.map(turn => turn === reply ? {
               ...turn, commerceChat: event.conversation_id, tripPlan:event.trip_plan, offerNotice:event.message,
+            } : turn).slice(-40);
+          });
+          if (immersive && !suspended) onExpandedChange?.(true);
+        }
+        if (event.type === "site_review" && event.conversation_id && event.conversation_id === conversationId.current && owner.current) {
+          const { conversation_id: chat, site_review: site, message } = event;
+          const anchor = spokenReplyAnchor(transcriptSession, event.caption_group);
+          setTurns(old => {
+            const { turns: located, reply } = placeCardAtReply(old, anchor);
+            return located.map(turn => turn === reply ? {
+              ...turn, commerceChat: chat, offerNotice: message,
+              siteReview: site ? { id: site.id, chat } : undefined,
             } : turn).slice(-40);
           });
           if (immersive && !suspended) onExpandedChange?.(true);
@@ -1763,6 +1787,7 @@ export function AssistantPanel({
   const lastTurn = visibleTurns.at(-1);
   const latestOffers = new Map<string, ConversationTurn>();
   for (const turn of visibleTurns) {
+    if (turn.siteReview) latestOffers.set(turn.siteReview.id, turn);
     if (turn.hotelReview) latestOffers.set(turn.hotelReview.id, turn);
     if (turn.catalogHandle) {
       if (turn.catalogHandle.replaces) latestOffers.delete(turn.catalogHandle.replaces);
@@ -1885,6 +1910,15 @@ export function AssistantPanel({
           inspect={() => { followLatest.current=false; }}>
           {summary && <p>{summary}</p>}{panel}
         </EarlierTrip>;
+    }
+    if (turn.siteReview && privateOrdersVisible && !suspended) {
+      const { id } = turn.siteReview;
+      if (latestOffers.get(id) !== turn) return <p>{turn.body || turn.offerNotice}</p>;
+      return <SiteOffers key={id} review={turn.siteReview} t={t} earlier={turn !== lastTurn && !busy}
+        onResearch={data?.computer?.managed_browser?.enabled && data.computer.managed_browser.configured
+          && turn.siteReview.chat === activeChat && !busy && !voiceActive
+          ? label=>void send(null,{siteResearch:id,message:t(`Check public offers at ${label}`,`请在 ${label} 核对网页报价`)})
+          : undefined} />;
     }
     if (turn.hotelReview && privateOrdersVisible && !suspended) {
       const id = turn.hotelReview.id;
@@ -2406,7 +2440,8 @@ export function AssistantPanel({
                         trip: t("Comparing trips…","正在核对日历和机酒…"),
                         hotel: t("Checking hotel rates…", "正在查酒店房价…"),
                         flight: t("Checking flights…", "正在查航班…"),
-                        catalog: t("Checking Shopify…", "正在查 Shopify 商品…"),
+                        catalog: t("Checking products…", "正在核对商品…"),
+                        merchant: t("Checking your selected site…", "正在核对指定网站…"),
                         review: t("Checking your selection…", "正在核对所选项目…"),
                         alerts: t("Reading price alerts…", "正在查看价格提醒…"),
                       }[voiceActivity]
@@ -2523,7 +2558,7 @@ export function AssistantPanel({
                   if (!text.trim()) {
                     const pendingLiveFare = ownerFlight?.view.state === "review" &&
                       ownerFlight.chat === conversationId.current && ownerFlight.task === taskId;
-                    const otherOffer = lastTurn?.hotelReview || lastTurn?.catalogHandle || lastTurn?.tripPlan || lastTurn?.personalPlan;
+                    const otherOffer = lastTurn?.siteReview || lastTurn?.hotelReview || lastTurn?.catalogHandle || lastTurn?.tripPlan || lastTurn?.personalPlan;
                     typedCommerceReview.current = !pendingLiveFare && !otherOffer && commerce.tracked.current === conversationId.current
                       ? typedReviewRef(commerce.rows, commerce.hasShortlist.current)
                       : undefined;

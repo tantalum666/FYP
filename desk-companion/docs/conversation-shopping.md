@@ -1,5 +1,9 @@
 # Owner-reviewed WooCommerce shopping in Alice
 
+## 30 December · Choosing a different merchant
+
+For “在 WooCommerce 测试店买两件纯白色 XL T 恤”, follow the [independent demo store](other-merchants.md). It uses its own virtual inventory, a loopback site on port 18995 and Dummy Payments. A paid result from this store is a simulated payment. Its receipts belong to this store alone. The older Stripe merchant below is retained for existing orders.
+
 ## Scope on 12 December
 
 The [Shopify path](shopify-catalog.md) is the default for new shopping on a desk configured with the Shopify development profile. A missing development profile file leaves test payment unavailable. The earlier WooCommerce configuration below remains available on desks explicitly using that merchant and for existing receipts. Travel settlement uses its own provider bindings.

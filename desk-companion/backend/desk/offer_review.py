@@ -115,6 +115,8 @@ def remember(chat, result, *, operation=None, voice_turn=None):
         # A failed calendar recheck allows a read-only comparison retry, not
         # another selection or a silent handoff of the stale itinerary.
         reference = ("trip_retry", blocked)
+    elif site := result.get("site_review"):
+        reference = ("site", site["id"])
     elif hotel := result.get("hotel_checkout"):
         reference = ("hotel", hotel["id"])
     elif catalogue := result.get("catalog_handle"):
@@ -260,18 +262,25 @@ def direct_choice(chat, words, voice_turn=None):
     number = plain_offer_selection(text)
     if isinstance(number, int) and 1 <= number <= 10:
         return OfferChoice(category=category, action="inspect", number=number)
+    if action := price_action(text):
+        return OfferChoice(category=category, action=action)
+    return None
+
+
+def price_action(text):
+    """Distinguish a comparison from a request to inspect the cheapest offer."""
     if re.fullmatch(
         r"(?:(?:请|請|[帮幫]我|我想|就|那)[ ,，]*)*(?:[选選挑订訂买買]|要)?最(?:便宜|平|低[价價])的?(?:那?[一1]?[个個家款件])?吧?|"
         r"(?:(?:pick|choose|select|book) )?(?:the )?cheapest(?: one)?",
         text,
     ):
-        return OfferChoice(category=category, action="lowest_price")
+        return "lowest_price"
     if re.fullmatch(
         r"哪[个個款家]最(?:划算|便宜|值)|哪[个個家款]性[价價]比最[好高]|比[较較]一下|"
         r"(?:compare (?:them|these)|which (?:one )?is (?:better|cheapest|best value))",
         text,
     ):
-        return OfferChoice(category=category, action="compare")
+        return "compare"
     return None
 
 

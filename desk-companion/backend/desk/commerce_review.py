@@ -35,6 +35,7 @@ class ChatReviews:
     follow_requires_proactivity = True
     # SQL identifiers are fixed by the application, never supplied by a quote or caller.
     tables = {"FLIGHT": "sandbox_flight_bookings", "SHOP": "sandbox_shop_orders",
+              "SITE": "site_offer_reviews",
               "SHOPIFY": "shopify_test_checkouts",
               "LIVE_FLIGHT": "live_flight_checkouts", "HOTEL": "sandbox_hotel_checkouts"}
 
@@ -47,6 +48,7 @@ class ChatReviews:
                 f"CREATE TABLE IF NOT EXISTS {self.table}(id TEXT PRIMARY KEY,owner TEXT NOT NULL,chat TEXT NOT NULL,data TEXT NOT NULL,serial INTEGER NOT NULL DEFAULT 0)"
             )
             index = {"FLIGHT": "sandbox_flight_chat", "SHOP": "sandbox_shop_chat",
+                     "SITE": "site_offer_chat",
                      "SHOPIFY": "shopify_test_chat",
                      "LIVE_FLIGHT": "live_flight_chat", "HOTEL": "sandbox_hotel_chat"}[kind]
             db.execute(f"CREATE INDEX IF NOT EXISTS {index} ON {self.table}(owner,chat)")

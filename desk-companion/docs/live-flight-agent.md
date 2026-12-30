@@ -1,5 +1,9 @@
 # Nuitée flight and hotel reviews in Alice
 
+## 30 December · Another booking site
+
+The owner can choose [a different hotel channel](other-merchants.md) before or during a conversation. Public price comparison and the Mews demonstration property have separate scopes. Neither can complete a Nuitée booking. A Mews confirmation with open bill items is an unpaid test reservation. The flight source and its payment rules are unchanged.
+
 ## 29 December · Test merchant availability
 
 New test flights can use a separate existing Stripe test profile via
@@ -42,7 +46,7 @@ When the tool omits an explicit checked-bag weight, the desk can recover a singl
 
 ## 12 December · Follow a trip across replies
 
-The everyday desk routes flight and hotel searches to Nuitée Connect. An explicit request for a particular website can still open a separate browser task. Real prices require an enrolled production profile. The Flights entitlement and payment capability need separate verification. During a test, a hotel name or the rest of an itinerary can arrive in a later message.
+The everyday desk defaults to Nuitée Connect for flights and hotels. Explicit requests for a different site use that site's supported path. Live Nuitée prices require an enrolled production profile. The Flights entitlement and payment capability need separate verification. During a test, a hotel name or the rest of an itinerary can arrive in a later message.
 
 Flight search starts with the itinerary. The service reads up to four airport pairs in parallel. Results append to the same card, preserving the positions already visible. A buyer can ask Alice to compare the verified trip total and time in transit, then select by position. A click from an earlier partial list remains valid only for a row already visible in the same search. A new search, repricing or a financial decision ends that exception. The test merchant's Stripe account is checked before prebooking. Changing the account requires a fresh buyer decision.
 

@@ -1,5 +1,9 @@
 # Group 2 · Ordinary OpenAI text conversations
 
+## 30 December · A named merchant
+
+Sessions and Live share `merchant_search`. It accepts public product or stay criteria. The service takes the seller from the owner's actual request, narrows competing tools and checks the original offer on selection. An incomplete follow-up can still use unrelated tools. A plain ordinal opens the latest applicable offer for review. An earlier task, model output or utterance cannot submit the test checkout. [Site routing and receipts](other-merchants.md)
+
 ## 29 December · Delayed usage after a tool reply
 
 After a tool has returned its answer, cancellation may reach the service before token counts are available. The single background closer can read the same root turn up to seven times within an 18-second cleanup budget, inside the existing 45-second recovery window. Missing usage keeps its reservation. Inline cleanup keeps its five-second budget and never sleeps between reads. A conflict on deletion permits one more delete only after a fresh read identifies the original session as idle. A separate read must confirm absence before Alice discards the cleanup record. No user message or function result is resubmitted.

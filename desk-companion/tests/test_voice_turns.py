@@ -24,6 +24,16 @@ def test_offer_activity_tracks_only_outstanding_tools_in_this_turn():
     assert clock.work_wait(turn + 1) is None
 
 
+def test_merchant_activity_clears_after_site_reply():
+    turns = VoiceTurns()
+    turns.continuous_speech = True
+    turn = turns.end()["turn_id"]
+    turns.tool("seller", "merchant_search")
+    assert turns.work_wait(turn)["activity"] == "merchant"
+    turns.delivered(turn, "seller", {"saved": False})
+    assert "activity" not in turns.work_wait(turn)
+
+
 def test_live_pause_can_resume_and_late_speech_is_played_on_the_same_turn():
     now = [50.0]
     turns = VoiceTurns(clock=lambda: now[0])

@@ -34,6 +34,7 @@ from .flight_booking.calendar_handoff import DRAFT_TOOL as BOOKED_FLIGHT_CALENDA
 from .flight_booking.provider import BookedFlightCalendarQuery, FlightQuery
 from .flight_booking.market_search import TOOL as LIVE_FLIGHT_SEARCH_TOOL, MarketFlightRequest
 from .hotel_rates import TOOL as HOTEL_RATE_TOOL, HotelRateQuery
+from .merchant_sites.request import TOOL as SITE_SEARCH, SiteQuery
 from .trip_planning.brief import TOOL as TRIP_TOOL, TripControl, TripRequest
 from .personal_plans.brief import TOOL as PERSONAL_TOOL, Brief, Control as PersonalControl
 from .offer_review import TOOL as OFFER_REVIEW_TOOL, STATUS_TOOL, AlertStatus, OfferChoice
@@ -79,6 +80,7 @@ class AssistantMessage(StrictModel):
     repeat_shop: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
     price_watch_review: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
     public_shop_query: CatalogQuery | None = Field(default=None, exclude_if=lambda value: value is None)
+    site_research: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$", exclude_if=lambda value: value is None)
     catalogue_filter: CatalogueFilter | None = Field(default=None, exclude_if=lambda value: value is None)
     classroom_query: MarketFlightRequest | Literal["browse_shop"] | None = Field(
         default=None, exclude_if=lambda value: value is None
@@ -124,6 +126,7 @@ TOOLS = [
     TRIP_TOOL,
     LIVE_FLIGHT_SEARCH_TOOL,
     HOTEL_RATE_TOOL,
+    SITE_SEARCH,
     OFFER_REVIEW_TOOL,
     STATUS_TOOL,
     FLIGHT_QUOTE_TOOL,
@@ -672,6 +675,9 @@ class AssistantService:
                 return self.runtime.shop_orders.prepare(ShopQuery.model_validate(arguments))
             if name == "public_shop_search":
                 return {"shopify_query": CatalogQuery.model_validate(arguments).model_dump(exclude_none=True), "saved": False}
+            if name == "merchant_search":
+                query = SiteQuery.model_validate(arguments)
+                return {"site_query": query.model_dump(mode="json", exclude_none=True), "saved": False}
             if name == "prepare_owner_plan":
                 brief = Brief.model_validate(arguments)
                 return {"personal_request": brief.model_dump(mode="json", exclude_none=True), "saved": False}

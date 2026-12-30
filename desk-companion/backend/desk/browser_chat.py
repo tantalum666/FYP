@@ -14,6 +14,13 @@ from .tool_policy import execute_tool, text_effect_reply
 from .turn_activity import note_tool
 
 _URL = re.compile(r"https?://[^\s<>\u3000-\u303f\uff00-\uffef\u3400-\u9fff]+", re.I)
+_PUBLIC_ITEM = re.compile(
+    r"https://(?:item\.taobao\.com|detail\.tmall\.com)/item\.htm\?id=[1-9][0-9]{4,19}"
+)
+_MERCHANT = re.compile(
+    r"[买買購购]|[订訂](?:一?[间間个個])?|酒店|民宿|房型|房[价價]|商品|款式|库存|[价價]格|多少[钱錢]|"
+    r"\b(?:buy|shop|purchase|product|stock|price|hotel|book|reservation|room|checkout)\b", re.I
+)
 _OPEN = re.compile(
     r"^(?:(?:请|帮我|麻烦|替我)\s*)*(?:打开|访问|浏览|进入|去(?:一下)?|上网查看)"
     r"|^(?:please\s+)?(?:open|visit|browse|go to|navigate to)\b",
@@ -43,6 +50,11 @@ def direct_request(runtime, payload, key, principal, *, on_event=None):
         return None
     text = payload.message.strip()
     matches = list(_URL.finditer(text))
+    commercial = bool(matches and _MERCHANT.search(_URL.sub("",text)))
+    zh = payload.language == "zh"
+    if commercial and len(matches)!=1:
+        return {"kind":"clarify","mode":"local","saved":False,"message":
+                "请一次发一个公开的商品或酒店链接。" if zh else "Send one public product or hotel link at a time."}
     if len(matches) != 1:
         return None
     match = matches[0]
@@ -50,27 +62,51 @@ def direct_request(runtime, payload, key, principal, *, on_event=None):
     read = _READ.fullmatch(prefix + (" " if prefix.isascii() else "")) and _READ_END.fullmatch(
         suffix
     )
-    if not read and not _OPEN.match(prefix):
+    if not read and not commercial and not _OPEN.match(prefix):
         return None
     runtime.personal_context.require_visible(principal)
     address = match.group().rstrip(".,!?)")
     try:
         if not urlsplit(address).path:
             address += "/"
-        target = validate_url(address)
+        # A numeric public product identifier can be the whole identity of
+        # the item. Only recognise these exact seller links for a new scoped
+        # browser proposal. Static captures and arbitrary queries stay closed.
+        item_link = commercial and not read and _PUBLIC_ITEM.fullmatch(address)
+        target = validate_url(address.partition("?")[0] if item_link else address)
     except (DomainError, ValueError):
+        if commercial:
+            return {"kind":"clarify","mode":"local","saved":False,"message":
+                "请发不含登录、跟踪或付款参数的公开 HTTPS 页面。我没有访问这个链接。" if zh else
+                "Send a public HTTPS page without login, tracking or checkout parameters. I haven't opened this link."}
         # Other URLs can require credentials, queries, or a wider task scope.
         # Leave those requests to the normal reviewed tool path.
         return None
     label = target.host
-    zh = payload.language == "zh"
     if not read:
+        if commercial:
+            from .merchant_sites.request import test_mode
+            from .shopify_catalog_provider import DENIED
+            if (DENIED.search(prefix+" "+suffix) or test_mode(text)
+                    or re.search(r"(?:^|/)(?:account|checkout|pay|payment|orders?|cart|login|sign-in|logout)(?:/|$)",target.path,re.I)):
+                return {"kind":"clarify","mode":"local","saved":False,"message":
+                    "请只提供公开商品页或酒店介绍页和查价条件。不会在真实网站测试付款。" if zh else
+                    "Use a public product or property page and search criteria only. No test payments on live sites."}
+        goal = text
+        if commercial:
+            # The owner sees the exact public origin and original conditions before
+            # sharing anything. This proposal never carries an order or payment tool.
+            terms = (prefix+" "+suffix).strip()[:900]
+            goal = (("只查公开价格、库存、费用和条款。不登录、不填表、不添加购物车、不预订、不付款。"
+                     "若页面被拦截或没有匹配结果，请明确说明。用户查价条件为 " if zh else
+                     "Check public prices, availability, fees and terms only. No sign-in, forms, cart, "
+                     "booking or payment. Report any block or missing result. Requested criteria are ") + terms)
         result = execute_tool(
             runtime,
             "browser_research_draft",
             {
                 "title": (f"浏览 {label}" if zh else f"Browse {label}"),
-                "goal": text,
+                "goal": goal,
                 "start_url": address,
                 "engine": "managed",
             },
@@ -80,6 +116,12 @@ def direct_request(runtime, payload, key, principal, *, on_event=None):
             language=payload.language,
             channel="text",
         )
+        if commercial:
+            return text_effect_reply(
+                f"可以在 {label} 核对公开信息。确认浏览范围后再查，不会提交订单。" if zh else
+                f"Review the lookup on {label} before I browse. I won't place an order.",
+                result, payload.language,
+            )
         return text_effect_reply(
             f"我可以在 {label} 上执行这项任务。" if zh else f"I can work on this at {label}.",
             result,

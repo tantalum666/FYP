@@ -111,6 +111,7 @@ def kind_for(code: str) -> str:
 
 
 SCOPED_COMMERCE_TOOLS = frozenset({
+    "merchant_search",
     "prepare_owner_plan",
     "plan_trip",
     "price_alert_status",
@@ -118,6 +119,7 @@ SCOPED_COMMERCE_TOOLS = frozenset({
     "sandbox_flight_quote", "sandbox_shop_quote", "sandbox_shop_search", "sandbox_shop_revise", "booked_flight_calendar_draft", "revisit_flight_shortlist",
 })
 CLASSROOM_VOICE_QUOTES = frozenset({
+    "merchant_search",
     "prepare_owner_plan",
     "plan_trip",
     "price_alert_status",
@@ -464,6 +466,8 @@ def ends_text_turn(name: str, result: dict) -> bool:
     if name == "flight_purchase_review" and result.get("live_flight_review"):
         return True
     if name == "public_shop_search" and result.get("shopify_query"):
+        return True
+    if name == "merchant_search" and result.get("site_query"):
         return True
     if name == "price_alert_status" and result.get("watch_status_request") is True:
         return True

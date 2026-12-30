@@ -26,6 +26,7 @@ from .flight_booking.provider import SEARCH_WINDOW_SECONDS, BookedFlightCalendar
 from .flight_booking.shortlist import ShortlistQuery
 from .flight_booking.market_search import FlightSearchInput
 from .hotel_rates import HotelRateQuery
+from .merchant_sites.request import SiteQuery
 from .offer_review import AlertStatus, OfferChoice
 from .trip_planning.brief import TripRequest
 from .personal_plans.brief import Brief
@@ -88,6 +89,7 @@ def _capabilities() -> dict[str, Capability]:
         Capability("flight_purchase_review", "read", EmptyArgs),
         Capability("live_flight_search", "read", FlightSearchInput),
         Capability("hotel_rate_search", "read", HotelRateQuery),
+        Capability("merchant_search", "read", SiteQuery),
         Capability("review_current_offer", "read", OfferChoice),
         Capability("price_alert_status", "read", AlertStatus),
         Capability("plan_trip", "read", TripRequest),

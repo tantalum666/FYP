@@ -12,6 +12,7 @@ from .shopify_comparison import spoken_comparison
 
 
 QUOTE_RESULTS = {
+    "site_query": "merchant_search",
     "personal_request": "prepare_owner_plan",
     "trip_request": "plan_trip",
     "watch_status_request": "price_alert_status",
@@ -31,6 +32,7 @@ def quote_tools(runtime, principal):
     names = {"hotel_rate_search", "review_current_offer", "price_alert_status","plan_trip", "prepare_owner_plan"}
     if not runtime.shop_orders.classroom:
         names.add("public_shop_search")
+        names.add("merchant_search")
     if runtime.shop_orders.accepts_new_baskets:
         names.update(("sandbox_shop_search", "sandbox_shop_quote", "sandbox_shop_revise"))
     flights = runtime.live_flight_checkouts
@@ -140,7 +142,17 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         or runtime.voice.conversations.entries.get(chat.id) is not chat
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
-    if tool == "prepare_owner_plan":
+    if tool == "merchant_search":
+        from .merchant_sites.presentation import spoken_lookup
+
+        reply = runtime.site_offers.reply(
+            principal, chat, call_key, result["site_query"], words, lang, voice_turn=voice_turn
+        )
+        sentence = reply["message"]
+        spoken = spoken_lookup(reply.get("site_review"), lang == "zh", sentence)
+        row = {"state": reply["kind"]}
+        event = {"type": "site_review", "site_review": reply.get("site_review")}
+    elif tool == "prepare_owner_plan":
         from .personal_plans.speech import spoken_line
         reply = runtime.personal_plans.reply(
             principal, chat, runtime.personal_plans.intent(words, chat, voice_turn)
