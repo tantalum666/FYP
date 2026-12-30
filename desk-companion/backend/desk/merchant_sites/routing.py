@@ -338,7 +338,16 @@ def _unclear_shop(chat, words, voice_turn):
         return False
     if re.match(r"^(?:(?:[请請]|[帮幫]我|麻[烦煩]|我想)\s*)*(?:在|喺)\s*\S+", words.strip()):
         return True
-    if not re.search(r"[\u3400-\u9fff]", words) or preceding_user(chat, voice_turn):
+    last = preceding_user(chat, voice_turn)
+    if not last and re.search(
+        r"^(?:[请請]|麻[烦煩])?(?:再|接着|接著|[继繼][续續])(?:[帮幫]我)?(?:搜|找|查|看)"
+        r"|\b(?:same (?:shop|store|site) as before|look again|search again)\b",
+        words.strip(),
+        re.I,
+    ):
+        # A follow-up at the start of a call has no trustworthy earlier seller.
+        return True
+    if not re.search(r"[\u3400-\u9fff]", words) or last:
         return False
     return not re.search(
         r"[买買购購搜查找看要想挑选選]|下[单單]|推[荐薦]|[价價][格錢钱]|[几幾]多[钱錢]|比[价價]|有[没沒冇]",

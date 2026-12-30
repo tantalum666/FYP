@@ -135,7 +135,18 @@ def test_an_unclear_spoken_venue_does_not_authorize_the_default_catalogue():
     )
 
 
-def test_live_unclear_seller_leaves_a_clarification_and_no_new_order(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "caption",
+    [
+        "在广州两件灰色的加大号短袖，数量是两件",
+        "再帮我找两件灰色的加大号短袖,数量是两件",
+        "薄絨灰色的加大號短袖,數量是兩件",
+        "在桃園找兩件灰色的加大號短袖",
+    ],
+)
+def test_live_unclear_seller_leaves_a_clarification_and_no_new_order(
+    tmp_path, monkeypatch, caption
+):
     import asyncio
     from desk.app import COOKIE
     from test_voice_offer_continuity import spoken
@@ -147,7 +158,7 @@ def test_live_unclear_seller_leaves_a_clarification_and_no_new_order(tmp_path, m
             runtime,
             owner,
             None,
-            "在广州两件灰色的加大号短袖，数量是两件",
+            caption,
             [("public_shop_search", {"query": "T-shirt", "quantity": 2})],
         )
     )
