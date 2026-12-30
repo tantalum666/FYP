@@ -3,7 +3,7 @@
 from typing import Literal
 import secrets
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
@@ -12,7 +12,8 @@ from ..flight_booking.checkout_routes import require_secure_form
 from ..schemas import StrictModel
 from ..store import DomainError
 from .request import DEMO, SiteQuery
-from . import market_review
+from . import local_receipts, market_review, owner_checkout, trial_checkout
+from .guest_checkout import GuestConsent
 from .marketplace import TEST_STORE
 from .service import AUTH, FAILURES
 
@@ -20,7 +21,7 @@ from .service import AUTH, FAILURES
 class SiteDecision(StrictModel):
     conversation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1, strict=True)
-    action: Literal["review", "confirm", "check", "decline", "refresh", "test"]
+    action: Literal["review", "confirm", "check", "decline", "refresh", "test", "handoff"]
     number: int | None = Field(default=None, ge=1, le=8, strict=True)
     total_minor: int | None = Field(default=None, gt=0, strict=True)
     currency: Literal["HKD", "GBP", "EUR", "USD"] | None = None
@@ -40,6 +41,8 @@ def action(service, principal, ident, decision):
     row = service._get(ident, owner, chat)
     service._verify(principal, row)
     require(row["version"] == decision.version)
+    if decision.action == "handoff":
+        return owner_checkout.selection(service, principal, row, decision)
     if decision.action == "test":
         return market_review.start(service, principal, row, decision)
     market = row["source"] == TEST_STORE
@@ -51,7 +54,8 @@ def action(service, principal, ident, decision):
     if market:
         require(decision.action in ("confirm", "check", "decline"))
     provider = service.providers.get(row["source"])
-    require(provider and row["binding"] == provider.binding())
+    if not (market and decision.action == "decline"):
+        require(provider and row["binding"] is not None and row["binding"] == provider.binding())
     unsubmitted = row["state"] in {"offers", "review"}
     if decision.action != "confirm":
         require(
@@ -193,6 +197,67 @@ def routes(runtime, authenticated):
     def private(data):
         return JSONResponse(data, headers={"Cache-Control": "no-store"})
 
+    @router.get("/zinc/confirm-card")
+    def provider_card(principal=Depends(who)):
+        return service.guest.frame(principal)
+
+    @router.post("/{ident}/retain")
+    def retain_record(
+        ident: str,
+        payload: local_receipts.Choice,
+        request: Request,
+        response: Response,
+        principal=Depends(who),
+    ):
+        require_secure_form(request)
+        response.headers["Cache-Control"] = "no-store"
+        return local_receipts.choose(runtime, principal, request, response, ident, payload)
+
+    @router.post("/{ident}/trial/start")
+    def trial_start(
+        ident: str, payload: trial_checkout.Approval, request: Request, principal=Depends(who)
+    ):
+        require_secure_form(request)
+        # This test profile is only enrolled in a loopback desk. Never derive a
+        # hosted checkout's return URL from an arbitrary forwarded host header.
+        require(
+            request.url.hostname in {"127.0.0.1", "localhost"}
+            and request.url.scheme == "http"
+            and request.client.host in {"127.0.0.1", "::1"}
+            and not runtime.shared_desk
+        )
+        origin = (
+            "http://" + request.url.hostname + (f":{request.url.port}" if request.url.port else "")
+        )
+        return private(trial_checkout.begin(service, principal, ident, payload, origin))
+
+    @router.post("/{ident}/trial/check")
+    def trial_check(
+        ident: str, payload: owner_checkout.Version, request: Request, principal=Depends(who)
+    ):
+        require_secure_form(request)
+        require(not runtime.shared_desk)
+        return private(trial_checkout.check(service, principal, ident, payload))
+
+    @router.post("/{ident}/guest/review")
+    def guest_review(
+        ident: str, payload: owner_checkout.Version, request: Request, principal=Depends(who)
+    ):
+        require_secure_form(request)
+        return private(service.guest.review(principal, ident, payload))
+
+    @router.post("/{ident}/guest/approve")
+    def guest_approve(ident: str, payload: GuestConsent, request: Request, principal=Depends(who)):
+        require_secure_form(request)
+        return private(service.guest.approve(principal, ident, payload))
+
+    @router.post("/{ident}/guest/check")
+    def guest_check(
+        ident: str, payload: owner_checkout.Version, request: Request, principal=Depends(who)
+    ):
+        require_secure_form(request)
+        return private(service.guest.check(principal, ident, payload))
+
     @router.get("/{ident}")
     def view(ident: str, conversation_id: str, principal=Depends(who)):
         return private(service.view(principal, conversation_id, ident))
@@ -204,5 +269,12 @@ def routes(runtime, authenticated):
             return private(action(service, principal, ident, payload))
         except FAILURES:
             raise DomainError("SITE_UNVERIFIED", 502) from None
+
+    @router.post("/{ident}/record")
+    def decide_record(
+        ident: str, payload: owner_checkout.RecordDecision, request: Request, principal=Depends(who)
+    ):
+        require_secure_form(request)
+        return private(owner_checkout.decide(service, principal, ident, payload))
 
     return router

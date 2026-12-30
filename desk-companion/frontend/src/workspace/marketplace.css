@@ -38,6 +38,9 @@
   white-space: normal;
   min-height: 42px;
 }
+.market-options button + button {
+  margin-inline-start: 0;
+}
 .market-link {
   display: inline-flex;
   gap: 4px;
@@ -79,6 +82,29 @@
 }
 .market-offers .site-actions {
   margin-top: 14px;
+}
+.market-paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border: 1px solid var(--device-line, #879ba466);
+  padding: 4px;
+  border-radius: 14px;
+}
+.market-paths button {
+  flex: 1 1 110px;
+  min-height: 42px;
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.91em;
+  cursor: pointer;
+}
+.market-paths button[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  font-weight: 650;
 }
 @container (max-width: 475px) {
   .market-choice {

@@ -120,6 +120,7 @@ export interface Reply {
   trip_plan?: import("./TripPlan").TravelPlan;
   catalog_handle?: import("./RealShopResults").CatalogHandle;
   purchase_filter?: import("./PurchaseHistory").PurchaseFilter;
+  purchase_record?: string | null;
   watch_draft?: import("./PriceWatches").PriceAlertDraft;
   turn_work?: import("./TurnWork").TurnWork;
   desk_vision?: "choose_source";

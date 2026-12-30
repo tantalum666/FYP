@@ -16,6 +16,7 @@ dependencies = [
     "recurring-ical-events>=3,<4",
     "cryptography>=45,<50",
     "python-socks[asyncio]>=2.8,<3",
+    "stripe==17.2.0",
 ]
 
 [project.optional-dependencies]

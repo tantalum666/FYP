@@ -7,11 +7,20 @@ import { ContinuedCheckout, PendingCheckout, type Continued, type ReviewOffer } 
 import { cancellationStage, type Cancellation } from "./FlightCancellation";
 import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./LiveFlightCheckout";
 import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
+import { OwnerCheckout } from "./OwnerCheckout";
+import { outcomes, type OwnerRecord } from "./buyerRecord";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
-type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel" | "woo_demo" | "mews_demo" | "market_test";
+type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel" | "woo_demo" | "mews_demo" | "market_test" | "owner_checkout";
 export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean; continuation?:Continued};
 interface Purchase {
+  owner_checkout?:OwnerRecord;
+  reported_minor?:number;
+  reported_returned?:number;
+  trial_captured?:number;
+  trial_refunded?:number;
+  shop_units?:number;
+  seller_site?:string;
   id: string;
   source: PurchaseSource;
   test_quantity?: number;
@@ -128,6 +137,12 @@ const providers: Record<string, [string, string]> = {
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
+  if (p.source === "owner_checkout") {
+    const name = p.products?.[0] || "";
+    const store = p.seller_site && !name.startsWith(p.seller_site + " · ") ? p.seller_site + " · " : "";
+    const test = p.provider === "stripe_trial" ? t("Stripe test · ", "Stripe 试付 · ") : "";
+    return test + store + name + " × " + p.shop_units;
+  }
   if (p.source === "market_test") return (p.products?.[0] || "Zinc") + " ×\u00a0" + p.test_quantity;
   if (p.source === "woo_demo") return (p.products?.[0] || "WooCommerce") + " ×\u00a0" + p.test_quantity;
   if (p.source === "mews_demo") return t("Mews demo hotel", "Mews 演示酒店");
@@ -152,6 +167,9 @@ function money(value: number | null | undefined, currency: string) {
       : formatCurrencyMinor(value, currency);
 }
 function status(p: Purchase, t: Translate) {
+  if(p.source==="owner_checkout"&&p.reported_returned)return p.reported_returned===p.reported_minor?
+    t("Full refund · recorded by you","本人记录全额退款"):t("Partial refund · recorded by you","本人记录部分退款");
+  if(p.source==="owner_checkout")return t(...(outcomes[p.status]??outcomes.unsure));
   return t(...(statuses[p.status] ?? statuses.needs_attention));
 }
 
@@ -585,7 +603,15 @@ export function PurchaseHistory({
           >
             {t("Back to purchases", "返回订单列表")}
           </button>
-          <Receipt
+          {selected.owner_checkout?<OwnerCheckout t={t} record={selected.owner_checkout}
+            update={record=>{
+              const fields={status:record.status,reported_minor:record.report?.amount_minor,reported_returned:record.report?.returned_minor,
+                trial_captured:record.trial?.captured,trial_refunded:record.trial?.refunded,
+                currency:record.report?.currency??record.currency,shop_units:record.report?.units??record.selected.units};
+              setSelected(old=>old?.id===record.id?{...old,...fields,owner_checkout:record}:old);
+              setPage(old=>({...old,purchases:old.purchases.map(p=>p.id===record.id?{...p,...fields}:p)}));
+            }}
+            reload={()=>void open(selected)}/>:<Receipt
             key={selected.source + "/" + selected.id}
             purchase={selected}
             onOpenCalendar={onOpenCalendar}
@@ -595,7 +621,7 @@ export function PurchaseHistory({
             verify={() => void open(selected, true)}
             busy={busy}
             verificationFailed={Boolean(error)}
-          />
+          />}
           {selected.can_repeat && !error && <button className="secondary" type="button" disabled={busy}
             onClick={()=>onRepeat(selected.id)}>
             {t("Price this basket again", "按原清单重新核价")}
@@ -630,7 +656,9 @@ export function PurchaseHistory({
           <ul className="purchase-list">
             {page.purchases.map((item) => {
               const date = orderDate(item);
-              const paid = item.source === "market_test" ? item.test_total :
+              const paid = item.provider==="stripe_trial" ? (item.trial_captured==null?item.test_total:item.trial_captured-(item.trial_refunded??0)):
+                item.source === "owner_checkout" ? (item.reported_minor==null?null:item.reported_minor-(item.reported_returned??0)) :
+                item.source === "market_test" ? item.test_total :
                 item.net_minor ??
                 item.charged_minor ??
                 item.held_minor ??

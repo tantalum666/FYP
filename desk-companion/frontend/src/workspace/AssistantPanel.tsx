@@ -895,7 +895,8 @@ export function AssistantPanel({
       }
       if(result.kind==="price_watches"){openPriceWatches(undefined,result.watch_draft);}
       if (result.kind === "purchase_history" && result.purchase_filter) {
-        purchaseFocus.current=null;
+        purchaseFocus.current=result.purchase_record ? {source:"owner_checkout",id:result.purchase_record,
+          task:taskId,filter:"shop",manage:false} : null;
         setHistoryFilter(result.purchase_filter);
         setView("purchases");
         if (immersive && !suspended) onExpandedChange?.(true);
@@ -1915,6 +1916,12 @@ export function AssistantPanel({
       const { id } = turn.siteReview;
       if (latestOffers.get(id) !== turn) return <p>{turn.body || turn.offerNotice}</p>;
       return <SiteOffers key={id} review={turn.siteReview} t={t} earlier={turn !== lastTurn && !busy}
+        onContinue={record=>{
+          if (voiceActive) endVoice();
+          purchaseFocus.current=record?{source:"owner_checkout",id:record,task:taskId,filter:"shop",manage:false}:null;
+          setHistoryFilter("shop");
+          setView("purchases");
+        }}
         onResearch={data?.computer?.managed_browser?.enabled && data.computer.managed_browser.configured
           && turn.siteReview.chat === activeChat && !busy && !voiceActive
           ? label=>void send(null,{siteResearch:id,message:t(`Check public offers at ${label}`,`请在 ${label} 核对网页报价`)})
@@ -2198,6 +2205,17 @@ export function AssistantPanel({
           </div>
         )}
       </div>
+      {view === "purchases" && !privateOrdersVisible && !suspended && (
+        <section className="purchase-history" aria-label={t("Purchase history", "购买记录")}>
+          <h3>{t("Purchases","购买记录")}</h3>
+          {reconnecting ? <>
+            <p>{t("Your orders are hidden while offline. Reconnecting checks the existing record without repeating a payment.",
+              "连接中断时会隐藏订单。恢复后只读取原记录，不会重复付款。")}</p>
+            <AssistantRefreshStatus reconnecting t={t} onRetry={()=>void refresh()} />
+          </> : <p role="status">{t("Sign in as the owner and show personal information to view purchases.",
+            "请使用本人登录并开启个人信息显示，再查看订单。")}</p>}
+        </section>
+      )}
       {view === "purchases" && privateOrdersVisible && !suspended &&
         <PurchaseHistory key={JSON.stringify([data?.principal.id,taskId,historyFilter])} t={t} task={taskId} initial={historyFilter} focus={purchaseFocus}
           onOpenCalendar={onOpenCalendar}

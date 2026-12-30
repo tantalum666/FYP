@@ -1,0 +1,194 @@
+.buyer-panel {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.buyer-panel .buyer-state {
+  color: var(--device-text, inherit);
+  font-size: 0.88em;
+  font-weight: 600;
+}
+.buyer-item {
+  margin: 12px 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--device-line, #93a5b44d);
+}
+.buyer-panel p {
+  margin: 0.65em 0;
+}
+.buyer-panel .buyer-retain {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  border-top: 1px solid var(--device-line, #93a5b44d);
+  padding-top: 10px;
+  font-size: 0.91em;
+}
+.buyer-retain label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+.buyer-retain input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--device-accent, #9bc8b3);
+}
+.buyer-panel small,
+.buyer-item > small {
+  display: block;
+  color: var(--device-muted, inherit);
+  font-size: 0.87em;
+  margin: 5px 0;
+  line-height: 1.55;
+}
+.buyer-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 9px;
+}
+.buyer-total b,
+.buyer-total strong {
+  white-space: nowrap;
+}
+.buyer-panel .site-actions {
+  margin-block: 12px 8px;
+}
+.buyer-panel button,
+.buyer-panel a.buyer-jump {
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.buyer-jump {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+.buyer-help,
+.buyer-result {
+  padding: 10px 14px;
+  margin: 14px 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.buyer-result .buyer-total {
+  margin-top: 0;
+}
+.buyer-steps,
+.buyer-help {
+  scroll-margin: 12px 0 40px;
+}
+.buyer-report,
+.buyer-provider {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.buyer-report h4,
+.buyer-provider h4 {
+  line-height: 1.4;
+  font-size: 1em;
+  margin: 6px 0 0;
+}
+.buyer-amount {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.6fr) minmax(0, 1.4fr);
+  gap: 13px;
+}
+.buyer-amount label {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.9em;
+}
+.buyer-amount input,
+.buyer-amount select {
+  color: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  border-radius: 11px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  border: 1px solid var(--device-line, #93a5b47d);
+}
+.buyer-panel .buyer-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.93em;
+  line-height: 1.5;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+.buyer-consent input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 1px 0 0;
+}
+.buyer-report p,
+.buyer-report .site-actions,
+.buyer-provider p {
+  margin: 0;
+}
+.buyer-provider iframe {
+  width: 100%;
+  border: none;
+  display: block;
+  min-height: 320px;
+  border-radius: 14px;
+  background: white;
+  color-scheme: light;
+}
+.buyer-panel [role="alert"] {
+  font-size: 0.93em;
+  color: inherit;
+  font-weight: 600;
+}
+.buyer-panel :is(a, button, input, select):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+@container (max-width:360px) {
+  .buyer-panel .site-actions {
+    gap: 6px 10px;
+  }
+  .buyer-panel .site-actions .primary {
+    width: 100%;
+  }
+  .buyer-amount {
+    grid-template-columns: minmax(80px, 0.6fr) minmax(0, 1.4fr);
+    gap: 10px;
+  }
+  .buyer-amount label {
+    font-size: 0.85em;
+  }
+  .buyer-amount input,
+  .buyer-amount select {
+    padding-inline: 6px;
+  }
+}
+@container (max-width:220px) {
+  .buyer-amount {
+    grid-template-columns: 1fr;
+  }
+}

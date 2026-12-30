@@ -2,7 +2,7 @@
 
 ## 30 December · Seller choice
 
-For Amazon, eBay and Shopee, [marketplace review](marketplace-checkout.md) keeps the original listing identity. A Zinc rehearsal must be selected and confirmed separately. Its authorization never belongs to Shopify.
+For Amazon, eBay and Shopee, [marketplace review](marketplace-checkout.md) keeps the original listing identity. The owner can check out at the original store and record a personal report, or choose an independent trial. A Stripe test charge, Zinc guest preview and simulated delivery each have separate evidence and do not create a Shopify order.
 
 Shopify remains the default for a new search. The owner can name another website or explicitly exclude Shopify. [Other merchants](other-merchants.md) use separate listing evidence and checkout. No product, cart or authorization crosses from a seller listing to a development store.
 

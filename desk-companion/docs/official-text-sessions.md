@@ -2,6 +2,8 @@
 
 ## 30 December · A named merchant
 
+The owner can change an unopened selection by number and quantity. Local handling validates these changes against the current list. Ambiguous references can use the same offer review tool. A statement such as “I paid” opens the matching private record or a list of possible records. A form submission is required to save a self-report. The model never sees the guest confirmation, merchant keys or checkout session. The original buy-side tools remain outside the text and Live tool sets.
+
 Amazon, eBay and Shopee can use a separately metered [Responses search](https://developers.openai.com/api/docs/guides/tools-web-search) inside that same read operation. The model supplies public search terms. For eBay, the app searches the existing index. An exact item and market must appear in the returned sources. Search does not carry a stored conversation, a shopping grant or an order token. A short selection or correction stays with the server's original list. See [marketplace checkout](marketplace-checkout.md).
 
 Sessions and Live share `merchant_search`. It accepts public product or stay criteria. The service takes the seller from the owner's actual request, narrows competing tools and checks the original offer on selection. An incomplete follow-up can still use unrelated tools. A plain ordinal opens the latest applicable offer for review. An earlier task, model output or utterance cannot submit the test checkout. [Site routing and receipts](other-merchants.md)

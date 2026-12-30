@@ -164,7 +164,7 @@ def revise_pending(runtime, principal, chat, words, voice_turn=None):
     if last and (not ref or ref[0] != "site"):
         return False
     text = command_words(words)
-    dismiss = bool(_DISMISS.fullmatch(text))
+    dismiss = bool(_DISMISS.fullmatch(text) or _DISMISS.fullmatch(text.removeprefix("我")))
     if not dismiss and not (_REVISE.search(text) or requested_units(text) is not None):
         return False
     if (
@@ -174,6 +174,25 @@ def revise_pending(runtime, principal, chat, words, voice_turn=None):
     ):
         return False
     ident = ref[1] if ref else runtime.site_offers.pending_id(principal, chat.id, chat.task_id)
+    if dismiss and ident and ref and last.get("market_item"):
+        from .owner_checkout import RecordDecision, decide
+
+        view = runtime.site_offers.view(principal, chat.id, ident)
+        record = view.get("owner_checkout")
+        if record and record["status"] == "chosen" and record["editable"]:
+            decide(
+                runtime.site_offers,
+                principal,
+                ident,
+                RecordDecision(
+                    version=view["version"],
+                    task_id=chat.task_id,
+                    item=record["item"],
+                    units=record["selected"]["units"],
+                    action="unpaid",
+                ),
+            )
+            return True
     if ident and runtime.site_offers.supersede(principal, chat, ident=ident, dismiss=dismiss):
         return dismiss
     return False
@@ -294,6 +313,30 @@ def request_sandbox_link(zh):
 
 def before_tools(runtime, payload, principal, chat, key=None):
     """Never let the old catalogue, an earlier selection or a price alert consume a site request."""
+    from .owner_checkout import active_refs, return_intent
+
+    if return_intent(payload.message):
+        runtime.personal_context.require_visible(principal)
+        records = active_refs(runtime.site_offers, principal, chat.task_id)
+        named = explicit_site(payload.message)
+        if not records and named not in MARKETPLACES:
+            return False, None
+        matches = [v for k, v in records.items() if named not in MARKETPLACES or k[0] == named]
+        target_id = matches[0] if len(matches) == 1 else None
+        return True, {
+            "kind": "purchase_history",
+            "mode": "local",
+            "purchase_filter": "shop",
+            "purchase_record": target_id,
+            "saved": False,
+            "message": (
+                "请核对这笔购物的结果，确认前不会标记付款。"
+                if target_id
+                else "请选对应的购买记录，核对结果后再保存。"
+            )
+            if payload.language == "zh"
+            else "Review the outcome before saving your payment record.",
+        }
     direct = supplied(payload.message) if key else None
     if not direct and merchant_address(payload.message):
         runtime.site_offers.supersede(principal, chat)
@@ -338,9 +381,9 @@ def before_tools(runtime, payload, principal, chat, key=None):
         )
     if revise_pending(runtime, principal, chat, payload.message):
         return True, clarification(
-            "已关闭刚才的测试报价，没有提交订单。"
+            "已关闭刚才的选择，没有提交订单。"
             if payload.language == "zh"
-            else "I closed that test offer. No order was submitted."
+            else "I closed that selection. No order was submitted."
         )
     source = target(chat, payload.message)
     if not source:
@@ -370,6 +413,17 @@ def before_tools(runtime, payload, principal, chat, key=None):
     return True, None
 
 
+def can_inspect(chat, words, voice_turn=None):
+    prior = preceding_user(chat, voice_turn)
+    return bool(
+        prior.get("market_item")
+        and prior.get("shown_offer", ("",))[0] == "site"
+        and explicit_site(words) is None
+        and target(chat, words, voice_turn) in MARKETPLACES
+        and not _NEW_LOOKUP.search(words)
+    )
+
+
 def constrain(context, chat):
     words = context.get("user_message", "")
     source = target(chat, words)
@@ -379,10 +433,12 @@ def constrain(context, chat):
     explicit = explicit_site(words) is not None
     # A short reply could be a new topic. Keep the ordinary assistant available
     # while excluding competing commerce tools from a follow-up.
+    inspecting = can_inspect(chat, words)
     context["tools"] = [
         DEMO_ITEM_TOOL if source == "woo" and t["name"] == "merchant_search" else t
         for t in context["tools"]
         if t["name"] == "merchant_search"
+        or (inspecting and t["name"] == "review_current_offer")
         or (not explicit and t["name"] not in DIRECTED_TOOLS | BROWSE)
     ]
     if not any(t["name"] == "merchant_search" for t in context["tools"]):
@@ -392,7 +448,10 @@ def constrain(context, chat):
         purpose = (
             "Use merchant_search to find public items on the specified marketplace. Keep the product name, brand, model, "
             "color, size or capacity and quantity. Include no URLs, private data or delivery addresses. Test orders use "
-            "an independent Zinc review for the chosen link. Never change stores or use the default checkout."
+            "a separate test review. Never change stores or use the default checkout. "
+            "If review_current_offer is available, use category product, inspect + number or compare "
+            "to revisit a position in the last list. Do not start a fresh search for a paraphrased choice. "
+            "Changing a selection does not authorize any checkout or payment."
         )
     elif source in RETAIL:
         purpose = "Use product keywords, size, color and quantity. Do not infer a different item."
@@ -441,6 +500,8 @@ def refusal(chat, tool, words, voice_turn=None):
     if tool not in DIRECTED_TOOLS | BROWSE | {"merchant_search"}:
         return None
     if tool == "merchant_search" and selection(chat, words, voice_turn):
+        return None
+    if tool == "review_current_offer" and can_inspect(chat, words, voice_turn):
         return None
     source = target(chat, words, voice_turn)
     if source == "choose" or (

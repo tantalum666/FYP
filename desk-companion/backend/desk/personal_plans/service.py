@@ -65,7 +65,6 @@ class PersonalPlans:
         self.reviews = {}
         with self.store.connection(write=True) as db:
             tracking.initialize(db)
-        self.store.on_owner_signout = self.signed_out
 
     def signed_out(self, db, owner):
         tracking.signed_out(self.runtime, db, owner)

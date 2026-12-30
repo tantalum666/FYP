@@ -183,7 +183,13 @@ class Runtime:
         self.price_watches=PriceWatches(self)
         from .personal_plans.service import PersonalPlans
         self.personal_plans = PersonalPlans(self)
+        self.store.on_owner_signout = self._signed_out
         self.posture.on_prompt = self.on_posture_prompt
+
+    def _signed_out(self, db, owner):
+        from .merchant_sites.local_receipts import revoke
+        self.personal_plans.signed_out(db, owner)
+        revoke(db, owner)
 
     def on_posture_prompt(self, event):
         # Replayed observations must never move connected live hardware.

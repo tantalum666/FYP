@@ -1714,3 +1714,13 @@ The final normal call used one keyword and one real A3 connection. It retained t
 [验证记录](output/qa/2026-12-30-alice-marketplaces/verification.md)记载首次失败、版本、复验、原生订单权限和结果。不替代实体设备或本人的声学验收。[当前交接](handoff.md)。
 
 [PR #229](https://github.com/tantalum666/FYP/pull/229) 已推送并读回，仍开放，基于 [#228](https://github.com/tantalum666/FYP/pull/228) 的 6e6d14f4。自审 33 个文本文件，仅本地验证。固定的 10 项中 7 项通过，3 项受阻。可执行项 7/7。后续按最先可用的官方测试通道复查含税运总价、确认、付款、原单及退单结果。
+
+## 2026-12-30 · Alice 本人结账与试付
+
+目标是让 Amazon、eBay、Shopee 的选款能接到本人结账，付款后查得到结果。软件从 [PR #229](https://github.com/tantalum666/FYP/pull/229) 的 bece4723 建独立分支 `codex/alice-owner-checkout-20261230`。应用 b9105bd5 加入手动登记、美国费用预览和独立试付。实际换登录后发现恢复缺口，应用 e6df97f9 补上原浏览器单笔恢复与退出撤销。日常 8831 和常在线服务仍是 de08fcef，独立 8832 已打开 e6df97f9。
+
+本机 Chrome 复核公开 eBay 商品，三站隔离核对登记和重读。真实 Zinc 游客确认卡仅做费用预览，付款后续用隔离协议验证。Stripe 沙盒四次应用试付均按原单复核，两件的原始试付和全额测试退款各 SGD 36.84。保持本人记录与商户凭证的区别。实体设备未操作，未下真实订单。三站原生测试条件仍缺。原生 iPhone 模拟器、同服务两个登录、浏览器过期和断网复验均有独立说明。
+
+[试用步骤](desk-companion/docs/marketplace-checkout.md) · [版本、首次分歧与验证](output/qa/2026-12-30-alice-owner-checkout/verification.md) · [当前交接](handoff.md)
+
+[PR #230](https://github.com/tantalum666/FYP/pull/230) 已建并核对，基线为 #229 的 bece4723。创建时远端 e07fc249 及后续交接更新均沿用应用 e6df97f9。本地自审，未合并。新增 7 项通过、7 项沿用，3 项平台原生交易受阻，整体 14/17，可执行 14/14。冻结树后端 4,184 项和当前前端 481 项通过。登录改动后另按影响复验，包括 1,506 项相关检查。按两处工作树分别核对链接、回退、差异、隐私与交接范围。

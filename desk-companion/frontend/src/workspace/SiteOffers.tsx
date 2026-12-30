@@ -3,6 +3,7 @@ import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import { useSiteReview, type Offer } from "./useSiteReview";
 import { MarketplaceOffers } from "./MarketplaceOffers";
+import { OwnerCheckout } from "./OwnerCheckout";
 import "./site-offers.css";
 
 function OfferLine({
@@ -65,62 +66,84 @@ export function SiteOffers({
   t,
   earlier,
   onResearch,
+  onContinue,
 }: {
   review: { id: string; chat: string };
   t: Translate;
   earlier: boolean;
+  onContinue?: (id?: string) => void;
   onResearch?: (label: string) => void;
 }) {
-  const { view, busy, issue, tooLate, retryAfter, refresh, act } =
+  const { view, busy, issue, tooLate, retryAfter, refresh, act, updateBuyer } =
     useSiteReview(review, earlier);
   const problem = issue && (
     <div role="alert" className="site-issue">
       <span>
-        {issue === "SITE_REVIEW_CHANGED"
+        {issue === "MARKET_ALREADY_OPEN"
           ? t(
-              "This offer changed. Reload to check the current item and quantity before confirming.",
-              "这份报价已更新。请重新读取，核对当前商品或房型和数量后再确认。",
+              "This item already has an open checkout. Say “Purchases” to check it first.",
+              "这件商品还有一笔未核对记录。请说「购买记录」先核对，避免重复付款。",
             )
-          : issue === "SITE_CHECK_ORIGINAL"
+          : issue === "SITE_REVIEW_CHANGED"
             ? t(
-                "This item has a test order awaiting verification. Check it in Purchases first.",
-                "这件商品还有一笔测试单未核实。请先到「购买记录」核对原单。",
+                "This offer changed. Reload to check the current item and quantity before confirming.",
+                "这份报价已更新。请重新读取，核对当前商品或房型和数量后再确认。",
               )
-            : issue === "SITE_DEMO_DISABLED"
+            : issue === "SITE_CHECK_ORIGINAL"
               ? t(
-                  "The test merchant isn't connected or its access expired. No real order was placed.",
-                  "测试服务未连接或已过期，没有提交真实订单。",
+                  "This item has a test order awaiting verification. Check it in Purchases first.",
+                  "这件商品还有一笔测试单未核实。请先到「购买记录」核对原单。",
                 )
-              : issue === "SITE_BUSY"
+              : issue === "SITE_DEMO_DISABLED"
                 ? t(
-                    "This site is busy. Try again later.",
-                    "商家暂时限制了查询，稍后再试。",
+                    "The test merchant isn't connected or its access expired. No real order was placed.",
+                    "测试服务未连接或已过期，没有提交真实订单。",
                   )
-                : issue === "SITE_NOT_FOUND" ||
-                    issue === "PRIVATE_CONTEXT_HIDDEN"
+                : issue === "SITE_BUSY"
                   ? t(
-                      "Return to the original login to check this offer.",
-                      "请回原登录查看这张报价。",
+                      "This site is busy. Try again later.",
+                      "商家暂时限制了查询，稍后再试。",
                     )
-                  : t(
-                      "I couldn't verify the current state. Check the original before proceeding.",
-                      "暂时无法核实当前状态，请先查看原记录。",
-                    )}
+                  : issue === "SITE_NOT_FOUND" ||
+                      issue === "PRIVATE_CONTEXT_HIDDEN"
+                    ? t(
+                        "Return to the original login to check this offer.",
+                        "请回原登录查看这张报价。",
+                      )
+                    : t(
+                        "I couldn't verify the current state. Check the original before proceeding.",
+                        "暂时无法核实当前状态，请先查看原记录。",
+                      )}
       </span>
       <button
         type="button"
         className="secondary"
-        onClick={() => void refresh()}
+        onClick={() =>
+          issue === "MARKET_ALREADY_OPEN" && onContinue
+            ? onContinue()
+            : void refresh()
+        }
         disabled={!!busy}
       >
         <RefreshCw size={15} />
-        {t("Reload", "重新读取")}
+        {issue === "MARKET_ALREADY_OPEN" && onContinue
+          ? t("Go to purchases", "查看购买记录")
+          : t("Reload", "重新读取")}
       </button>
     </div>
   );
   if (!view)
     return (
       problem || <p role="status">{t("Checking offers…", "正在读取报价…")}</p>
+    );
+  if (view.owner_checkout)
+    return (
+      <OwnerCheckout
+        record={view.owner_checkout}
+        t={t}
+        update={updateBuyer}
+        reload={() => void refresh()}
+      />
     );
   const stay = view.kind === "stay";
   const q = view.query;
@@ -141,6 +164,7 @@ export function SiteOffers({
       <>
         <MarketplaceOffers
           view={view}
+          onContinue={onContinue}
           t={t}
           act={act}
           busy={busy}

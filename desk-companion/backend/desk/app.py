@@ -292,8 +292,8 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         # The app's explicit local preview needs both devices in production too.
         # Browser permission and the UI's separate share action still apply.
-        response.headers["Permissions-Policy"] = (
-            "camera=(self), microphone=(self), geolocation=(self)"
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)"
         )
         return response
 
@@ -348,6 +348,7 @@ def create_app(
                 **({"classroom_commerce": True} if services.live_flight_checkouts.classroom else {})}
 
     from .owner_session import local_owner_available
+    from .merchant_sites import local_receipts
 
     def automatic_owner(request: Request):
         return local_owner_available(
@@ -382,6 +383,7 @@ def create_app(
         token = request.cookies.get(COOKIE)
         if not store.session_valid(token):
             token = store.create_owner_session()
+            local_receipts.reconnect(services, request, token)
         response.set_cookie(
             COOKIE,
             token,
@@ -474,6 +476,8 @@ def create_app(
             services.access.revoke((device_principal or principal)["id"], uuid4().hex)
         response.delete_cookie(COOKIE, path="/api")
         response.delete_cookie(DEVICE_COOKIE, path="/api")
+        if local_receipts.COOKIE in request.cookies:
+            response.delete_cookie(local_receipts.COOKIE, path="/api")
         return {"signed_out": True}
 
     @app.get("/api/revision", dependencies=[Depends(authenticated)])
@@ -658,6 +662,9 @@ def create_app(
     app.include_router(app_connections_routes(services, owner))
     app.include_router(offline_calendar_routes(services, owner, operation_id))
     app.include_router(trip_routes(services, owner, operation_id))
+    if services.site_offers.card_test.path and not shared:
+        from .merchant_sites import trial_checkout
+        trial_checkout.routes(app, services.site_offers)
     static_root = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if shared:
         app.add_middleware(SharedBoundary, desk=shared, dist=static_root)
