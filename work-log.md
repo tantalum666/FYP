@@ -1722,3 +1722,5 @@ The final normal call used one keyword and one real A3 connection. It retained t
 本机 Chrome 复核公开 eBay 商品，三站隔离核对登记和重读。真实 Zinc 游客确认卡仅做费用预览，付款后续用隔离协议验证。Stripe 沙盒四次应用试付均按原单复核，两件的原始试付和全额测试退款各 SGD 36.84。保持本人记录与商户凭证的区别。实体设备未操作，未下真实订单。三站原生测试条件仍缺。原生 iPhone 模拟器、同服务两个登录、浏览器过期和断网复验均有独立说明。
 
 [试用步骤](desk-companion/docs/marketplace-checkout.md) · [版本、首次分歧与验证](output/qa/2026-12-30-alice-owner-checkout/verification.md) · [当前交接](handoff.md)
+
+[PR #230](https://github.com/tantalum666/FYP/pull/230) 已建并核对，基线为 #229 的 bece4723。创建时远端 e07fc249 及后续交接更新均沿用应用 e6df97f9。本地自审，未合并。新增 7 项通过、7 项沿用，3 项平台原生交易受阻，整体 14/17，可执行 14/14。冻结树后端 4,184 项和当前前端 481 项通过。登录改动后另按影响复验，包括 1,506 项相关检查。按两处工作树分别核对链接、回退、差异、隐私与交接范围。
