@@ -9,6 +9,7 @@ from ..catalog_keywords import apparel
 from ..store import DomainError
 from .public import clean_text, destination, minor
 from .request import SITES
+from .marketplace import listing
 
 
 SEARCH = {
@@ -100,10 +101,28 @@ def variant(query, title):
                 field == "color"
                 and value == "White"
                 and re.search(r"(?:solid|plain|pure|all|[纯純])", word, re.I)
-                and not re.search(r"(?:solid|plain|pure|all)[ -]white|[纯純]白", title, re.I)
+                and (
+                    not re.search(
+                        r"\b(?:solid|plain|pure)\b|\ball[ -]white\b|[纯純]白", title, re.I
+                    )
+                    or re.search(
+                        r"\b(?:off[ -]?white|striped|stripes|patterned|polka dots?|graphic|printed|multicolou?r|floral|ivory|cream)\b",
+                        title,
+                        re.I,
+                    )
+                )
             ):
                 return False
     return True
+
+
+def named_market(offers, site, region):
+    found = []
+    for row in offers:
+        item = listing(row["url"])
+        if item and (item.site, item.market, item.currency) == (site, region, row["currency"]):
+            found.append({**row, **item.facts(), "url": item.url, "basis": "catalog"})
+    return found
 
 
 def offers(api, source, query):

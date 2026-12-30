@@ -136,6 +136,8 @@ def remember(chat, result, *, operation=None, voice_turn=None):
             voice_turn and (turn.get("voice_stream"), turn.get("voice_group")) == voice_turn
         ):
             turn["shown_offer"] = reference
+            if reference[0] == "site":
+                turn["market_item"] = bool(site.get("market") or site.get("market_test"))
             if reference[0] == "product":
                 turn["suggested_number"] = catalogue.get("suggested_number")
             if result.get("trip_parent"):

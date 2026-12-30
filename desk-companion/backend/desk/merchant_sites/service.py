@@ -10,9 +10,12 @@ from ..calendar import iso
 from ..commerce_review import ChatReviews
 from ..store import DomainError
 from ..turn_activity import note_tool
-from . import retail, routing
+from . import retail, routing, market_review
+from .marketplace import MARKETPLACES, TEST_STORE, Listing, search_url, market_for
+from .market_search import MarketplaceSearch
+from .zinc_test import ZincTest
 from .public import PublicListings
-from .presentation import comparison, describe, message
+from .presentation import comparison, describe, marketplace_comparison, message
 from .request import DEMO, SITES, STAYS, SiteQuery
 from .woo_demo import WooDemo
 from .mews_demo import MewsDemo
@@ -66,7 +69,8 @@ class SiteOffers(ChatReviews):
     def __init__(self, runtime):
         super().__init__(runtime, "SITE")
         self.public = PublicListings()
-        self.providers = {"woo": WooDemo(), "mews": MewsDemo()}
+        self.providers = {"woo": WooDemo(), "mews": MewsDemo(), TEST_STORE: ZincTest()}
+        self.market_search = MarketplaceSearch(runtime)
         # Provider deep links, names and the public search itself never enter the model or durable ledger.
         self.links = OrderedDict()
 
@@ -84,6 +88,8 @@ class SiteOffers(ChatReviews):
         demo = source in DEMO
         data = row if demo else self.links.get(row["id"])
         display = {k: row[k] for k in ("id", "version", "source", "state", "expires")}
+        if source == TEST_STORE:
+            return market_review.display(self, row, display)
         display.update(
             demo=demo, label=SITES[source][0], kind="stay" if source in STAYS else "product"
         )
@@ -104,17 +110,40 @@ class SiteOffers(ChatReviews):
             "receipt",
             "focus",
             "unit_only",
+            "market",
+            "test_requested",
         ):
             if k in data:
                 display[k] = data[k]
         if source == "mews" and display.get("issue") == "busy":
             display["retry_seconds"] = self.providers[source].retry_in()
-        if display["state"] == "offers" and not display.get("unit_only"):
+        if source in MARKETPLACES:
+            if display.get("offers") and display["offers"][0].get("basis") == "sandbox":
+                return dict(display, native_test=True, can_rehearse=False, test_requested=False)
+            display["can_rehearse"] = self.providers[TEST_STORE].available()
+            if summary := marketplace_comparison(
+                display.get("offers", []), display.get("unit_only")
+            ):
+                display["comparison"] = summary
+            return display
+        if (
+            display["state"] == "offers"
+            and not display.get("unit_only")
+            and all(x.get("total_minor") is not None for x in display["offers"])
+        ):
             if summary := comparison(display["offers"], display["kind"] == "stay"):
                 display["comparison"] = summary
         return display
 
-    def choose(self, principal, chat, pick, lang):
+    def _ask_for_choice(self, principal, chat, ident, number, zh):
+        # Preserve the exact list while asking for an ordinal or a count.
+        with self.lock:
+            data = self.links.get(ident)
+            if data:
+                data.update(focus=number, test_requested=True)
+            return self._result(self.view(principal, chat.id, ident), zh)
+
+    def choose(self, principal, chat, pick, lang, *, test=False):
         from .actions import action, SiteDecision
 
         zh = lang == "zh"
@@ -122,6 +151,36 @@ class SiteOffers(ChatReviews):
         view = self.view(principal, chat.id, ident)
         if view["state"] == "expired":
             return routing.clarification(message("expired", view["source"], zh))
+        edit = number if isinstance(number, market_review.Edit) else None
+        if edit:
+            number = edit.number
+        if view.get("market_test"):
+            if view["state"] == "review" and (edit or type(number) is int):
+                view = market_review.amend(
+                    self, principal, chat, view, edit or market_review.Edit(number, None)
+                )
+                if view.get("issue") == "insufficient":
+                    return routing.clarification(message("insufficient", "retail", zh))
+            return self._result(view, zh)
+        market = view["source"] in MARKETPLACES
+        if view.get("native_test"):
+            return self._result(view, zh)
+        if market and edit and edit.units and view["state"] == "offers":
+            view = market_review.amend(self, principal, chat, view, edit)
+            if number is None and view.get("test_requested"):
+                number = view.get("focus")
+            if view["state"] == "expired" or (number is None and not test):
+                return self._result(view, zh)
+        if market and test and number is None:
+            number = view.get("focus") or (1 if len(view.get("offers", [])) == 1 else None)
+            if number is None:
+                if view["state"] == "offers":
+                    return self._ask_for_choice(principal, chat, ident, None, zh)
+                return routing.clarification(
+                    "请选择要演练的编号或发送该站的商品链接。"
+                    if zh
+                    else "Which option or product link should I use for the simulation?"
+                )
         if view.get("unit_only") and view["demo"]:
             return routing.clarification(
                 "请先告诉我数量，再选款核价。"
@@ -132,6 +191,14 @@ class SiteOffers(ChatReviews):
             number = (
                 (view.get("comparison") or {}).get("lowest") if number == "lowest_price" else None
             )
+            if market and not number and view.get("comparison"):
+                reply = self._result(view, zh)
+                reply["message"] = view["comparison"]["zh" if zh else "en"] + (
+                    "未计运税和卖家评价。"
+                    if zh
+                    else " Shipping, taxes and seller ratings aren't included."
+                )
+                return reply
         if number is not None and not 1 <= number <= len(view.get("offers", [])):
             return routing.clarification(
                 "没有这个选项，请按上面的序号选择。"
@@ -139,6 +206,28 @@ class SiteOffers(ChatReviews):
                 else "Choose a number from the displayed list."
             )
         if number is not None and view["state"] in {"offers", "review"}:
+            if market and (test or view.get("test_requested")):
+                if view.get("unit_only"):
+                    return self._ask_for_choice(principal, chat, ident, number, zh)
+                if not view.get("can_rehearse"):
+                    return routing.clarification(message("disabled", view["source"], zh))
+                offer = view["offers"][number - 1]
+                if view["query"]["quantity"] > (offer.get("listed_units") or 20):
+                    return routing.clarification(message("insufficient", "retail", zh))
+                result = action(
+                    self,
+                    principal,
+                    ident,
+                    SiteDecision(
+                        action="test",
+                        conversation_id=chat.id,
+                        version=view["version"],
+                        number=number,
+                        item=Listing.from_offer(offer).identity,
+                        units=view["query"]["quantity"],
+                    ),
+                )
+                return self._result(result, zh)
             if view["demo"]:
                 try:
                     view = action(
@@ -167,6 +256,8 @@ class SiteOffers(ChatReviews):
                         return routing.clarification(message("expired", view["source"], zh))
                     data["focus"] = number
                     view = self.view(principal, chat.id, ident)
+        if market:
+            return self._result(view, zh)
         if view.get("issue") == "busy":
             msg = message("busy", view["source"], zh)
         elif view["state"] == "review":
@@ -212,7 +303,7 @@ class SiteOffers(ChatReviews):
                 WHERE owner=? AND chat=? AND json_extract(data,'$.task_id') IS ?
                 AND json_extract(data,'$.epoch')=?
                 AND json_extract(data,'$.expires')>?
-                AND json_extract(data,'$.source') IN ('woo','mews')
+                AND json_extract(data,'$.source') IN ('woo','mews','market_test')
                 AND json_extract(data,'$.state') IN ('offers','review')
                 AND json_extract(data,'$.reference') IS NULL LIMIT 2""",
                 (owner, chat_id, task_id, stamp(db), iso(self.store.clock())),
@@ -232,8 +323,8 @@ class SiteOffers(ChatReviews):
             """UPDATE site_offer_reviews
             SET data=json_set(data,'$.state',?,'$.version',json_extract(data,'$.version')+1),
                 serial=serial+1
-            WHERE owner=? AND chat=? AND json_extract(data,'$.source') IN ('woo','mews')
-            AND json_extract(data,'$.state') IN ('review','offers')
+            WHERE owner=? AND chat=? AND json_extract(data,'$.source') IN ('woo','mews','market_test','amazon','ebay','shopee')
+            AND json_extract(data,'$.state') IN ('review','offers','handoff')
             AND id<>? AND (? IS NULL OR id=?)""",
             ("declined" if dismiss else "superseded", chat.owner, chat.id, except_id, ident, ident),
         ).rowcount
@@ -272,7 +363,20 @@ class SiteOffers(ChatReviews):
                     )
         return retail.restated_item(query, words) if last.get("site_unclear") else query
 
-    def _lookup(self, query, source, key, principal, chat, lang, unit_only):
+    def _lookup(
+        self,
+        query,
+        source,
+        key,
+        principal,
+        chat,
+        lang,
+        unit_only,
+        *,
+        market=None,
+        direct=None,
+        test=False,
+    ):
         with self.store.connection() as db:
             self.runtime.personal_context.require_owner_transaction(db, principal)
             epoch = stamp(db)
@@ -281,7 +385,22 @@ class SiteOffers(ChatReviews):
         offers = []
         binding = None
         try:
-            offers, binding = self._offers(source, query, lang)
+            if direct:
+                offers = [direct.reference()]
+            elif source in MARKETPLACES and self.market_search.enabled:
+
+                def guard():
+                    self._verify(principal, {"epoch": epoch})
+                    if self.runtime.voice.conversations.entries.get(chat.id) is not chat:
+                        raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+
+                offers = self.market_search.search(
+                    source, market, query, chat.owner + "/" + key, guard
+                )
+            else:
+                offers, binding = self._offers(source, query, lang)
+                if source in MARKETPLACES:
+                    offers = retail.named_market(offers, source, market)
             if offers is None:
                 issue, offers = "busy", []
         except DomainError as exc:
@@ -301,7 +420,10 @@ class SiteOffers(ChatReviews):
             "unit_only": unit_only,
         }
         if source not in DEMO:
-            if source in STAYS:
+            if source in MARKETPLACES:
+                url = search_url(source, market, query) if not direct else None
+                data.update(market=market, test_requested=test)
+            elif source in STAYS:
                 from . import stays
 
                 url = stays.link(source, query)
@@ -342,6 +464,39 @@ class SiteOffers(ChatReviews):
                     self.links.popitem(last=False)
             return self._view(row), None
 
+    @staticmethod
+    def _result(view, zh):
+        return {
+            "kind": "site_search",
+            "mode": "local",
+            "saved": False,
+            "site_review": view,
+            "message": describe(view, zh),
+        }
+
+    def by_link(self, principal, chat, key, item, words, lang):
+        units = routing.requested_units(words)
+        if units is not None and not 1 <= units <= 20:
+            return routing.clarification(
+                "请确认单一数量，最多 20 件。"
+                if lang == "zh"
+                else "Specify a single quantity up to 20."
+            )
+        query = SiteQuery(product=SITES[item.site][0], quantity=units or 1)
+        view, _ = self._lookup(
+            query,
+            item.site,
+            key,
+            principal,
+            chat,
+            lang,
+            units is None,
+            market=item.market,
+            direct=item,
+            test=routing.test_mode(words),
+        )
+        return self._result(view, lang == "zh")
+
     def reply(
         self,
         principal,
@@ -366,12 +521,14 @@ class SiteOffers(ChatReviews):
             if not chat or chat.owner != owner:
                 raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
             if pick := routing.selection(chat, words, voice_turn):
-                return self.choose(principal, chat, pick, lang)
+                return self.choose(principal, chat, pick, lang, test=routing.test_mode(words))
             source = routing.target(chat, words, voice_turn)
             if source not in SITES:
                 return routing.ask("choose", zh)
+            if source == "ebay" and routing.native_ebay(words):
+                return routing.request_sandbox_link(zh)
             query = SiteQuery.model_validate(raw)
-            if source not in DEMO and (
+            if source not in DEMO | MARKETPLACES and (
                 query.test_only or routing.rehearsal(words, chat, voice_turn)
             ):
                 return routing.clarification(message("test", source, zh))
@@ -398,13 +555,34 @@ class SiteOffers(ChatReviews):
                     )
                 unit_only = count is None
                 query = query.model_copy(update={"quantity": count or 1})
-            view, issue = self._lookup(query, source, key, principal, chat, lang, unit_only)
+            market = None
+            if source in MARKETPLACES:
+                named = next(
+                    (
+                        line["text"]
+                        for line in routing.previous(chat, voice_turn)
+                        if routing.explicit_site(line.get("text", "")) == source
+                    ),
+                    words,
+                )
+                market = market_for(source, words if routing.explicit_site(words) else named)
+                if not market:
+                    return routing.clarification(
+                        "这个地区暂时无法核对，请发该站商品页链接。"
+                        if zh
+                        else "Please send a supported regional product link."
+                    )
+            view, issue = self._lookup(
+                query,
+                source,
+                key,
+                principal,
+                chat,
+                lang,
+                unit_only,
+                market=market,
+                test=source in MARKETPLACES and routing.rehearsal(words, chat, voice_turn),
+            )
             if not view:
                 return routing.clarification(message(issue, source, zh))
-        return {
-            "kind": "site_search",
-            "mode": "local",
-            "saved": False,
-            "site_review": view,
-            "message": describe(view, zh),
-        }
+        return self._result(view, zh)

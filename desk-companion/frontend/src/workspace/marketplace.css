@@ -1,0 +1,105 @@
+.market-choice {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+  border: 1px solid var(--device-line, #90a5ac66);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 14px;
+  padding: 14px;
+}
+.market-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.market-copy small {
+  font-size: 0.84em;
+  opacity: 0.82;
+}
+.market-choice[data-picked] {
+  box-shadow: inset 3px 0 currentColor;
+  border-color: currentColor;
+}
+.market-options,
+.market-units,
+.market-receipt-line,
+.market-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.market-options {
+  grid-column: 2/-1;
+}
+.market-options button {
+  margin-inline-start: auto;
+  white-space: normal;
+  min-height: 42px;
+}
+.market-link {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 0.87em;
+  text-underline-offset: 4px;
+  text-decoration-thickness: 1px;
+  color: inherit;
+  min-height: 38px;
+  overflow-wrap: anywhere;
+}
+.market-link:hover {
+  text-decoration: underline;
+}
+.market-receipt-line {
+  justify-content: space-between;
+  padding-block: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.market-units select {
+  min-height: 40px;
+  margin-block: 4px;
+  padding-inline: 8px;
+}
+.market-selected {
+  padding-block: 12px;
+  border-block: 1px solid var(--device-line, #90a5ac66);
+  margin-block: 12px;
+}
+.market-selected > div {
+  margin-top: 5px;
+}
+.market-selected > small {
+  display: block;
+  margin-top: 4px;
+  opacity: 0.82;
+}
+.market-offers p {
+  margin-block: 9px;
+}
+.market-offers .site-actions {
+  margin-top: 14px;
+}
+@container (max-width: 475px) {
+  .market-choice {
+    gap: 6px 9px;
+    grid-template-columns: 22px minmax(0, 1fr);
+    padding: 11px;
+  }
+  .market-choice .site-price {
+    grid-column: 2;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .market-options {
+    grid-column: 1/-1;
+  }
+  .market-options button {
+    margin-inline-start: 0;
+  }
+  .market-link {
+    min-height: 44px;
+  }
+}

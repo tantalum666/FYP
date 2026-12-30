@@ -3,6 +3,21 @@
 from test_shopify_mode_ui import store_page  # noqa: F401
 
 
+def test_official_ebay_sandbox_link_stays_with_ebay(store_page):  # noqa: F811
+    page, _ = store_page
+    page.set_viewport_size({"width": 320, "height": 640})
+    link = "https://sandbox.ebay.com/itm/Example/123456789012"
+    page.get_by_role("textbox", name="向助理发送消息").fill("打开 eBay 官方沙盒 " + link)
+    page.get_by_role("button", name="发送消息", exact=True).click()
+    card = page.get_by_role("region", name="eBay Sandbox")
+    destination = card.get_by_role("link", name="在 eBay 沙盒查看")
+    assert destination.get_attribute("href") == link
+    assert destination.get_attribute("referrerpolicy") == "no-referrer"
+    assert not card.get_by_role("button").count()
+    assert "尚未收到订单回执" in card.inner_text()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def test_old_proposals_do_not_resurrect_cancelled_seller_lookup(store_page):  # noqa: F811
     page, base = store_page
     page.locator("textarea:visible").last.fill(

@@ -106,7 +106,7 @@ def turn(runtime, payload, principal, chat, *, key=None):
             and not payload.attachment_ids and not chat.attachment_ids
             and not payload.selected_commerce_card and not payload.calendar_flight_choice
             and not payload.flight_calendar_requested):
-        directed, reply = site_routing.before_tools(runtime, payload, principal, chat)
+        directed, reply = site_routing.before_tools(runtime, payload, principal, chat, key)
         if directed:
             return reply
     personal = getattr(payload, "personal_control", None)

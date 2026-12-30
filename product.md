@@ -6,9 +6,17 @@ Alice 是 Desk Companion 的个人助理。普通对话承接文字、语音、�
 
 - **接续工作**　[项目约定](AGENTS.md) · [当前目标、工作树和实际版本](handoff.md) · [工作流](workflow.md) · [结果验收](quality-gates.md)。这里定义行为，交接只记本次进度，[决定日志](decision-log.md)解释取舍，[工作日志](work-log.md)和 QA 记录当时证据。
 - **设备和数据**　先看下方 12 月 29 日和 28 日要求。同一常在线服务内按登录、授权期和原单接续。Mac 本机资料、服务资料、模拟器及实体设备分别核对。
-- **个人安排、购物和语音**　依次查 12 月 30 日指定商户、27 日跨任务安排、26 日行程及实时语音、13 日 Shopify 核验和 12 日晚供应商范围。旧商户、旧模型、旧预算和早期设备结论仅适用于原记录。遇到要求变化以用户最新明确指令和本页较新适用章节为准，保留未被取代的细节。
+- **个人安排、购物和语音**　依次查 12 月 30 日商城商品与指定商户、27 日跨任务安排、26 日行程及实时语音、13 日 Shopify 核验和 12 日晚供应商范围。旧商户、旧模型、旧预算和早期设备结论仅适用于原记录。遇到要求变化以用户最新明确指令和本页较新适用章节为准，保留未被取代的细节。
 - **软件规范**　涉及个人 Agent、Muse、Dot、Grok、邮件跟进、购物或旅行时先查[研究总入口](research/personal-agent-research-index.md)的相应章节，保留旧分支上有依据的研究。按改动查[维护职责](desk-companion/docs/software-maintenance.md)、[界面文案](desk-companion/docs/ui-copy.md)、[授权](desk-companion/docs/assistant-permissions.md)、[共享设备](desk-companion/docs/shared-desk.md)、[安排](desk-companion/docs/personal-plans.md)、[购物](desk-companion/docs/shopify-catalog.md)及[航旅](desk-companion/docs/live-flight-agent.md)。
 - **学校与硬件**　[组员资料](planning/2026-09-14/group-2-details.json) · [原件索引](inputs/README.md) · [Pi 运行](desk-companion/docs/pi-application-runtime.md) · [姿态](desk-companion/docs/li-posture-monitor.md)。最新私人提交副本由日常资料目录保管。
+
+## 12 月 30 日 · 商城商品与演练
+
+Amazon、eBay 与 Shopee 从普通对话或对应的公开商品链接进入。按用户指定站点、地区、商品编号、规格和数量选择。索引价与店铺可售性分开核实。未核实运税、库存、新旧或评价时，不能承诺可买或性价比最高。选款、改口、补数量和换页都不授权交易。曾选的方案改变时，旧的确认页失效。
+
+本人可以另选 Zinc 沙盒模拟同一链接。确认页分开显示商品参考、虚构收件信息、独立的模拟金额和费用口径。核对原始订单、授权、扣款与配送。未决只能先查原单。平台测试、独立演练和原商城购买分别验收。原生订单仍按原商城的确认、付款、取消和退款凭证验收。平台条件不足就明确停在哪一步。
+
+[入口及配置](desk-companion/docs/marketplace-checkout.md) · [逐站证据](output/qa/2026-12-30-alice-marketplaces/verification.md)
 
 ## 12 月 30 日 · 指定购物与订房渠道
 

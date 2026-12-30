@@ -8,6 +8,8 @@ from ..flight_booking.itinerary_text import command_words
 from ..flight_booking.shortlist import plain_offer_selection
 
 from .request import DEMO, DEMO_ITEM_TOOL, RETAIL, SITES, STAYS, explicit_site, route, test_mode
+from .marketplace import MARKETPLACES, LINK, EbaySandboxLink, market_for, supplied, merchant_address
+from .market_review import change
 
 _NEW_LOOKUP = re.compile(
     r"查|搜|找|看|比[价價]|另[一個个款件]|真[实實]|\b(?:look|search|find|browse|compare|another|real)\b",
@@ -123,6 +125,22 @@ def selection(chat, words, voice_turn=None):
     if not ref or ref[0] != "site":
         return None
     text = command_words(words).casefold()
+    if previous_turn.get("market_item") and (edit := change(text)):
+        return ref[1], edit
+    if test_mode(text) and re.fullmatch(
+        r"(?:(?:好|就|那|[帮幫]我|[请請]|用|拿|走|[选選]|[买買]|[这這]个|[这這]款|模拟|模擬|[测測][试試]卡?|演[练練示]|付款|下[单單]|支付|[购購][买買]|一遍|一下|吧|[ ,，])+)|(?:use (?:a |the )?test card|test (?:payment|checkout))",
+        text,
+    ):
+        return ref[1], None
+    if test_mode(text):
+        short = re.sub(
+            r"(?:用)?(?:[测測][试試]卡?|模[拟擬]|演[练練])(?:付款|[购購][买買]|下[单單]|支付)?",
+            "",
+            text,
+        ).strip(" ,，")
+        short = re.sub(r"^(?:那就|那|就)?(?:拿|用|把)(?=第)", "选", short)
+        if short and (position := plain_offer_selection(short)):
+            return ref[1], position
     if comparison := price_action(text):
         return ref[1], comparison
     if re.search(r"[不没沒]|取消|重新|还是|還是|或者|\b(?:no|not|or|cancel)\b", text):
@@ -256,10 +274,68 @@ def ask(source, zh):
     )
 
 
-def before_tools(runtime, payload, principal, chat):
+def native_ebay(words):
+    return bool(
+        re.search(
+            r"e[ -]?bay\s*(?:的?\s*官方\s*)?(?:原生)?沙盒|e[ -]?bay(?:'s)?\s+(?:official\s+)?sandbox|官方沙盒.{0,6}e[ -]?bay",
+            LINK.sub("", words),
+            re.I,
+        )
+    )
+
+
+def request_sandbox_link(zh):
+    return clarification(
+        "请发 eBay 官方沙盒的商品链接。沙盒商品和正常在售商品分开核对。"
+        if zh
+        else "Send an eBay Sandbox item link. Test listings stay separate from live eBay products."
+    )
+
+
+def before_tools(runtime, payload, principal, chat, key=None):
     """Never let the old catalogue, an earlier selection or a price alert consume a site request."""
+    direct = supplied(payload.message) if key else None
+    if not direct and merchant_address(payload.message):
+        runtime.site_offers.supersede(principal, chat)
+        return True, clarification(
+            "请发一个去掉跟踪和登录参数的商品链接，或直接告诉我商城和商品名称。"
+            if payload.language == "zh"
+            else "Send a clean item link without tracking or login details, or name the store and item."
+        )
+    sandbox = isinstance(direct, EbaySandboxLink)
+    if not sandbox and native_ebay(payload.message):
+        runtime.site_offers.supersede(principal, chat)
+        return True, request_sandbox_link(payload.language == "zh")
+    if direct:
+        outside = LINK.sub("", payload.message)
+        if market_for(direct.site, outside, fallback=direct.market) != direct.market:
+            runtime.site_offers.supersede(principal, chat)
+            return True, clarification(
+                "你指定的商城地区与链接不一致。请确认是哪个站，或发对应的商品链接。"
+                if payload.language == "zh"
+                else "The store region and link don't match. Please confirm the market or send its product link."
+            )
+        explicit_browse = re.search(
+            r"查[一看价價]|核[实實对對]|[价價][格钱錢]|打开|打開|[浏瀏][览覽]|[读讀]|[库庫]存|\b(?:price|stock|check|read|browse|open)\b",
+            outside,
+            re.I,
+        )
+        if sandbox or test_mode(outside) or not LINK.search(payload.message) or not explicit_browse:
+            requested = explicit_site(outside)
+            if (
+                requested
+                and requested != direct.site
+                or re.search(r"不[要用]|[别別]|取消|不要下单|don't|do not", outside, re.I)
+            ):
+                runtime.site_offers.supersede(principal, chat)
+                return True, ask("choose", payload.language == "zh")
+            return True, runtime.site_offers.by_link(
+                principal, chat, key, direct, outside, payload.language
+            )
     if pick := selection(chat, payload.message):
-        return True, runtime.site_offers.choose(principal, chat, pick, payload.language)
+        return True, runtime.site_offers.choose(
+            principal, chat, pick, payload.language, test=test_mode(payload.message)
+        )
     if revise_pending(runtime, principal, chat, payload.message):
         return True, clarification(
             "已关闭刚才的测试报价，没有提交订单。"
@@ -275,7 +351,7 @@ def before_tools(runtime, payload, principal, chat):
         runtime.site_offers.supersede(principal, chat)
     if source == "choose":
         return True, ask(source, zh)
-    if source not in DEMO and rehearsal(payload.message, chat):
+    if source not in DEMO | MARKETPLACES and rehearsal(payload.message, chat):
         return True, clarification(
             (
                 f"{SITES[source][0]} 的正式页面不能用来模拟付款。"
@@ -312,7 +388,13 @@ def constrain(context, chat):
     if not any(t["name"] == "merchant_search" for t in context["tools"]):
         return " No approved site lookup is available here. Do not claim to have searched, booked or paid."
     # No external marketplace details should be drawn from private accounts or prior unrelated tasks.
-    if source in RETAIL:
+    if source in MARKETPLACES:
+        purpose = (
+            "Use merchant_search to find public items on the specified marketplace. Keep the product name, brand, model, "
+            "color, size or capacity and quantity. Include no URLs, private data or delivery addresses. Test orders use "
+            "an independent Zinc review for the chosen link. Never change stores or use the default checkout."
+        )
+    elif source in RETAIL:
         purpose = "Use product keywords, size, color and quantity. Do not infer a different item."
     elif source == "mews":
         purpose = "Only a synthetic Mews demo room is available. Use checkin, checkout, adults only. Do not ask for a city."
@@ -357,6 +439,8 @@ def _unclear_shop(chat, words, voice_turn):
 
 def refusal(chat, tool, words, voice_turn=None):
     if tool not in DIRECTED_TOOLS | BROWSE | {"merchant_search"}:
+        return None
+    if tool == "merchant_search" and selection(chat, words, voice_turn):
         return None
     source = target(chat, words, voice_turn)
     if source == "choose" or (

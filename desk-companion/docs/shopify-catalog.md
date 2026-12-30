@@ -2,6 +2,8 @@
 
 ## 30 December · Seller choice
 
+For Amazon, eBay and Shopee, [marketplace review](marketplace-checkout.md) keeps the original listing identity. A Zinc rehearsal must be selected and confirmed separately. Its authorization never belongs to Shopify.
+
 Shopify remains the default for a new search. The owner can name another website or explicitly exclude Shopify. [Other merchants](other-merchants.md) use separate listing evidence and checkout. No product, cart or authorization crosses from a seller listing to a development store.
 
 ## 29 December · Choosing an item and checking it again
