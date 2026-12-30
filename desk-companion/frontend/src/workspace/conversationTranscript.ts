@@ -16,6 +16,7 @@ export type ConversationTurn = {
   jobId?: string;
   historyId?: string;
   browserProposal?: string;
+  siteReview?: { id: string; chat: string };
   hotelReview?: { id: string; chat: string };
   tripPlan?: import("./TripPlan").TravelPlan;
   personalPlan?: import("./personalPlan").PersonalPlan;

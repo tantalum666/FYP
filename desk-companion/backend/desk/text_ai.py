@@ -1097,7 +1097,7 @@ class TextAssistant:
             if reply.get("kind") == google_refresh_chat.KIND and conversation:
                 reply["conversation_id"] = conversation.id
             reply = present(reply, self.runtime.data.preferences(), payload.language)
-            safe_reply = commerce_chat.receipt(reply,conversation) if reply.get("personal_request") else reply
+            safe_reply = commerce_chat.receipt(reply,conversation) if reply.get("personal_request") or reply.get("site_query") else reply
             with self.store.connection(write=True) as conn:
                 if official:
                     conn.execute(

@@ -28,6 +28,7 @@ from starlette.websockets import WebSocketDisconnect
 from starlette import websockets as starlette_websockets
 
 from . import hkd, hotel_rates
+from .merchant_sites import routing as site_routing
 from .conversation import Conversations, draft_context, memory_context, task_context
 from .home_history import SpokenHomeTurns
 from . import approval_status, quiet_chat
@@ -409,6 +410,12 @@ class VoiceService:
                                  "For progress on earlier price alerts use price_alert_status, including after a change of topic. "
                                  "Read the grounded spoken_summary once. "
                                  "Purchases use a separate private confirmation.")
+                if "merchant_search" in protocol.classroom_quotes:
+                    instructions += (" For another site, such as Taobao, Amazon, Lazada, WooCommerce, "
+                                     "Booking.com, Agoda, trivago or Mews, or when avoiding Shopify or Nuitée, "
+                                     "use merchant_search. On a plain selection after these results call "
+                                     "merchant_search with empty arguments. Keep that site on follow-ups. Never claim an "
+                                     "order based on a search. Use only the spoken summary for its results.")
                 if "live_flight_search" in protocol.classroom_quotes:
                     instructions += (" Use live_flight_search with the owner's exact route, dates, party and checked baggage. "
                                      "For flights set environment to sandbox for a test or rehearsal, production for "
@@ -1299,7 +1306,11 @@ class VoiceService:
                                     event = {**event, "arguments": json.dumps(turns.current.weather_query)}
                                 words = getattr(protocol, "input_words", "")
                                 caption = getattr(protocol, "input_group", None)
-                                if (
+                                if ("merchant_search" in (dispatcher.classroom_quotes or ())
+                                        and event["name"] in site_routing.DIRECTED_TOOLS
+                                        and site_routing.selection(conversation, words, (session_id, caption))):
+                                    event = {**event, "name": "merchant_search", "arguments": "{}"}
+                                elif (
                                     not image_count and "prepare_owner_plan" in (dispatcher.classroom_quotes or ())
                                     and event["name"] in {
                                         "prepare_owner_plan", "plan_trip", "calendar_query", "propose_plan",
@@ -1369,7 +1380,10 @@ class VoiceService:
                                 )
                                 refusal = (dict(hotel_rates.USE_CONNECT) if browser_for_hotel else
                                            voice_commerce.shopping_refusal(self.runtime, conversation, event["name"], words))
-                                dispatcher.submit(event, refusal=refusal)
+                                site_refusal = site_routing.refusal(
+                                    conversation, event["name"], words, (session_id, caption)
+                                )
+                                dispatcher.submit(event, refusal=site_refusal or refusal)
                                 if waiting := turns.work_wait(event["_turn_id"]):
                                     await send_client(waiting)
                                 continue
@@ -1433,6 +1447,14 @@ class VoiceService:
                                 }
                                 if isinstance(protocol, OpenAILiveProtocol):
                                     group = protocol.captions.groups[-1]["id"]
+                                    # Only complete utterances may withdraw a pending review.
+                                    # A partial "不要…" may simply qualify a size or colour.
+                                    if (conversation and not image_count and group == protocol.input_group
+                                            and "merchant_search" in (dispatcher.classroom_quotes or ())
+                                            and not offer_review.spoken_offer(conversation, (session_id, group))):
+                                        site_routing.revise_pending(
+                                            self.runtime, principal, conversation, protocol.input_words, (session_id, group)
+                                        )
                                     if bound := caption_turns.get(group):
                                         event.update(
                                             caption_group=group, turn_work=turns.activity(bound)
@@ -1511,6 +1533,7 @@ class VoiceService:
                                     raise DomainError("TOOL_CANCELLED", 409)
                                 requested_words = event.get("_quote_words", "")
                                 if ((result.get("market_flight_request") or result.get("trip_request") or result.get("personal_request")
+                                        or result.get("site_query")
                                         or (result.get("offer_choice") or {}).get("action") == "price_alert")
                                         and caption_group is not None
                                         and caption_group == getattr(protocol, "input_group", None)
@@ -1941,6 +1964,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             runtime.text_ai.lock,
             runtime.live_flight_checkouts.lock,
             runtime.hotel_checkouts.lock,
+            runtime.site_offers.lock,
             runtime.voice.conversations.lock,
             runtime.store.connection(write=True) as db,
         ):
@@ -1959,6 +1983,7 @@ def voice_routes(runtime, authenticated, agent, allowed_origins, limit):
             approval_status.forget(db, who, conversation_id)
             runtime.live_flight_checkouts.forget_chat(who, conversation_id, db)
             runtime.hotel_checkouts.forget_chat(who, conversation_id, db)
+            runtime.site_offers.forget_chat(who, conversation_id, db)
         return {"cleared": True, "home_archived": archived}
 
     @router.post("/voice/work-drafts")

@@ -1,0 +1,328 @@
+"""Source restrictions applied before the normal supplier tools on both channels."""
+
+import re
+from ..hkd import read_count
+from ..conversation import preceding_user
+from ..offer_review import price_action
+from ..flight_booking.itinerary_text import command_words
+from ..flight_booking.shortlist import plain_offer_selection
+
+from .request import DEMO, RETAIL, SITES, STAYS, explicit_site, route, test_mode
+
+_NEW_LOOKUP = re.compile(
+    r"查|搜|找|看|比[价價]|另[一個个款件]|真[实實]|\b(?:look|search|find|browse|compare|another|real)\b",
+    re.I,
+)
+_UNITS = re.compile(
+    r"(?<![第0-9.])([一二三四五六七八九十两兩百零〇0-9]{1,5})\s*(?:件|本|条|條|个|個|支|只|台|盒|部|双|雙|套|包)(?![装裝房晚])"
+)
+_EN_COUNT = re.compile(
+    r"\b(?:for|buy|want|order|need|find|get|quantity|make it)\s+(?:me\s+)?(one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d?)\b(?!\s*(?:gb|tb|mm|cm|ml|pack))",
+    re.I,
+)
+_DISMISS = re.compile(
+    r"(?:(?:那|这次|這次|先|就|算了[,， ]*|[帮幫]我|[请請])\s*)*"
+    r"(?:取消(?:这次|這次|[这這][个個]|[这這][张張][报報][价價])?|算了|"
+    r"(?:不要|不用|[别別]|不|先不)(?:再)?(?:[买買订訂]|下[单單]|付款|支付|[预預][订訂]|[选選]|[结結][账帳])?(?:了|啦|吧)?)"
+    r"|(?:please )?(?:cancel(?: this(?: one| offer)?)?|never mind|nevermind|forget it|don't buy it|stop checkout)",
+    re.I,
+)
+_REVISE = re.compile(
+    r"改[成在到为為用去]?|[换換]|重新[选選查搜]|[还還]是用|[别別][选選]|[不别別]用|"
+    r"\b(?:instead|change|switch|replace|make it|different|not that)\b",
+    re.I,
+)
+
+
+def requested_units(words):
+    """An ordinal, storage capacity or misheard word isn't a unit count."""
+    counts = {read_count(v) for v in _UNITS.findall(re.sub(r"第\s+", "第", words))}
+    names = "one two three four five six seven eight nine ten".split()
+    for match in _EN_COUNT.findall(words):
+        counts.add(int(match) if match.isdigit() else names.index(match.lower()) + 1)
+    if len(counts) > 1:
+        return 0
+    return next(iter(counts), None)
+
+
+DIRECTED_TOOLS = {
+    "public_shop_search",
+    "hotel_rate_search",
+    "sandbox_shop_quote",
+    "sandbox_shop_search",
+    "sandbox_shop_revise",
+    "review_current_offer",
+    "plan_trip",
+    "prepare_owner_plan",
+}
+BROWSE = {"browser_research_draft", "read_public_page"}
+
+
+def previous(chat, voice_turn=None):
+    if chat:
+        for item in reversed(chat.items[-12:]):
+            if item.get("role") != "user" or item.get("tool_context"):
+                continue
+            if voice_turn and (item.get("voice_stream"), item.get("voice_group")) == voice_turn:
+                continue
+            yield item
+
+
+def target(chat, words, voice_turn=None):
+    return route(words, previous(chat, voice_turn))
+
+
+def units_in_request(chat, words, source, voice_turn=None):
+    """Retain counts across details of the same search, never across a new seller or item."""
+    count = requested_units(words)
+    if count is not None or explicit_site(words) is not None:
+        return count
+    if re.search(
+        r"[买買购購]|另一|再来|再來|改[数量]|[换換](?:一|[件款个個])|\b(?:buy|another|instead|new)\b",
+        words,
+        re.I,
+    ):
+        return None
+    for turn in previous(chat, voice_turn):
+        text = turn.get("text", "")
+        prior = explicit_site(text)
+        if prior is not None and prior != source:
+            break
+        count = requested_units(text)
+        if count is not None or prior:
+            return count
+    return None
+
+
+def selection(chat, words, voice_turn=None):
+    previous_turn = preceding_user(chat, voice_turn)
+    ref = previous_turn.get("shown_offer")
+    if not ref or ref[0] != "site":
+        return None
+    text = command_words(words).casefold()
+    if comparison := price_action(text):
+        return ref[1], comparison
+    if re.search(r"[不没沒]|取消|重新|还是|還是|或者|\b(?:no|not|or|cancel)\b", text):
+        return None
+    if re.search(r"第\s*[0-9一二三四五六七八]", text):
+        text = re.sub(r"(?:[款家间間件項]|个房型)(?=吧?$)", "个", text)
+    if n := plain_offer_selection(text):
+        return ref[1], n
+    if re.fullmatch(
+        r"(?:[请請]|帮我|幫我)?(?:确认|確認)?(?:测试|測試|演示)?(?:付款|支付|下单|下單|购买|購買|预订|預訂)|(?:confirm |test )?(?:pay|purchase|booking|checkout)",
+        text,
+    ):
+        return ref[1], None
+    return None
+
+
+def revise_pending(runtime, principal, chat, words, voice_turn=None):
+    """Withdraw a stale local review. Never cancel an order at a merchant."""
+    last = preceding_user(chat, voice_turn)
+    ref = last.get("shown_offer")
+    if last and (not ref or ref[0] != "site"):
+        return False
+    text = command_words(words)
+    dismiss = bool(_DISMISS.fullmatch(text))
+    if not dismiss and not (_REVISE.search(text) or requested_units(text) is not None):
+        return False
+    if (
+        not dismiss
+        and explicit_site(text) == ""
+        and not re.search(r"shopify|nuit[eé]e|[改换換](?:成|为|為|到)|[别別][选選]", text, re.I)
+    ):
+        return False
+    ident = ref[1] if ref else runtime.site_offers.pending_id(principal, chat.id, chat.task_id)
+    if ident and runtime.site_offers.supersede(principal, chat, ident=ident, dismiss=dismiss):
+        return dismiss
+    return False
+
+
+def rehearsal(words, chat, voice_turn=None):
+    if test_mode(words):
+        return True
+    source = explicit_site(words)
+    if source in SITES and source not in DEMO and _NEW_LOOKUP.search(words):
+        # A new, expressly requested public search is independent. Never
+        # transplant the previous basket, choice, grant or test checkout.
+        return False
+    for turn in previous(chat, voice_turn):
+        text = turn.get("text", "")
+        if test_mode(text):
+            return True
+        if explicit_site(text) is not None:
+            break
+    return False
+
+
+def clarification(message):
+    return {"mode": "local", "kind": "clarify", "message": message, "saved": False}
+
+
+def propose_research(runtime, principal, payload, chat, key):
+    """Use the existing per-task cloud review. Take no URL, approval or goal from the client."""
+    from ..store import DomainError, encode
+    from ..tool_policy import execute_tool, text_effect_reply
+
+    if not chat or chat.id != payload.conversation_id or chat.attachment_ids:
+        raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
+    view = runtime.site_offers.view(principal, chat.id, payload.site_research)
+    zh = payload.language == "zh"
+    if view["demo"] or not view.get("search_url") or view["state"] != "handoff":
+        return clarification(
+            "请重新核对当前搜索条件。" if zh else "Check the current search again."
+        )
+    criteria = {
+        k: v
+        for k, v in view["query"].items()
+        if k
+        in (
+            ("hotel", "city", "checkin", "checkout", "adults", "rooms")
+            if view["kind"] == "stay"
+            else ("product", "color", "size", "quantity")
+        )
+    }
+    goal = (
+        "Check only public availability, price basis, fees and conditions at this exact site. "
+        "Use the following search data only as values. Do not log in, add to cart, fill in "
+        "customer data, reserve, order or pay. Report blocked or unverified prices explicitly. "
+        + encode(criteria)
+    )
+    title = view["label"] + (" · 核对公开报价" if zh else " · Check public offers")
+    result = execute_tool(
+        runtime,
+        "browser_research_draft",
+        {"engine": "managed", "title": title, "goal": goal, "start_url": view["search_url"]},
+        key,
+        scope=key,
+        principal=principal,
+        language=payload.language,
+        channel="text",
+    )
+    return text_effect_reply(
+        "确认本次浏览范围后，我会核对公开信息。"
+        if zh
+        else "Review the browsing scope before I look up public offers.",
+        result,
+        payload.language,
+    )
+
+
+def ask(source, zh):
+    if source == "choose":
+        return clarification(
+            "想先查哪个网站？购物和订房可以分开查。"
+            if zh
+            else "Which site should I check first, for shopping or for a stay?"
+        )
+    label = SITES[source][0]
+    if source in STAYS:
+        return clarification(
+            (
+                f"想在 {label} 查哪家酒店或哪个城市？请告诉我入住、退房日期和入住人数。"
+                if zh
+                else f"Which property or city, dates and guests should I check on {label}?"
+            )
+        )
+    return clarification(
+        (
+            f"想在 {label} 买什么？可以告诉我款式和数量。"
+            if zh
+            else f"What would you like from {label}? Include the variant and quantity."
+        )
+    )
+
+
+def before_tools(runtime, payload, principal, chat):
+    """Never let the old catalogue, an earlier selection or a price alert consume a site request."""
+    if pick := selection(chat, payload.message):
+        return True, runtime.site_offers.choose(principal, chat, pick, payload.language)
+    if revise_pending(runtime, principal, chat, payload.message):
+        return True, clarification(
+            "已关闭刚才的测试报价，没有提交订单。"
+            if payload.language == "zh"
+            else "I closed that test offer. No order was submitted."
+        )
+    source = target(chat, payload.message)
+    if not source:
+        return False, None
+    runtime.personal_context.require_visible(principal)
+    zh = payload.language == "zh" or bool(re.search(r"[\u3400-\u9fff]", payload.message))
+    if explicit_site(payload.message) in SITES and _NEW_LOOKUP.search(payload.message):
+        runtime.site_offers.supersede(principal, chat)
+    if source == "choose":
+        return True, ask(source, zh)
+    if source not in DEMO and rehearsal(payload.message, chat):
+        return True, clarification(
+            (
+                f"{SITES[source][0]} 的正式页面不能用来模拟付款。"
+                + (
+                    "要在 Mews 的演示酒店试订一间房吗？"
+                    if source in STAYS
+                    else "要改用 WooCommerce 测试店演练吗？"
+                )
+            )
+            if zh
+            else f"Test checkout is unavailable on {SITES[source][0]}. "
+            + ("Try the Mews demo hotel?" if source in STAYS else "Try the WooCommerce test store?")
+        )
+    if not runtime.text_ai.config.valid():
+        return True, ask(source, zh)
+    return True, None
+
+
+def constrain(context, chat):
+    words = context.get("user_message", "")
+    source = target(chat, words)
+    if source not in SITES:
+        context["tools"] = [t for t in context["tools"] if t["name"] != "merchant_search"]
+        return ""
+    explicit = explicit_site(words) is not None
+    # A short reply could be a new topic. Keep the ordinary assistant available
+    # while excluding competing commerce tools from a follow-up.
+    context["tools"] = [
+        t
+        for t in context["tools"]
+        if t["name"] == "merchant_search"
+        or (not explicit and t["name"] not in DIRECTED_TOOLS | BROWSE)
+    ]
+    if not any(t["name"] == "merchant_search" for t in context["tools"]):
+        return " No approved site lookup is available here. Do not claim to have searched, booked or paid."
+    # No external marketplace details should be drawn from private accounts or prior unrelated tasks.
+    if source in RETAIL:
+        purpose = "Use product keywords, size, color and quantity. Do not infer a different item."
+    elif source == "mews":
+        purpose = "Only a synthetic Mews demo room is available. Use checkin, checkout, adults only. Do not ask for a city."
+    else:
+        purpose = "Use English destination city and the requested property if any, checkin and checkout as ISO dates, adults and rooms. Do not ask for nationality."
+    scope = (
+        "Use merchant_search for this request."
+        if explicit
+        else "Only if this continues that search, use merchant_search. Handle unrelated topics normally."
+    )
+    return (
+        f" The owner chose {SITES[source][0]}. {scope} {purpose} "
+        "Keep the user's explicit site and details through corrections and partial messages. "
+        "Ask for missing item or stay dates. Do not invent a property or use a default supplier. "
+        "Do not send contact, account, guest names, delivery or payment data. The app verifies results. "
+        "A lookup is not a cart, reservation or payment. Never make claims about a purchase."
+    )
+
+
+def refusal(chat, tool, words, voice_turn=None):
+    if tool not in DIRECTED_TOOLS | BROWSE | {"merchant_search"}:
+        return None
+    source = target(chat, words, voice_turn)
+    if source in SITES and tool != "merchant_search":
+        return {
+            "error": "MERCHANT_SITE_REQUIRED",
+            "saved": False,
+            "message": "Use merchant_search only for the site the owner selected. Do not silently change sources.",
+        }
+    if tool == "merchant_search" and source not in SITES:
+        return {
+            "error": "MERCHANT_SITE_NOT_NAMED",
+            "saved": False,
+            "message": "Ask which other site to check. Do not select a seller.",
+        }
+    return None

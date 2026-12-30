@@ -62,7 +62,7 @@ class HomeHistory:
         flight = reply.get("live_flight_checkout") or {}
         shop = reply.get("shopping_order") if reply.get("kind") == "shopping_order" else None
         quote = (
-            reply.get("kind") in {"real_shop_catalog","trip_plan","personal_plan"}
+            reply.get("kind") in {"real_shop_catalog","trip_plan","personal_plan","site_search"}
             or bool(shop and shop.get("id"))
             or (reply.get("kind") == "live_flight_checkout" and not flight.get("receipt")
                 and flight.get("state") in {
@@ -121,6 +121,7 @@ class HomeHistory:
             turn_work=turn_work,
             browser_proposal=proposal.get("id") if browser else None,
             hotel_review=(reply.get("hotel_checkout") or {}).get("id"),
+            site_review=(reply.get("site_review") or {}).get("id"),
             flight_review=flight.get("id") if quote and flight.get("market") else None,
             shop_review=shop.get("id") if shop else None,
             trip_review=(reply.get("trip_plan") or {}).get("id"),
@@ -143,6 +144,7 @@ class HomeHistory:
         turn_work=None,
         browser_proposal=None,
         hotel_review=None,
+        site_review=None,
         flight_review=None,
         shop_review=None,
         trip_review=None,
@@ -167,8 +169,8 @@ class HomeHistory:
                 or self.store.settings(db)["hide_private"]
             ):
                 return None
-            ref = personal_review or trip_review or browser_proposal or hotel_review or flight_review or shop_review
-            kind = ("personal_plan" if personal_review else "trip_plan" if trip_review else "browser_research" if browser_proposal else "hotel_checkout" if hotel_review
+            ref = site_review or personal_review or trip_review or browser_proposal or hotel_review or flight_review or shop_review
+            kind = ("site_search" if site_review else "personal_plan" if personal_review else "trip_plan" if trip_review else "browser_research" if browser_proposal else "hotel_checkout" if hotel_review
                     else "live_flight_checkout" if flight_review else "shopping_order" if shop_review else None)
             thread = state["thread"]
             ids = [fingerprint(["home", key, role]) for role in ("user", "assistant")]
@@ -258,7 +260,8 @@ class HomeHistory:
             owner = sha256(principal["session"].encode()).hexdigest()
             rows = db.execute(
                 """SELECT m.id,m.role,m.content AS body,m.created_at AS at,m.proposal_id,m.proposal_kind,
-                          a.work,j.id AS job_id,h.chat AS hotel_chat,f.chat AS flight_chat,s.chat AS shop_chat
+                          a.work,j.id AS job_id,h.chat AS hotel_chat,f.chat AS flight_chat,s.chat AS shop_chat,
+                          site.chat AS site_chat
                    FROM conversation_messages m LEFT JOIN home_turn_activity a ON a.message_id=m.id
                    LEFT JOIN operations op ON m.proposal_kind='browser_research'
                         AND op.id='browser-research/prepare/' || m.proposal_id
@@ -266,6 +269,10 @@ class HomeHistory:
                         AND json_extract(j.request,'$.session_hash')=?
                    LEFT JOIN sandbox_hotel_checkouts h ON m.proposal_kind='hotel_checkout'
                         AND h.id=m.proposal_id AND h.owner=? AND h.chat!=''
+                   LEFT JOIN site_offer_reviews site ON m.proposal_kind='site_search'
+                        AND site.id=m.proposal_id AND site.owner=? AND site.chat!=''
+                        AND json_extract(site.data,'$.task_id') IS NULL
+                        AND json_extract(site.data,'$.epoch')=(SELECT epoch FROM personal_settings WHERE id=1)
                    LEFT JOIN live_flight_checkouts f ON m.proposal_kind='live_flight_checkout'
                         AND f.id=m.proposal_id AND f.owner=? AND f.chat!=''
                         AND json_extract(f.data,'$.active')=1 AND json_extract(f.data,'$.task_id') IS NULL
@@ -275,7 +282,7 @@ class HomeHistory:
                    WHERE m.conversation_id=? AND (? IS NULL OR m.rowid <
                      (SELECT rowid FROM conversation_messages WHERE conversation_id=? AND id=?))
                    ORDER BY m.rowid DESC LIMIT 41""",
-                (owner, owner, owner, owner, thread, before, thread, before),
+                (owner, owner, owner, owner, owner, thread, before, thread, before),
             ).fetchall()
         turns = []
         for raw in reversed(rows[:40]):
@@ -285,10 +292,13 @@ class HomeHistory:
             ref = row.pop("proposal_id")
             kind = row.pop("proposal_kind")
             hotel_chat = row.pop("hotel_chat")
+            site_chat = row.pop("site_chat")
             flight_chat = row.pop("flight_chat")
             shop_chat = row.pop("shop_chat")
             if ref and kind == "browser_research":
                 row["browserProposal"] = ref
+            elif ref and site_chat and kind == "site_search":
+                row["siteReview"] = {"id": ref, "chat": site_chat}
             elif ref and hotel_chat and kind == "hotel_checkout":
                 row["hotelReview"] = {"id": ref, "chat": hotel_chat}
             elif ref and flight_chat and kind == "live_flight_checkout":
@@ -474,12 +484,13 @@ class SpokenHomeTurns:
             for group in self.changed:
                 self.groups.pop(group, None)
             self.changed.clear()
-        elif event["type"] in {"hotel_checkout", "flight_checkout", "shopping_checkout", "trip_plan", "personal_plan"}:
+        elif event["type"] in {"site_review", "hotel_checkout", "flight_checkout", "shopping_checkout", "trip_plan", "personal_plan"}:
             group = event.get("caption_group")
             source, reference = {
                 "personal_plan": ("personal_plan","personal_review"),
                 "trip_plan": ("trip_plan","trip_review"),
                 "hotel_checkout": ("hotel_checkout", "hotel_review"),
+                "site_review": ("site_review", "site_review"),
                 "flight_checkout": ("live_flight_checkout", "flight_review"),
                 "shopping_checkout": ("shopping_order", "shop_review"),
             }[event["type"]]
@@ -520,11 +531,12 @@ class SpokenHomeTurns:
                         self.language,
                         spoken=True,
                         hotel_review=pair.get("hotel_review"),
+                        site_review=pair.get("site_review"),
                         flight_review=pair.get("flight_review"),
                         shop_review=pair.get("shop_review"),
                         trip_review=pair.get("trip_review"),
                         personal_review=pair.get("personal_review"),
-                        display_only=bool(pair.get("personal_review")),
+                        display_only=bool(pair.get("personal_review") or pair.get("site_review")),
                         turn_work=event.get("turn_work")
                         if group == event.get("caption_group")
                         else None,

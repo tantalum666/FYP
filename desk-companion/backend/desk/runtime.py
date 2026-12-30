@@ -160,6 +160,8 @@ class Runtime:
         self.shop_orders = ShopOrders(self)
         from .shopify_catalogue import ShopCatalogue
         self.shop_catalogue = ShopCatalogue(self)
+        from .merchant_sites.service import SiteOffers
+        self.site_offers = SiteOffers(self)
         self.store.operation_guard = self.agent_runs.guard_operation
         self.mailbox = MailboxService(self)
         self.mail_followups = MailFollowups(self)

@@ -7,6 +7,7 @@ from .store import DomainError
 from .trip_planning.brief import TripRequest
 from .trip_planning.service import previous_id
 from .commerce_review import language_for
+from .merchant_sites import routing as site_routing
 from .flight_booking import calendar_handoff, issued_calendar, preferences
 from .flight_booking import conversation as flights
 from .flight_booking import shortlist
@@ -53,6 +54,10 @@ def can_resume(runtime, principal, payload):
         principal, payload.conversation_id, None, payload.task_id
     ):
         return True
+    if not payload.flight_review and runtime.site_offers.pending_id(
+        principal, payload.conversation_id, payload.task_id
+    ):
+        return True
     return runtime.flight_bookings.can_resume(
         principal, payload.conversation_id, payload.flight_review, payload.task_id
     ) or (
@@ -66,7 +71,7 @@ def can_resume(runtime, principal, payload):
 def form_input(payload):
     return any(getattr(payload, field, None) is not None for field in (
         "trip_control", "personal_control",
-        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query", "price_watch_review"
+        "basket_edit_target", "basket_change", "classroom_query", "repeat_shop", "catalogue_filter", "public_shop_query", "price_watch_review", "site_research"
     ))
 
 
@@ -74,7 +79,7 @@ def validate_form(runtime, payload, principal):
     if not principal or principal.get("kind") != "owner":
         raise DomainError("OWNER_SIGN_IN_REQUIRED", 403)
     runtime.personal_context.require_visible(principal)
-    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review, payload.trip_control, payload.personal_control)
+    selections = (payload.classroom_query, payload.repeat_shop, payload.basket_edit_target, payload.catalogue_filter, payload.public_shop_query,payload.price_watch_review, payload.trip_control, payload.personal_control, payload.site_research)
     if (sum(value is not None for value in selections) != 1
         or payload.shopping_review or payload.flight_review or payload.attachment_ids
         or payload.selected_commerce_card or payload.calendar_flight_choice or payload.flight_calendar_requested
@@ -95,6 +100,15 @@ def validate_form(runtime, payload, principal):
 
 def turn(runtime, payload, principal, chat, *, key=None):
     from .personal_plans.brief import Brief
+    if getattr(payload,"site_research",None):
+        return site_routing.propose_research(runtime, principal, payload, chat, key)
+    if (chat and principal and principal.get("kind") == "owner" and not form_input(payload)
+            and not payload.attachment_ids and not chat.attachment_ids
+            and not payload.selected_commerce_card and not payload.calendar_flight_choice
+            and not payload.flight_calendar_requested):
+        directed, reply = site_routing.before_tools(runtime, payload, principal, chat)
+        if directed:
+            return reply
     personal = getattr(payload, "personal_control", None)
     if personal and (not chat or chat.id != payload.conversation_id or chat.attachment_ids):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
@@ -324,6 +338,10 @@ def turn(runtime, payload, principal, chat, *, key=None):
 
 
 def receipt(reply, chat):
+    if chat and (reply.get("site_query") or reply.get("site_review")):
+        return {"kind": "site_search", "mode": "local", "saved": False,
+                "site_id": (reply.get("site_review") or {}).get("id"),
+                "site_scope": {"login": chat.owner, "chat": chat.id, "task": chat.task_id}}
     if chat and (reply.get("personal_plan") or reply.get("schedule_options") or reply.get("personal_request")):
         # A retry during preparation must not repeat lookups or persist private arguments.
         return {"kind":"personal_plan","mode":"local","saved":False,
@@ -355,7 +373,7 @@ def receipt(reply, chat):
 
 
 def replay_scope(runtime, cached, principal, payload):
-    if cached and (scope := cached.get("trip_scope") or cached.get("personal_scope")):
+    if cached and (scope := cached.get("trip_scope") or cached.get("personal_scope") or cached.get("site_scope")):
         runtime.personal_context.require_visible(principal)
         if (scope["login"]!=runtime.voice.conversations.owner(principal)
                 or scope["task"]!=payload.task_id or payload.conversation_id not in (None,scope["chat"])):
@@ -391,6 +409,12 @@ def replay_scope(runtime, cached, principal, payload):
 
 
 def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_event=None):
+    if reply.get("site_query") or reply.get("site_scope"):
+        return runtime.site_offers.reply(
+            principal, chat, key, reply.get("site_query"), payload.message,
+            language_for(payload.message, payload.language), cached=cached,
+            reference=reply.get("site_id"), scope=reply.get("site_scope"),
+        )
     if reply.get("personal_request") or reply.get("personal_scope"):
         from .personal_plans.brief import Brief
         if not chat or chat.task_id != payload.task_id or payload.attachment_ids:
@@ -603,7 +627,7 @@ def present(runtime, reply, key, principal, chat, payload, *, cached=False, on_e
 
 
 def tool_available(runtime, name, *, scoped, principal=None, chat=None):
-    if name in {"plan_trip", "prepare_owner_plan"}:
+    if name in {"plan_trip", "prepare_owner_plan", "merchant_search"}:
         return bool(scoped and principal and principal.get("kind") == "owner" and chat
                     and runtime.personal_context.visible(principal))
     if name == "price_alert_status":
@@ -639,6 +663,9 @@ def revisiting_shortlist(context):
 
 def context_instructions(runtime, principal, chat, context, *, test_selection=False, edit_target=None):
     message = context.get("user_message", "")
+    if not edit_target and not test_selection:
+        if instructions := site_routing.constrain(context, chat):
+            return instructions
     tools = {tool["name"] for tool in context["tools"]}
     if not runtime.letsfg_enabled:
         tools -= {"sandbox_flight_quote", "revisit_flight_shortlist"}

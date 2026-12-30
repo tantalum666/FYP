@@ -1,0 +1,210 @@
+"""Check the actual tool set sent to an isolated owner Session, not just prompt text."""
+
+import pytest
+
+from desk.merchant_sites import routing
+from desk.merchant_sites.request import SiteQuery, explicit_site, route
+from test_nuitee_hotel_rates import start, send
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("帮我在淘宝买两件白色 XL T 恤", "taobao"),
+        ("在京东买个 U 盘，容量要 128GB", "jd"),
+        ("不走 Shopify，去 Amazon 买鼠标", "amazon"),
+        ("改在 eBay 上买吧", "ebay"),
+        ("在 Lazada 找一个 USB flash drive", "lazada"),
+        ("不要用淘宝，改在天猫买", "tmall"),
+        ("買兩件衣服，去蝦皮", "shopee"),
+        ("不用 Shopify，在别的网站买个水杯", "retail"),
+        ("除了 Shopify 还有其他网站可以买 T 恤吗？", "retail"),
+        ("订个酒店，帮我用 Booking.com 查广州四季", "booking"),
+        ("不用 Nuitée，换 Agoda 查大阪的酒店", "agoda"),
+        ("帮我在 Trip.com 订房", "trip"),
+        ("这次去东京，酒店从携程订", "trip"),
+        ("用别的平台订酒店吧", "trivago"),
+        ("Book a hotel in Seoul on another website", "trivago"),
+        ("Try the WooCommerce test shop", "woo"),
+        ("帮我试下 Mews 演示酒店", "mews"),
+    ],
+)
+def test_named_source_never_exposes_default_checkout(tmp_path, monkeypatch, text, expected):
+    assert explicit_site(text) == expected
+    client, rt, provider = start(tmp_path, monkeypatch)
+    rt.jobs.computer_use.enabled = True
+    provider.next_calls = []
+    provider.final = "Please confirm the dates."
+    send(client, text, "external-first")
+    assert {t["name"] for t in provider.creations[-1]["agent"]["tools"]} == {"merchant_search"}
+    assert routing.refusal(None, "hotel_rate_search", text)["error"] == "MERCHANT_SITE_REQUIRED"
+    assert routing.refusal(None, "public_shop_search", text)["error"] == "MERCHANT_SITE_REQUIRED"
+    assert not routing.refusal(None, "merchant_search", text)
+
+
+def test_site_selection_stays_on_topic():
+    turns = [dict(role="user", text="用Booking.com订房")]
+    assert route("广州四季酒店", turns) == "booking"
+    assert route("2027年3月2日住一晚，两位", turns) == "booking"
+    assert route("还是改在 Agoda 上", turns) == "agoda"
+    assert not route("明天去香港，机票多少钱", turns)
+    assert not route("明天的天气", turns)
+    assert not route("查下京东的订单状态", turns)
+    assert not route("帮我买 U 盘", turns)
+    assert not route("查酒店", [dict(role="user", text="几点了？"), *turns])
+    assert not route("换回 Nuitée", turns)
+    assert not route("不在Booking.com上订房", turns)
+    assert not route("帮我查香港的酒店")
+    assert not route("去淘宝和京东之外的网站买T恤") == "jd"
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "请告诉我什么是云计算",
+        "你是谁",
+        "购买记录",
+        "我想听音乐",
+        "淘宝是谁创办的",
+        "How did Amazon start?",
+        "京东创始人叫什么",
+        "去亚马逊雨林旅行",
+        "请提醒我在淘宝买衣服",
+    ],
+)
+def test_no_merchant_restriction_for_unrelated_work(words):
+    from types import SimpleNamespace
+
+    chat = SimpleNamespace(items=[dict(role="user", text="在淘宝查白色 T 恤")])
+    context = {
+        "user_message": words,
+        "tools": [
+            {"name": name}
+            for name in ("merchant_search", "calendar_query", "prepare_owner_plan", "weather_query")
+        ],
+    }
+    assert not routing.constrain(context, chat)
+    assert {t["name"] for t in context["tools"]} == {
+        "calendar_query",
+        "prepare_owner_plan",
+        "weather_query",
+    }
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "除了淘宝和京东，在别的网站买",
+        "去淘宝和京东之外的网站买T恤",
+        "Buy shirts from another store, except Amazon and eBay",
+        "用 Agoda 和 Booking.com 之外的平台订房",
+    ],
+)
+def test_exclusion_applies_to_the_list_and_cannot_go_to_a_mixed_catalogue(words):
+    assert explicit_site(words) == "choose"
+
+
+def test_short_followup_avoids_switching_sellers_without_blocking_unrelated_tools():
+    from types import SimpleNamespace
+
+    chat = SimpleNamespace(items=[dict(role="user", text="在淘宝买 T 恤")])
+    context = {
+        "user_message": "两件吧",
+        "tools": [
+            {"name": name}
+            for name in (
+                "merchant_search",
+                "calendar_query",
+                "public_shop_search",
+                "hotel_rate_search",
+                "weather_query",
+            )
+        ],
+    }
+    assert routing.constrain(context, chat)
+    assert {t["name"] for t in context["tools"]} == {
+        "merchant_search",
+        "calendar_query",
+        "weather_query",
+    }
+
+
+def test_live_refuses_an_unrequested_catalogue_and_uses_the_spoken_site(tmp_path, monkeypatch):
+    import asyncio
+    from desk.app import COOKIE
+    from test_voice_offer_continuity import spoken
+
+    client, runtime, _ = start(tmp_path, monkeypatch)
+    owner = {"kind": "owner", "session": client.cookies[COOKIE]}
+    card = asyncio.run(
+        spoken(
+            runtime,
+            owner,
+            None,
+            "请在淘宝买两件纯白色 XL 的 T 恤",
+            [
+                ("public_shop_search", {"query": "t-shirt"}),
+                ("merchant_search", {"product": "纯白色 T 恤", "size": "XL", "quantity": 1}),
+            ],
+        )
+    )
+    view = card["site_review"]
+    assert view["source"] == "taobao" and view["query"]["quantity"] == 2
+    assert view["state"] == "handoff" and "尚未下单" in card["message"]
+    with runtime.store.connection() as db:
+        assert (
+            db.execute("SELECT outcome FROM tool_calls WHERE tool='public_shop_search'").fetchone()[
+                0
+            ]
+            == "MERCHANT_SITE_REQUIRED"
+        )
+
+
+@pytest.mark.parametrize(
+    "bad", ["a@b.hk", "13812345678", "https://example.com", "护照号 A1234", "Hello\nhttps:////bad"]
+)
+def test_private_keywords_cannot_be_submitted(bad):
+    with pytest.raises(ValueError):
+        SiteQuery(product=bad)
+
+
+def test_known_storage_size_is_not_a_shipping_address():
+    assert SiteQuery(product="128 GB USB flash drive").product
+
+
+@pytest.mark.parametrize(
+    "words,expected",
+    [
+        ("我想在淘宝买两件 XL T 恤", 2),
+        ("選第一件", None),
+        ("选第 1 件", None),
+        ("128 GB, 1个", 1),
+        ("帮我在淘宝想见白色的加大码短袖", None),
+        ("买一件，不对，换两件", 0),
+        ("Buy two T-shirts", 2),
+        ("find 128GB USB drives", None),
+    ],
+)
+def test_merchant_counts_do_not_treat_a_position_as_consent(words, expected):
+    assert routing.requested_units(words) == expected
+
+
+def test_one_item_survives_specs_but_does_not_follow_a_change_of_store():
+    from types import SimpleNamespace
+
+    chat = SimpleNamespace(items=[dict(role="user", text="在 WooCommerce 测试店买一件白色 T 恤")])
+    assert routing.units_in_request(chat, "要 XL 码", "woo") == 1
+    assert routing.units_in_request(chat, "换成两件", "woo") == 2
+    assert routing.units_in_request(chat, "换一家去淘宝", "taobao") is None
+    assert routing.units_in_request(chat, "再买一个杯子", "woo") == 1
+
+
+@pytest.mark.parametrize("color", ["solid white", "纯白色", "plain white", "pure white", "純白"])
+def test_plain_white_needs_size_and_solid_color_evidence(color):
+    from desk.merchant_sites.retail import variant
+
+    q = SiteQuery(product="T-shirt", color=color, size="X-Large", quantity=2)
+    assert variant(q, "纯白 T恤 · Cotton crew T-shirt · White XL")
+    assert not variant(q, "纯白 T恤 · Cotton crew T-shirt · White XXL")
+    assert not variant(q, "White XL with printed logo")
+    assert not variant(q, "Solid white XL 3-pack")

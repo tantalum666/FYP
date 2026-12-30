@@ -9,7 +9,7 @@ import { getFlightCheckout, LiveFlightCheckout, type LiveCheckout } from "./Live
 import { TicketCalendar, type ItineraryCalendar } from "./TicketCalendar";
 
 export type PurchaseFilter = "all" | "shop" | "flights" | "hotels";
-type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel";
+type PurchaseSource = "shop" | "shopify" | "air" | "flight_sandbox" | "hotel" | "woo_demo" | "mews_demo";
 export type PurchaseFocus = {source:PurchaseSource; id:string; task?:string;filter:PurchaseFilter;manage:boolean; continuation?:Continued};
 interface Purchase {
   id: string;
@@ -87,6 +87,9 @@ const statuses: Record<string, [string, string]> = {
   hotel_paid: ["Room and test payment confirmed", "测试订房与付款已确认"],
   payment_unconfirmed: ["Test payment not confirmed", "测试付款结果待核实"],
   shopify_test_paid: ["Test payment verified", "测试付款已核实"],
+  woo_simulated: ["Simulated checkout verified", "模拟支付已核实"],
+  mews_confirmed: ["Demo stay confirmed · unpaid", "演示预订已确认 · 未付款"],
+  test_unverified: ["Check original test record", "测试结果待核实"],
   shopify_test_pending: ["Test payment not verified", "测试付款尚未核实"],
   held: ["Card authorized", "银行卡预授权"],
   paid_pending_ticket: ["Paid · Awaiting ticket", "已扣款 · 等待出票"],
@@ -102,6 +105,8 @@ const statuses: Record<string, [string, string]> = {
 };
 const providers: Record<string, [string, string]> = {
   woo_test: ["WooCommerce test shop", "WooCommerce 测试商店"],
+  woo_demo: ["WooCommerce · Dummy Payments", "WooCommerce · 模拟支付"],
+  mews_demo: ["Mews demo hotel", "Mews 演示酒店"],
   shopify_dev: ["Shopify dev store", "Shopify 开发店"],
   nuitee_agency: [
     "Nuitée Air · Test merchant",
@@ -113,6 +118,8 @@ const providers: Record<string, [string, string]> = {
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
+  if (p.source === "woo_demo") return (p.products?.[0] || "WooCommerce") + " ×\u00a0" + p.test_quantity;
+  if (p.source === "mews_demo") return t("Mews demo hotel", "Mews 演示酒店");
   if (p.source === "shopify") return t("Shopify test checkout", "Shopify 测试结账") + " × " + p.test_quantity;
   if (p.source === "hotel") return p.hotel_name || t("Hotel booking", "酒店预订");
   if (p.source !== "shop")
@@ -196,11 +203,11 @@ function Receipt({
   const holders = new Map(
     p.ticket_holders?.map((h) => [h.ticket_number, h.name]),
   );
-  const hotel = p.source === "hotel";
+  const hotel = p.source === "hotel" || p.source === "mews_demo";
   const received = hotel && p.payment_basis === "captured" && p.amount_received_minor != null;
   const paidLabel = hotel
     ? received ? t("Amount received", "测试实收金额") : t("Test payment total", "测试付款金额")
-    : p.source === "shopify" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款");
+    : p.source === "shopify" || p.source === "woo_demo" ? t("Test amount", "模拟扣款") : t("Captured", "实际扣款");
   const fields: [string, string | undefined][] = [
     [
       t("Merchant", "商户"),
@@ -215,7 +222,7 @@ function Receipt({
     [t("Check-in", "入住"), p.checkin],
     [t("Check-out", "退房"), p.checkout],
     [t("Room", "房型"), p.room],
-    [t("Guests", "入住人数"), p.source === "hotel" && p.adults ? String(p.adults) : undefined],
+    [t("Guests", "入住人数"), hotel && p.adults ? String(p.adults) : undefined],
     [t("Hotel confirmation", "酒店确认码"), p.confirmation ?? undefined],
     [t("Card authorization", "预授权"), money(p.held_minor, p.currency)],
     [paidLabel, money(received ? p.amount_received_minor : p.charged_minor, p.currency)],
@@ -248,7 +255,7 @@ function Receipt({
         {verificationFailed && t("Previous record · ", "上次记录 · ")}
         {p.airline_cancel_stage?cancellationStage(p.airline_cancel_stage,t):status(p, t)}
       </p>
-      {p.items?.length ? (
+      {p.items?.length && p.source !== "woo_demo" ? (
         <ul>
           {p.items.map((item) => (
             <li key={item.sku}>
