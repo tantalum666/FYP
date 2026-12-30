@@ -1712,3 +1712,5 @@ The final normal call used one keyword and one real A3 connection. It retained t
 起初三站普通检索均没有可选项。接入限定来源的检索、原链接、数量和改口、独立 Zinc 测试确认与原单核验，修复旧页确认、过期支付、成色比较、衣服规格和币种差价问题。三家商城的公开查询与对应外部沙盒订单均有独立原始结果。按候选版本在本人隔离登录通过浏览器重查，读到模拟配送及预授权，均无扣款记录。另测 eBay 官方沙盒，游客订单停在不可选的付款方式。没有真实购买。
 
 [验证记录](output/qa/2026-12-30-alice-marketplaces/verification.md)记载首次失败、版本、复验、原生订单权限和结果。不替代实体设备或本人的声学验收。[当前交接](handoff.md)。
+
+[PR #229](https://github.com/tantalum666/FYP/pull/229) 已推送并读回，仍开放，基于 [#228](https://github.com/tantalum666/FYP/pull/228) 的 6e6d14f4。自审 33 个文本文件，仅本地验证。固定的 10 项中 7 项通过，3 项受阻。可执行项 7/7。后续按最先可用的官方测试通道复查含税运总价、确认、付款、原单及退单结果。
