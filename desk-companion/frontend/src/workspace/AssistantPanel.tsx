@@ -452,6 +452,7 @@ export function AssistantPanel({
   const speechText = useRef({ user: "", assistant: "" });
   const activityReading = useRef(false);
   const reading = useRef(false);
+  const proposalRevision = useRef(0);
   const loadActivity = useCallback(async () => {
     if (
       !owner.current ||
@@ -823,10 +824,11 @@ export function AssistantPanel({
           if(alive.current && chat===conversationId.current) showOrderUpdates(updates);
         }
         const epoch = routineAccess.capture();
+        const revision = proposalRevision.current;
         const next = await request<{ proposals: Proposal[] }>(
           "/assistant/proposals",
         );
-        if (alive.current) {
+        if (alive.current && proposalRevision.current === revision) {
           // Leaving the pending list can mean accepted, cancelled or expired.
           // Only the decision receipt can establish whether an action happened.
           setProposalRead({ rows: next.proposals, epoch });
@@ -1272,6 +1274,11 @@ export function AssistantPanel({
     kind?: string,
     proposalId?: string,
   ) {
+    if (proposalId && (action === "cancel" || result.job || result.queued)) {
+      // A pending list fetched before this receipt must never restore the old action.
+      proposalRevision.current++;
+      setProposalRead(old => ({...old, rows: old.rows.filter(p => p.id !== proposalId)}));
+    }
     setNotice(proposalDecisionNotice(result, action, kind, t));
     const jobId = result.job?.id;
     if (
