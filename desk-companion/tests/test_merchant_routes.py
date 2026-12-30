@@ -1,6 +1,7 @@
 """Check the actual tool set sent to an isolated owner Session, not just prompt text."""
 
 import pytest
+from urllib.parse import urlsplit, parse_qs
 
 from desk.merchant_sites import routing
 from desk.merchant_sites.request import SiteQuery, explicit_site, route
@@ -40,6 +41,51 @@ def test_named_source_never_exposes_default_checkout(tmp_path, monkeypatch, text
     assert routing.refusal(None, "hotel_rate_search", text)["error"] == "MERCHANT_SITE_REQUIRED"
     assert routing.refusal(None, "public_shop_search", text)["error"] == "MERCHANT_SITE_REQUIRED"
     assert not routing.refusal(None, "merchant_search", text)
+
+
+def test_spoken_restatement_and_edit_do_not_reuse_a_misheard_modifier(tmp_path, monkeypatch):
+    from desk.app import COOKIE
+    from desk import voice_commerce, offer_review
+    from desk.text_sessions import memory_context
+
+    c, runtime, _ = start(tmp_path, monkeypatch)
+    owner = {"kind": "owner", "session": c.cookies[COOKIE]}
+    chat = runtime.voice.conversations.open(owner, memory_context(runtime, True)[0])
+    chat.append_voice_fragment("user", "薄絨灰色的加大號短袖,數量是兩件", "recorded", 1)
+    routing.mark_unclear(chat, ("other-stream", 1))
+    assert not chat.items[-1].get("site_unclear")
+    routing.mark_unclear(chat, ("recorded", 1))
+    chat.append_voice_fragment("assistant", "你想在哪個網站查?", "recorded", 1)
+    for n, words, color in [
+        (2, "是淘寶網,淘寶,請在淘寶網上面找兩件灰色的加大碼短袖", "灰色"),
+        (3, "我要改一下顏色,白色的,白雲的白,其他條件不變", "白色"),
+    ]:
+        turn = ("recorded", n)
+        chat.append_voice_fragment("user", words, *turn)
+        guess = {"product": "薄绒短袖T恤", "size": "XL", "color": color, "quantity": 2}
+        card, spoken = voice_commerce.prepare(
+            runtime,
+            owner,
+            chat,
+            "fixture/" + str(n),
+            {"site_query": guess},
+            words,
+            "zh",
+            voice_turn=turn,
+        )
+        view = card["site_review"]
+        assert view["source"] == "taobao" and view["query"]["quantity"] == 2
+        assert parse_qs(urlsplit(view["search_url"]).query)["q"] == ["短袖T恤 " + color + " XL"]
+        assert color in spoken["spoken_summary"] and "薄" not in spoken["spoken_summary"]
+        offer_review.remember(chat, card, voice_turn=turn)
+    assert not routing.only_color_changed("颜色和尺码都改了，其他不变")
+
+
+def test_explicitly_requested_style_must_survive():
+    from desk.merchant_sites.retail import restated_item
+
+    q = SiteQuery(product="薄绒短袖T恤", color="白色", size="XL", quantity=2)
+    assert restated_item(q, "请在淘宝找两件白色的XL薄绒短袖") == q
 
 
 def test_site_selection_stays_on_topic():

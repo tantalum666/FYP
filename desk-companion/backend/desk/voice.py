@@ -1493,6 +1493,7 @@ class VoiceService:
                                 and event.get("_quote_group") == getattr(protocol, "input_group", None)):
                             # A refused lookup has no offer. Leave a recoverable question
                             # in the same turn even if spoken output is interrupted.
+                            site_routing.mark_unclear(conversation, (session_id, event["_quote_group"]))
                             line = ("想在哪个网站查？请再说一下网站名称。" if language == "zh" else
                                     "Which site should I check? Please repeat its name.")
                             await send_client({"type":"site_review", "site_review":None,

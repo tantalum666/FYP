@@ -1,9 +1,10 @@
 """Use the validated rows for both the spoken price and the on-screen comparison."""
 
+import re
+
 from ..shopify_catalog_provider import money_unit
 from . import routing
 from .request import SITES
-import re
 
 
 def message(code, source, zh):

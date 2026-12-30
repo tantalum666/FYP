@@ -1,9 +1,11 @@
 """A catalogue entry is not a seller offer. Only show prices bound to a matching seller URL."""
 
 import re
+import unicodedata
 from urllib.parse import quote, urlencode
 
 from ..shopify_catalog_provider import capacities, option_value, pack_size
+from ..catalog_keywords import apparel
 from ..store import DomainError
 from .public import clean_text, destination, minor
 from .request import SITES
@@ -38,6 +40,28 @@ COLORS = {
     "红色": "red",
     "紅色": "red",
 }
+
+
+def restated_item(query, words):
+    """Prefer a fully specified item over modifiers from a rejected voice caption.
+
+    Only an entire literal specification from the owner qualifies. A brand,
+    material, pack or a more complex request must remain with the model.
+    """
+    text = unicodedata.normalize("NFKC", words).strip(" .!?。！？")
+    item = re.fullmatch(r".*?(?:[帮幫]我)?(?:查找|找|搜|[买買])\s*(.+)", text)
+    if not item:
+        return query
+    phrase = re.sub(r"加大[码碼号號]", "XL", item[1])
+    phrase = re.sub(r"短袖$", "短袖T恤", phrase)
+    parsed = apparel(phrase)
+    if not parsed or not (parsed.quantity and parsed.color and parsed.size):
+        return query
+    if not query.color or not query.size:
+        return query
+    if not re.search(r"短袖|t[\s-]?(?:shirts?|[恤裇])|tees?", query.product, re.I):
+        return query
+    return query.model_copy(update={"product": "短袖T恤" if "短袖" in phrase else "T恤"})
 
 
 def link(source, query):

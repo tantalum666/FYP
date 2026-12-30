@@ -72,6 +72,13 @@ def target(chat, words, voice_turn=None):
     return route(words, previous(chat, voice_turn))
 
 
+def mark_unclear(chat, voice_turn):
+    """Mark only the input that caused a site clarification, not a later answer."""
+    turn = preceding_user(chat)
+    if turn and (turn.get("voice_stream"), turn.get("voice_group")) == voice_turn:
+        turn["site_unclear"] = True
+
+
 def units_in_request(chat, words, source, voice_turn=None):
     """Retain counts across details of the same search, never across a new seller or item."""
     count = requested_units(words)
@@ -92,6 +99,22 @@ def units_in_request(chat, words, source, voice_turn=None):
         if count is not None or prior:
             return count
     return None
+
+
+def only_color_changed(words):
+    return bool(
+        not re.search(
+            r"尺[码碼寸]|大小|尺寸|[码碼号號]|[数數]量|[0-9一二两兩三四五六七八九十]\s*件|\b(?:size|quantity|[xsml]{1,4})\b",
+            words,
+            re.I,
+        )
+        and re.search(r"[颜顏]色|\bcolou?r\b", words, re.I)
+        and re.search(
+            r"只[改换換]|(?:其他|其余|其餘|其它).{0,6}不[变變]|only (?:change|the) (?:the )?colou?r|everything else (?:the )?same",
+            words,
+            re.I,
+        )
+    )
 
 
 def selection(chat, words, voice_turn=None):

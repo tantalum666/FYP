@@ -87,13 +87,11 @@ class SiteOffers(ChatReviews):
         display.update(
             demo=demo, label=SITES[source][0], kind="stay" if source in STAYS else "product"
         )
-        if (
-            not data
-            or row["state"] == "superseded"
-            or (
-                row["state"] in {"offers", "review", "handoff"}
-                and row["expires"] <= iso(self.store.clock())
-            )
+        if row["state"] == "superseded":
+            return dict(display, state="expired", issue="replaced")
+        if not data or (
+            row["state"] in {"offers", "review", "handoff"}
+            and row["expires"] <= iso(self.store.clock())
         ):
             return dict(display, state="expired")
         for k in (
@@ -259,6 +257,21 @@ class SiteOffers(ChatReviews):
             return stays.offers(self.public, source, query, lang), None
         return retail.offers(self.public, source, query), None
 
+    def _spoken_item(self, principal, chat, query, source, words, voice_turn):
+        if not voice_turn or source not in {"taobao", "tmall", "jd", "hktvmall"}:
+            return query
+        last = next(routing.previous(chat, voice_turn), {})
+        if routing.only_color_changed(words) and query.color:
+            ref = last.get("shown_offer")
+            if ref and ref[0] == "site":
+                prior = self.view(principal, chat.id, ref[1])
+                if prior["source"] == source and prior["state"] in {"handoff", "offers"}:
+                    accepted = prior["query"]
+                    return query.model_copy(
+                        update={"product": accepted["product"], "size": accepted.get("size")}
+                    )
+        return retail.restated_item(query, words) if last.get("site_unclear") else query
+
     def _lookup(self, query, source, key, principal, chat, lang, unit_only):
         with self.store.connection() as db:
             self.runtime.personal_context.require_owner_transaction(db, principal)
@@ -375,6 +388,7 @@ class SiteOffers(ChatReviews):
                 return routing.clarification(message(issue, source, zh))
             unit_only = False
             if source not in STAYS:
+                query = self._spoken_item(principal, chat, query, source, words, voice_turn)
                 count = routing.units_in_request(chat, words, source, voice_turn)
                 if count is not None and not 1 <= count <= 20:
                     return routing.clarification(

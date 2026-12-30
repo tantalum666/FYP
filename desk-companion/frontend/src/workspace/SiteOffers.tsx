@@ -211,10 +211,15 @@ export function SiteOffers({
       )}
       {expired ? (
         <p>
-          {t(
-            "This quote expired. Ask for a fresh search.",
-            "报价已失效，请重新查询。",
-          )}
+          {view.issue === "replaced"
+            ? t(
+                "Your request changed. This earlier quote is closed.",
+                "要求已更新，这份旧报价已关闭。",
+              )
+            : t(
+                "This quote expired. Ask for a fresh search.",
+                "报价已过期，请重新查询。",
+              )}
         </p>
       ) : view.state === "declined" ? (
         <p>{t("Closed without submitting.", "已关闭，没有提交。")}</p>

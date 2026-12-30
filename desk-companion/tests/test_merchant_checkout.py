@@ -239,6 +239,8 @@ def test_previous_checkout_stops_after_even_an_unfinished_edit(tmp_path, words, 
     reply = send(c, words, "different-item", approval["conversation_id"])
     view = c.get(url, params={"conversation_id": approval["conversation_id"]}).json()
     assert view["state"] == state
+    if state == "expired":
+        assert view["issue"] == "replaced"
     if state != "review":
         assert c.post(url, json=approval).status_code == 409
     if state == "declined":
