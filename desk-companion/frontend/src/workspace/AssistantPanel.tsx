@@ -1453,7 +1453,7 @@ export function AssistantPanel({
         if (event.type === "turn_slow") setVoiceSlow(true);
         if (event.type === "turn_work_wait") setVoiceActivity(event.activity);
         if (["turn_listening", "turn_complete", "turn_review", "interrupted", "closed",
-             "ended", "error", "turn_waiting", "audio"].includes(event.type))
+             "ended", "error", "turn_waiting", "audio", "site_review"].includes(event.type))
           setVoiceActivity(undefined);
         if (event.type === "turn_timing" && event.turn_id !== undefined) {
           if (event.response_started) setVoiceSlow(false);
@@ -2440,7 +2440,8 @@ export function AssistantPanel({
                         trip: t("Comparing trips…","正在核对日历和机酒…"),
                         hotel: t("Checking hotel rates…", "正在查酒店房价…"),
                         flight: t("Checking flights…", "正在查航班…"),
-                        catalog: t("Checking Shopify…", "正在查 Shopify 商品…"),
+                        catalog: t("Checking products…", "正在核对商品…"),
+                        merchant: t("Checking your selected site…", "正在核对指定网站…"),
                         review: t("Checking your selection…", "正在核对所选项目…"),
                         alerts: t("Reading price alerts…", "正在查看价格提醒…"),
                       }[voiceActivity]

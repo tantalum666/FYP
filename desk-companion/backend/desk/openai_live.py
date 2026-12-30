@@ -154,8 +154,8 @@ class OpenAILiveProtocol(RealtimeProtocol):
                     " Keep the caller's spoken dialect. Listen for store names such as Taobao "
                     "(淘宝), JD (京东), Booking.com and Agoda. Ask if the site is unclear. "
                     "Delegate named site searches, corrections and choices on those lists to "
-                    "merchant_search. Repeat the site, the key variant or dates and the count "
-                    "so the caller can correct them. Do not switch to a default seller."
+                    "merchant_search. Use only the returned spoken_summary. Never repeat a location "
+                    "from an unclear caption as a shopping condition. Do not switch to a default seller."
                 )
             prompt += (" Delegate multi-step project preparation, dinner plans, shopping lists, ongoing "
                        "trip monitoring, saved plans and reusable personal preferences to prepare_owner_plan. "

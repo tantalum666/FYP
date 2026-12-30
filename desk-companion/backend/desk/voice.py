@@ -1387,6 +1387,8 @@ class VoiceService:
                                 )
                                 dispatcher.submit(event, refusal=site_refusal or refusal)
                                 if waiting := turns.work_wait(event["_turn_id"]):
+                                    if site_refusal:
+                                        waiting.pop("activity", None)
                                     await send_client(waiting)
                                 continue
                             elif kind == "usage":

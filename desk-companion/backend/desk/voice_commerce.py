@@ -143,10 +143,13 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
     ):
         raise DomainError("CONVERSATION_SCOPE_CHANGED", 409)
     if tool == "merchant_search":
+        from .merchant_sites.presentation import spoken_lookup
+
         reply = runtime.site_offers.reply(
             principal, chat, call_key, result["site_query"], words, lang, voice_turn=voice_turn
         )
-        sentence = spoken = reply["message"]
+        sentence = reply["message"]
+        spoken = spoken_lookup(reply.get("site_review"), lang == "zh", sentence)
         row = {"state": reply["kind"]}
         event = {"type": "site_review", "site_review": reply.get("site_review")}
     elif tool == "prepare_owner_plan":

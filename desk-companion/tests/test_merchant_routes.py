@@ -268,6 +268,25 @@ def test_known_storage_size_is_not_a_shipping_address():
     assert SiteQuery(product="128 GB USB flash drive").product
 
 
+def test_spoken_merchant_only_reads_back_validated_filters():
+    from desk.merchant_sites.presentation import spoken_lookup
+
+    view = dict(
+        state="handoff",
+        source="taobao",
+        kind="product",
+        query=dict(product="misheard place", color="白色", size="XL", quantity=2),
+    )
+    answer = spoken_lookup(view, True, "untrusted")
+    assert "misheard" not in answer and "淘宝" in answer and "白色、XL、2 件" in answer
+    assert "没有下单" in answer
+    view["query"].update(color="untrusted", size="misheard place")
+    assert (
+        spoken_lookup(view, False, "ignored")
+        == "On 淘宝, I kept quantity 2. No verified price and no order placed."
+    )
+
+
 @pytest.mark.parametrize(
     "words,expected",
     [

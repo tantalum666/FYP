@@ -22,6 +22,7 @@ OFFER_ACTIVITY = {
     "hotel_rate_search": "hotel",
     "live_flight_search": "flight",
     "public_shop_search": "catalog",
+    "merchant_search": "merchant",
     "review_current_offer": "review",
     "price_alert_status": "alerts",
 }

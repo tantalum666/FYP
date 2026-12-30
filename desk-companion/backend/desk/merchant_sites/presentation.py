@@ -2,6 +2,8 @@
 
 from ..shopify_catalog_provider import money_unit
 from . import routing
+from .request import SITES
+import re
 
 
 def message(code, source, zh):
@@ -74,6 +76,42 @@ def comparison(offers, stay):
         "zh": f"按本页{basis}，第 {first} 项比第 {second} 项低 {saving}。",
         "en": f"By {label}, option {first} is {saving} less than option {second}, the next lowest.",
     }
+
+
+def spoken_lookup(view, zh, default):
+    """Restate accepted filters only. A superseded caption is not a shipping address."""
+    if not view or view["state"] != "handoff" or view["kind"] != "product":
+        return default
+    query = view["query"]
+    site = SITES[view["source"]][0]
+    # Do not read back arbitrary product text, addresses, external titles or links.
+    colors = {
+        "白色": ("白色", "white"),
+        "白": ("白色", "white"),
+        "white": ("白色", "white"),
+        "pure white": ("纯白色", "pure white"),
+        "纯白色": ("纯白色", "pure white"),
+        "純白色": ("纯白色", "pure white"),
+        "灰色": ("灰色", "grey"),
+        "gray": ("灰色", "grey"),
+        "grey": ("灰色", "grey"),
+        "黑色": ("黑色", "black"),
+        "black": ("黑色", "black"),
+    }
+    color = colors.get(query.get("color", "").casefold(), ("", ""))[0 if zh else 1]
+    size = query.get("size", "").upper()
+    size = size if re.fullmatch(r"(?:X{0,3}[SL]|M|\d{1,4}\s*(?:GB|TB|ML))", size) else ""
+    count = (
+        ""
+        if view.get("unit_only")
+        else (f"{query['quantity']} 件" if zh else f"quantity {query['quantity']}")
+    )
+    terms = ("、" if zh else ", ").join(filter(None, (color, size, count)))
+    if not terms:
+        return default
+    if zh:
+        return f"{site}的条件是{terms}。价格还没核实，没有下单。"
+    return f"On {site}, I kept {terms}. No verified price and no order placed."
 
 
 def describe(view, zh):
