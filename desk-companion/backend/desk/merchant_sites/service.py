@@ -10,7 +10,9 @@ from ..calendar import iso
 from ..commerce_review import ChatReviews
 from ..store import DomainError
 from ..turn_activity import note_tool
-from . import retail, routing, market_review
+from . import retail, routing, market_review, owner_checkout
+from .guest_checkout import GuestCheckout
+from .stripe_test import CardTest
 from .marketplace import MARKETPLACES, TEST_STORE, Listing, search_url, market_for
 from .market_search import MarketplaceSearch
 from .zinc_test import ZincTest
@@ -71,6 +73,8 @@ class SiteOffers(ChatReviews):
         self.public = PublicListings()
         self.providers = {"woo": WooDemo(), "mews": MewsDemo(), TEST_STORE: ZincTest()}
         self.market_search = MarketplaceSearch(runtime)
+        self.guest = GuestCheckout(self)
+        self.card_test = CardTest(self)
         # Provider deep links, names and the public search itself never enter the model or durable ledger.
         self.links = OrderedDict()
 
@@ -83,8 +87,10 @@ class SiteOffers(ChatReviews):
         with self.store.connection() as db:
             self._same_scope(db, principal, row)
 
-    def _view(self, row):
+    def _view(self, row, owner=None):
         source = row["source"]
+        if source == owner_checkout.SOURCE:
+            return owner_checkout.card(self, row, owner)
         demo = source in DEMO
         data = row if demo else self.links.get(row["id"])
         display = {k: row[k] for k in ("id", "version", "source", "state", "expires")}
@@ -121,6 +127,14 @@ class SiteOffers(ChatReviews):
             if display.get("offers") and display["offers"][0].get("basis") == "sandbox":
                 return dict(display, native_test=True, can_rehearse=False, test_requested=False)
             display["can_rehearse"] = self.providers[TEST_STORE].available()
+            if not display["can_rehearse"] and self.card_test.path:
+                from .trial_checkout import offer as card_offer
+
+                display["offers"] = [
+                    dict(item, card_only=bool(card_offer(self, {"state": "review"}, item)))
+                    for item in display.get("offers", [])
+                ]
+                display["can_rehearse"] = any(item["card_only"] for item in display["offers"])
             if summary := marketplace_comparison(
                 display.get("offers", []), display.get("unit_only")
             ):
@@ -135,13 +149,28 @@ class SiteOffers(ChatReviews):
                 display["comparison"] = summary
         return display
 
-    def _ask_for_choice(self, principal, chat, ident, number, zh):
-        # Preserve the exact list while asking for an ordinal or a count.
+    def _focus(self, principal, chat, view, number, *, test=False):
+        """Invalidate controls rendered before a spoken selection or mode change."""
+        ident = view["id"]
         with self.lock:
             data = self.links.get(ident)
             if data:
-                data.update(focus=number, test_requested=True)
-            return self._result(self.view(principal, chat.id, ident), zh)
+                row = self._get(ident, self.owner(principal), chat.id)
+                market_review.check(row["state"] == "offers" and row["version"] == view["version"])
+                if row["source"] in MARKETPLACES and (
+                    data.get("focus") != number or test != data.get("test_requested")
+                ):
+                    row["version"] += 1
+                    with self.store.connection(write=True) as db:
+                        self._same_scope(db, principal, row)
+                        self._write_row(db, row)
+                    data["test_requested"] = test
+                data["focus"] = number
+            return self.view(principal, chat.id, ident)
+
+    def _ask_for_choice(self, principal, chat, ident, number, zh):
+        view = self.view(principal, chat.id, ident)
+        return self._result(self._focus(principal, chat, view, number, test=True), zh)
 
     def choose(self, principal, chat, pick, lang, *, test=False):
         from .actions import action, SiteDecision
@@ -154,7 +183,35 @@ class SiteOffers(ChatReviews):
         edit = number if isinstance(number, market_review.Edit) else None
         if edit:
             number = edit.number
+        if record := view.get("owner_checkout"):
+            if record["status"] != "chosen" and (test or edit or type(number) is int):
+                return routing.clarification(
+                    "这笔购物已经进入原站或留有结果，不能替换原单。请先核对购买记录。"
+                    if zh
+                    else "This checkout already has a handoff or result. Check the original purchase first."
+                )
+            if (
+                record["editable"]
+                and record["status"] == "chosen"
+                and (test or edit or type(number) is int)
+            ):
+                view = owner_checkout.amend(
+                    self, principal, chat, view, edit or market_review.Edit(number, None), test=test
+                )
+                if view is None:
+                    return routing.clarification(
+                        "原列表已过期或没有这项选择。旧确认已关闭，请重新查找。"
+                        if zh
+                        else "That selection isn't available. The previous checkout is closed. Please search again."
+                    )
+            return self._result(view, zh)
         if view.get("market_test"):
+            if edit and edit.by_owner:
+                return routing.clarification(
+                    "当前是模拟下单。请先取消模拟订单，再按商城重新选款。"
+                    if zh
+                    else "This is a simulation. Close it, then select a fresh store listing."
+                )
             if view["state"] == "review" and (edit or type(number) is int):
                 view = market_review.amend(
                     self, principal, chat, view, edit or market_review.Edit(number, None)
@@ -169,8 +226,45 @@ class SiteOffers(ChatReviews):
             view = market_review.amend(self, principal, chat, view, edit)
             if number is None and view.get("test_requested"):
                 number = view.get("focus")
-            if view["state"] == "expired" or (number is None and not test):
+            if view["state"] == "expired" or (number is None and not test and not edit.by_owner):
                 return self._result(view, zh)
+        if market and edit and edit.by_owner:
+            if test or view.get("test_requested"):
+                return routing.clarification(
+                    "测试候选不可直接转成真实购买，请重新查询原商城。"
+                    if zh
+                    else "Start a fresh store search before leaving a rehearsal."
+                )
+            number = (
+                number or view.get("focus") or (1 if len(view.get("offers", [])) == 1 else None)
+            )
+            if number and not view.get("unit_only") and 1 <= number <= len(view.get("offers", [])):
+                offer = view["offers"][number - 1]
+                if offer.get("open_record"):
+                    return {
+                        "kind": "purchase_history",
+                        "mode": "local",
+                        "purchase_filter": "shop",
+                        "purchase_record": offer["open_record"],
+                        "saved": False,
+                        "message": "请先核对这笔现有记录。"
+                        if zh
+                        else "Check this existing purchase first.",
+                    }
+                result = action(
+                    self,
+                    principal,
+                    ident,
+                    SiteDecision(
+                        action="handoff",
+                        conversation_id=chat.id,
+                        version=view["version"],
+                        number=number,
+                        item=Listing.from_offer(offer).identity,
+                        units=view["query"]["quantity"],
+                    ),
+                )
+                return self._result(result, zh)
         if market and test and number is None:
             number = view.get("focus") or (1 if len(view.get("offers", [])) == 1 else None)
             if number is None:
@@ -209,7 +303,10 @@ class SiteOffers(ChatReviews):
             if market and (test or view.get("test_requested")):
                 if view.get("unit_only"):
                     return self._ask_for_choice(principal, chat, ident, number, zh)
-                if not view.get("can_rehearse"):
+                if (
+                    not view.get("can_rehearse")
+                    or view["offers"][number - 1].get("card_only") is False
+                ):
                     return routing.clarification(message("disabled", view["source"], zh))
                 offer = view["offers"][number - 1]
                 if view["query"]["quantity"] > (offer.get("listed_units") or 20):
@@ -250,12 +347,7 @@ class SiteOffers(ChatReviews):
                 except FAILURES:
                     return routing.clarification(message("error", view["source"], zh))
             else:
-                with self.lock:
-                    data = self.links.get(ident)
-                    if not data:
-                        return routing.clarification(message("expired", view["source"], zh))
-                    data["focus"] = number
-                    view = self.view(principal, chat.id, ident)
+                view = self._focus(principal, chat, view, number)
         if market:
             return self._result(view, zh)
         if view.get("issue") == "busy":
@@ -284,9 +376,10 @@ class SiteOffers(ChatReviews):
 
     def view(self, principal, chat_id, ident):
         with self.lock:
-            row = self._get(ident, self.owner(principal), chat_id)
+            owner = self.owner(principal)
+            row = self._get(ident, owner, chat_id)
             self._verify(principal, row)
-            return self._view(row)
+            return owner_checkout.attach_pending(self, principal, row, self._view(row, owner))
 
     def pending_id(self, principal, chat_id, task_id):
         """A live demo review can restore its local dismissal after a restart.

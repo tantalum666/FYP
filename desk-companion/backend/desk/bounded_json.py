@@ -43,6 +43,7 @@ def bounded_json_request(
     deadline=None,
     max_bytes=TEXT_RESPONSE_BYTES,
     allow_empty=False,
+    single_mcp_event=False,
 ):
     """Bound raw response storage and check elapsed time between network chunks.
 
@@ -91,6 +92,14 @@ def bounded_json_request(
     if not body and allow_empty:
         return {}
     try:
+        if single_mcp_event and response.headers.get("content-type","").partition(";")[0].strip() == "text/event-stream":
+            # Stateless MCP servers can return a single bounded JSON-RPC event.
+            # Reject a partial frame or extra responses rather than guessing a result.
+            stream = bytes(body).replace(b"\r\n", b"\n")
+            frames = [part for part in stream.split(b"\n\n") if part.strip()]
+            if not stream.endswith(b"\n\n") or len(frames) != 1:
+                raise ValueError("Expected one complete MCP event")
+            body = b"\n".join(line[5:].lstrip(b" ") for line in frames[0].splitlines() if line.startswith(b"data:"))
         value = json.loads(bytes(body))
         pending = [(value, 0)]
         while pending:

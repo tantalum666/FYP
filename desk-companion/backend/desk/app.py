@@ -292,8 +292,8 @@ def create_app(
         response.headers["Referrer-Policy"] = "no-referrer"
         # The app's explicit local preview needs both devices in production too.
         # Browser permission and the UI's separate share action still apply.
-        response.headers["Permissions-Policy"] = (
-            "camera=(self), microphone=(self), geolocation=(self)"
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(self), microphone=(self), geolocation=(self)"
         )
         return response
 
@@ -658,6 +658,9 @@ def create_app(
     app.include_router(app_connections_routes(services, owner))
     app.include_router(offline_calendar_routes(services, owner, operation_id))
     app.include_router(trip_routes(services, owner, operation_id))
+    if services.site_offers.card_test.path and not shared:
+        from .merchant_sites import trial_checkout
+        trial_checkout.routes(app, services.site_offers)
     static_root = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if shared:
         app.add_middleware(SharedBoundary, desk=shared, dist=static_root)

@@ -10,6 +10,7 @@ type Props = {
   t: Translate;
   busy?: Action;
   error: boolean;
+  onContinue?: (id?: string) => void;
   act: (action: Action, number?: number, units?: number) => Promise<void>;
 };
 
@@ -41,6 +42,8 @@ function TestReceipt({ view, t, act, busy, error }: Props) {
     failed: t("Test order did not complete", "测试订单未完成"),
   };
   const decision = view.state === "review";
+  const [method, setMethod] = useState<"stripe" | "zinc">("stripe");
+  const trial = decision && view.trial_offer;
   const pending = view.state === "checking" || view.state === "unverified";
   const closed = view.state === "declined";
   return (
@@ -49,7 +52,11 @@ function TestReceipt({ view, t, act, busy, error }: Props) {
         <strong>
           {view.label} · {item.market}
         </strong>
-        <span>{t("Zinc simulation", "Zinc 购物演练")}</span>
+        <span>
+          {trial
+            ? t("Practice checkout", "购物演练")
+            : t("Zinc simulation", "Zinc 购物演练")}
+        </span>
       </div>
       {closed ? (
         <p>{t("Closed without submitting.", "已关闭，没有提交。")}</p>
@@ -124,43 +131,105 @@ function TestReceipt({ view, t, act, busy, error }: Props) {
               )}
             </div>
           </div>
-          {decision && (
+          {trial && view.can_simulate && (
+            <div
+              className="market-paths"
+              role="group"
+              aria-label={t("Choose a test", "选择演练方式")}
+            >
+              <button
+                type="button"
+                aria-pressed={method === "stripe"}
+                disabled={!!busy}
+                onClick={() => setMethod("stripe")}
+              >
+                {t("Pay on a test page", "本人试付")}
+              </button>
+              <button
+                type="button"
+                aria-pressed={method === "zinc"}
+                disabled={!!busy}
+                onClick={() => setMethod("zinc")}
+              >
+                {t("Simulate delivery", "模拟配送")}
+              </button>
+            </div>
+          )}
+          {decision && !view.can_simulate && !trial ? (
+            <p role="status">
+              {t(
+                "The price or test access expired. Search again.",
+                "报价或试付授权已过期，请重新查询。",
+              )}
+            </p>
+          ) : trial && (method === "stripe" || !view.can_simulate) ? (
             <>
               <p>
                 {t(
-                  "Zinc receives the item link, quantity and options with a fictional US recipient. No real order, payment or shipment.",
-                  "仅向 Zinc 沙盒提交商品链接、数量和规格，使用虚构的美国收件人。商城不会收到订单，不扣款、不发货。",
-                )}
-              </p>
-              <div className="market-receipt-line">
-                <span>{t("Simulated order limit", "模拟订单上限")}</span>
-                <strong>{amount(item.total_minor)}</strong>
-              </div>
-              <p className="site-disclosure">
-                {t(
-                  "Zinc calculates test amounts separately from the listing. A simulated card authorization also includes test processing fees.",
-                  "演练金额由 Zinc 模拟生成，与商城标价无关。测试卡预授权还包括模拟处理费。",
+                  "Review the subtotal on Alice’s Stripe test checkout. No retailer order, actual charge or delivery. Shipping and taxes are excluded.",
+                  "按商品小计在 Alice 的 Stripe 测试收银台试付。不含运税，不向商城下单，不真实扣款或发货。",
                 )}
               </p>
               <div className="site-actions">
                 <button
                   type="button"
                   className="primary"
-                  onClick={() => void act("confirm")}
-                  disabled={!!busy || error || !item.total_minor}
+                  disabled={!!busy || error}
+                  onClick={() => void act("trial")}
                 >
-                  {t("Confirm test order", "确认模拟下单")}
+                  {t("Prepare test checkout", "准备测试付款") +
+                    " · " +
+                    formatCurrencyMinor(trial.amount, trial.currency, t)}
                 </button>
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => void act("decline")}
                   disabled={!!busy}
+                  onClick={() => void act("decline")}
                 >
                   {t("Cancel", "取消")}
                 </button>
               </div>
             </>
+          ) : (
+            decision && (
+              <>
+                <p>
+                  {t(
+                    "Zinc receives the item link, quantity and options with a fictional US recipient. No real order, payment or shipment.",
+                    "仅向 Zinc 沙盒提交商品链接、数量和规格，使用虚构的美国收件人。商城不会收到订单，不扣款、不发货。",
+                  )}
+                </p>
+                <div className="market-receipt-line">
+                  <span>{t("Simulated order limit", "模拟订单上限")}</span>
+                  <strong>{amount(item.total_minor)}</strong>
+                </div>
+                <p className="site-disclosure">
+                  {t(
+                    "Zinc calculates test amounts separately from the listing. A simulated card authorization also includes test processing fees.",
+                    "演练金额由 Zinc 模拟生成，与商城标价无关。测试卡预授权还包括模拟处理费。",
+                  )}
+                </p>
+                <div className="site-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void act("confirm")}
+                    disabled={!!busy || error || !item.total_minor}
+                  >
+                    {t("Confirm test order", "确认模拟下单")}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => void act("decline")}
+                    disabled={!!busy}
+                  >
+                    {t("Cancel", "取消")}
+                  </button>
+                </div>
+              </>
+            )
           )}
           {confirmed && (
             <>
@@ -212,9 +281,11 @@ function TestReceipt({ view, t, act, busy, error }: Props) {
           )}
           {busy && (
             <p role="status">
-              {busy === "confirm"
-                ? t("Submitting once…", "正在提交，请勿重复操作…")
-                : t("Checking the test record…", "正在核对测试记录…")}
+              {busy === "trial"
+                ? t("Preparing test checkout…", "正在准备测试收银台…")
+                : busy === "confirm"
+                  ? t("Submitting once…", "正在提交，请勿重复操作…")
+                  : t("Checking the test record…", "正在核对测试记录…")}
             </p>
           )}
         </>
@@ -338,7 +409,32 @@ export function MarketplaceOffers(props: Props) {
               {t("Source · ", "来源 · ") + (item.citation_host || "")}
             </SiteLink>
           )}
-          {view.can_rehearse && (
+          {item.open_record && props.onContinue ? (
+            <button
+              type="button"
+              className="primary"
+              disabled={!!busy}
+              onClick={() => props.onContinue?.(item.open_record!)}
+            >
+              {t("Continue existing record", "继续原记录")}
+            </button>
+          ) : (
+            !view.test_requested && (
+              <button
+                type="button"
+                className="primary"
+                aria-label={t(
+                  "Continue checkout for option " + (i + 1),
+                  "第 " + (i + 1) + " 项本人结账",
+                )}
+                onClick={() => void act("handoff", i + 1, units)}
+                disabled={!!busy || error || shortage}
+              >
+                {t("I'll check out", "本人结账")}
+              </button>
+            )
+          )}
+          {view.can_rehearse && item.card_only !== false && (
             <button
               type="button"
               className="secondary"
@@ -419,9 +515,11 @@ export function MarketplaceOffers(props: Props) {
               {t(view.comparison.en, view.comparison.zh)}
             </p>
           )}
-          {view.unit_only && view.can_rehearse && (
+          {view.unit_only && (view.can_rehearse || !view.test_requested) && (
             <label className="market-units">
-              {t("Test quantity", "演练数量")}
+              {view.test_requested
+                ? t("Test quantity", "演练数量")
+                : t("Quantity", "购买数量")}
               <select
                 value={quantity}
                 onChange={(e) => setQuantity(Number(e.currentTarget.value))}
@@ -468,6 +566,9 @@ export function MarketplaceOffers(props: Props) {
                 "测试服务未连接，没有提交订单。",
               )}
             </p>
+          )}
+          {busy === "handoff" && (
+            <p role="status">{t("Saving your selection…", "正在保存选款…")}</p>
           )}
           {busy === "test" && (
             <p role="status">

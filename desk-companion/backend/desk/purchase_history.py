@@ -12,11 +12,13 @@ from .conversation import Conversations, task_context
 from .flight_booking import agency_checkout, issued_calendar, nuitee_checkout
 from .flight_booking.nuitee_sandbox import AGENCY_SETTLEMENT
 from .store import DomainError
+from .merchant_sites import owner_checkout
 
 
 # These table and column expressions are fixed by the application. Old records can
 # lack a purchase timestamp. Do not show a search expiry as the time a buyer paid.
 SOURCES = {
+    owner_checkout.SOURCE: ("site_offer_reviews", "$.opened_at", "CAST(json_extract(data,'$.opened_at') AS INTEGER)", 9),
     "market_test": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 8),
     "woo_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 6),
     "mews_demo": ("site_offer_reviews", "$.approved", "CAST(json_extract(data,'$.submitted_at') AS INTEGER)", 7),
@@ -53,7 +55,7 @@ SOURCES = {
 }
 FILTERS = {
     "all": tuple(SOURCES),
-    "shop": ("shop", "shopify", "woo_demo", "market_test"),
+    "shop": ("shop", "shopify", "woo_demo", "market_test", owner_checkout.SOURCE),
     "flights": ("air", "flight_sandbox"),
     "hotels": ("hotel", "mews_demo"),
 }
@@ -81,7 +83,7 @@ SUBMITTED = (
     "unverified",
     "needs_attention",
 )
-CURSOR = re.compile(r"([0-9]{1,12})\.([1-8])\.([a-f0-9]{32})")
+CURSOR = re.compile(r"([0-9]{1,12})\.([1-9])\.([a-f0-9]{32})")
 DEMO_SOURCES = {"woo_demo": "woo", "mews_demo": "mews", "market_test": "market_test"}
 
 
@@ -97,22 +99,26 @@ def owner_scope(runtime, principal, task_id):
     return Conversations.owner(principal)
 
 
+def included_states(source):
+    return owner_checkout.STATES if source == owner_checkout.SOURCE else SUBMITTED
+
+
 def source_select(source, *, shared=False):
     table, approval, clock, rank = SOURCES[source]
     scope = "owner=?"
     pending = ""
-    if shared and source in {"air", "hotel", "shopify", *DEMO_SOURCES}:
+    if shared and source in {"air", "hotel", "shopify", owner_checkout.SOURCE, *DEMO_SOURCES}:
         scope = f"(owner=? OR {checkout_handoff.SHARED})"
         if source in {"air", "hotel"}:
             pending = f" OR ({checkout_handoff.SHARED} AND json_extract(data,'$.state')='card_pending')"
-    if source in DEMO_SOURCES:
-        scope += f" AND json_extract(data,'$.source')='{DEMO_SOURCES[source]}'"
+    if source in DEMO_SOURCES or source == owner_checkout.SOURCE:
+        scope += f" AND json_extract(data,'$.source')='{DEMO_SOURCES.get(source, source)}'"
         scope += " AND json_extract(data,'$.epoch')=(SELECT epoch FROM personal_settings WHERE id=1)"
     return (
         f"SELECT '{source}' AS kind, {rank} AS rank, id, owner, chat, serial, data, COALESCE({clock},0) AS stamp "
         f"FROM {table} WHERE {scope} AND chat<>'' AND json_extract(data,'$.task_id') IS ? "
         f"AND json_type(data,'{approval}')='integer' AND json_extract(data,'{approval}')>0 "
-        "AND (json_extract(data,'$.state') IN (" + ",".join("?" for _ in SUBMITTED) + ")" + pending + ")"
+        "AND (json_extract(data,'$.state') IN (" + ",".join("?" for _ in included_states(source)) + ")" + pending + ")"
     )
 
 
@@ -146,6 +152,8 @@ def selected_offer(row):
 
 
 def describe(source, row, stamp, *, detail=False):
+    if source == owner_checkout.SOURCE:
+        return owner_checkout.history(row, stamp, detail=detail)
     receipt = row.get("receipt") or {}
     approved = amount(row.get("approved" if source != "air" else "approved_minor"))
     charged = amount(receipt.get("charged_minor"))
@@ -361,7 +369,7 @@ def listing(runtime, principal, task_id=None, kind="all", cursor=None, limit=12)
     parts, args = [], []
     for source in FILTERS[kind]:
         parts.append(source_select(source, shared=checkout_handoff.enabled(runtime)))
-        args.extend([owner, task_id, *SUBMITTED])
+        args.extend([owner, task_id, *included_states(source)])
     query = "SELECT * FROM (" + " UNION ALL ".join(parts) + ")"
     if cursor:
         match = CURSOR.fullmatch(cursor)
@@ -392,11 +400,13 @@ def read_row(runtime, principal, task_id, source, ident):
         runtime.personal_context.require_owner_transaction(db, principal)
         row = db.execute(
             source_select(source, shared=checkout_handoff.enabled(runtime)) + " AND id=?",
-            (owner, task_id, *SUBMITTED, ident)
+            (owner, task_id, *included_states(source), ident)
         ).fetchone()
         if not row:
             raise DomainError("PURCHASE_NOT_FOUND", 404)
         data=json.loads(row["data"])
+        if source == owner_checkout.SOURCE:
+            data["_owner_view"] = owner_checkout.public(data, owner, guest=runtime.site_offers.guest.enabled)
         # A saved calendar entry belongs to the owner, independent of which
         # login can manage the ticket. Never expose an unconfirmed preview.
         if source == "air" and (data.get("itinerary_calendar") or {}).get("state") == "saved":
@@ -483,6 +493,8 @@ def verify_original(runtime, source, row):
 
 def detail(runtime, principal, task_id, source, ident, refresh=False):
     row, serial, stamp = read_row(runtime, principal, task_id, source, ident)
+    if source == owner_checkout.SOURCE and refresh:
+        raise DomainError("PURCHASE_ORIGINAL_UNAVAILABLE", 409)
     checkout_url = None
     if refresh:
         try:

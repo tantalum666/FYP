@@ -146,6 +146,18 @@ def spoken_lookup(view, zh, default):
 def describe(view, zh):
     n = len(view.get("offers", []))
     name = view["label"]
+    if view.get("owner_checkout"):
+        if view["owner_checkout"].get("trial"):
+            return (
+                "这是独立测试付款，请核对收银台原记录。"
+                if zh
+                else "This is a separate test payment. Check the original payment record."
+            )
+        return (
+            "已打开这次购物记录。请核对原站结果，只有你能确认付款。"
+            if zh
+            else "Your shopping record is open. Check the store's result. Only you can confirm payment."
+        )
     if view["state"] == "expired":
         return message("expired", view["source"], zh)
     if view["state"] == "declined":

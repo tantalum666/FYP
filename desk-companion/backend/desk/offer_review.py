@@ -137,7 +137,7 @@ def remember(chat, result, *, operation=None, voice_turn=None):
         ):
             turn["shown_offer"] = reference
             if reference[0] == "site":
-                turn["market_item"] = bool(site.get("market") or site.get("market_test"))
+                turn["market_item"] = bool(site.get("market") or site.get("market_test") or site.get("owner_checkout"))
             if reference[0] == "product":
                 turn["suggested_number"] = catalogue.get("suggested_number")
             if result.get("trip_parent"):
@@ -291,6 +291,24 @@ def review(runtime, principal, chat, choice, language, *, voice_turn=None, words
 
     reference = spoken_offer(chat, voice_turn) or previous(chat, voice_turn)
     zh = language == "zh"
+    if reference and reference[0]=="site" and not chat.attachment_ids:
+        from .merchant_sites import routing
+        from .merchant_sites.market_review import Edit
+
+        # The model may interpret a position on the last trusted list only.
+        # No checkout, test switch, payment, review token or amount is accepted.
+        if routing.can_inspect(chat,words,voice_turn) and choice.category=="product":
+            pick = None
+            if choice.action=="inspect" and choice.number:
+                units=routing.requested_units(words)
+                if units is None or 1<=units<=20:
+                    pick=Edit(choice.number,units)
+            elif choice.action in {"compare","lowest_price"}:
+                pick=choice.action
+            if pick is not None:
+                return runtime.site_offers.choose(principal,chat,(reference[1],pick),language)
+        return routing.clarification("请按当前商品列表核对序号，未提交订单。" if zh
+            else "Please check the current item number. No order submitted.")
     if not reference or choice.category != reference[0] or chat.attachment_ids:
         return hotel_rates.reply(
             "请说明要核对哪一组报价。" if zh else "Which list of offers should I check?",

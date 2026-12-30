@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, request } from "../api";
+import type { OwnerRecord } from "./buyerRecord";
 
 export type Offer = {
+  open_record?: string | null;
+  card_only?: boolean;
   title: string;
   seller: string;
   currency: string;
@@ -25,6 +28,8 @@ export type Offer = {
   url?: string;
 };
 export type SiteView = {
+  trial_offer?: { currency: string; amount: number; task_id: string | null };
+  owner_checkout?: OwnerRecord;
   id: string;
   version: number;
   demo: boolean;
@@ -32,6 +37,7 @@ export type SiteView = {
   label: string;
   market?: string;
   market_test?: boolean;
+  can_simulate?: boolean;
   native_test?: boolean;
   test_requested?: boolean;
   can_rehearse?: boolean;
@@ -39,6 +45,7 @@ export type SiteView = {
   item_url?: string;
   kind: "product" | "stay";
   state:
+    | "original"
     | "offers"
     | "handoff"
     | "review"
@@ -80,7 +87,14 @@ export type SiteView = {
   };
 };
 export type Action =
-  "review" | "confirm" | "check" | "decline" | "refresh" | "test";
+  | "review"
+  | "confirm"
+  | "check"
+  | "decline"
+  | "refresh"
+  | "test"
+  | "handoff"
+  | "trial";
 
 export function useSiteReview(
   review: { id: string; chat: string },
@@ -157,7 +171,14 @@ export function useSiteReview(
   async function act(action: Action, number?: number, units?: number) {
     if (
       !view ||
-      (!view.demo && !(action === "test" && view.can_rehearse)) ||
+      (!view.demo &&
+        !(action === "test" && view.can_rehearse) &&
+        !(
+          action === "handoff" &&
+          view.market &&
+          !view.test_requested &&
+          !view.native_test
+        )) ||
       sending.current ||
       (action === "confirm" && !view.selected)
     )
@@ -167,12 +188,56 @@ export function useSiteReview(
     sending.current = true;
     setIssue(undefined);
     const item =
-      action === "test" && number
+      (action === "test" || action === "handoff") && number
         ? view.offers?.[number - 1]
         : action === "confirm" && view.market_test
           ? view.selected
           : undefined;
     try {
+      if (
+        action === "trial" &&
+        view.trial_offer &&
+        view.market_test &&
+        view.selected
+      ) {
+        const quote = view.trial_offer;
+        const picked = view.selected;
+        const { record } = await request<{ record: OwnerRecord }>(
+          path + "/trial/start",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              conversation_id: chat,
+              version: view.version,
+              task_id: quote.task_id,
+              item: [picked.site, picked.market, picked.item_code].join("/"),
+              units: picked.units,
+              total: quote.amount,
+              currency: quote.currency,
+              test_checkout: true,
+            }),
+          },
+        );
+        if (
+          n === seq.current &&
+          record.id === id &&
+          record.version > view.version &&
+          record.trial
+        ) {
+          setView({
+            id,
+            version: record.version,
+            label: record.label,
+            kind: "product",
+            demo: false,
+            source: "owner_checkout",
+            state: "original",
+            expires: view.expires,
+            owner_checkout: record,
+          });
+        }
+        return;
+      }
       const next = await request<SiteView>(path, {
         method: "POST",
         body: JSON.stringify({
@@ -202,6 +267,7 @@ export function useSiteReview(
       setIssue(e instanceof ApiError ? e.code : "offline");
       if (
         action === "confirm" ||
+        action === "trial" ||
         (e instanceof ApiError && [401, 403, 404, 409].includes(e.status))
       )
         setView(undefined);
@@ -236,5 +302,12 @@ export function useSiteReview(
     }, wait);
     return () => clearTimeout(timer);
   }, [busy, issue, view, earlier]);
-  return { view, busy, issue, tooLate, retryAfter, refresh, act };
+  function updateBuyer(next: OwnerRecord) {
+    setView((old) =>
+      old?.id === next.id && old.version <= next.version
+        ? { ...old, version: next.version, owner_checkout: next }
+        : old,
+    );
+  }
+  return { view, busy, issue, tooLate, retryAfter, refresh, act, updateBuyer };
 }

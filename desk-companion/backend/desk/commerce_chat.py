@@ -4,6 +4,7 @@ import re
 
 from . import catalog_keywords, commerce_aftercare, hotel_rates, offer_review, purchase_history, price_watches, shopify_catalogue
 from .store import DomainError
+from .conversation import preceding_user
 from .trip_planning.brief import TripRequest
 from .trip_planning.service import previous_id
 from .commerce_review import language_for
@@ -198,7 +199,6 @@ def turn(runtime, payload, principal, chat, *, key=None):
                 "I'll look up real products and keep checkout in test mode. What would you like? You can add details as we go."
             )}
         if not runtime.text_ai.config.valid():
-            from .conversation import preceding_user
 
             prior = preceding_user(chat)
             reference = prior.get("shown_offer")
@@ -636,7 +636,9 @@ def tool_available(runtime, name, *, scoped, principal=None, chat=None):
     if name == "review_current_offer":
         reference = offer_review.previous(chat)
         return bool(scoped and principal and principal.get("kind") == "owner" and reference
-                    and reference[0] in {"hotel", "product", "flight"} and not chat.attachment_ids)
+                    and (reference[0] in {"hotel", "product", "flight"}
+                         or (reference[0]=="site" and preceding_user(chat).get("market_item")))
+                    and not chat.attachment_ids)
     if name == "live_flight_search":
         return scoped and bool(principal and principal.get("kind") == "owner")
     if name == "flight_purchase_review":

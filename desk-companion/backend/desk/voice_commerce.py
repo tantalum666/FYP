@@ -255,6 +255,8 @@ def prepare(runtime, principal, chat, call_key, result, words, lang, *, voice_tu
         if reply.get("watch_draft"):
             event = {"type": "price_alert_review", "watch_draft": reply["watch_draft"]}
             row = {"state": "review"}
+        elif reply.get("site_review"):
+            event={"type":"site_review","site_review":reply["site_review"]}
         elif reply.get("live_flight_checkout"):
             row = reply["live_flight_checkout"]
             if (tool == "review_current_offer" and row.get("state") == "review" and row.get("provider") == "nuitee_sandbox"
