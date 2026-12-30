@@ -2,6 +2,8 @@
 
 ## 30 December · Other stores and hotels
 
+The [marketplace candidate](marketplace-checkout.md) adds item-level Amazon, eBay and Shopee results. [Three independent Zinc test records](../../output/qa/2026-12-30-alice-marketplaces/verification.md#p1) show delivery and test authorizations. No card capture or native marketplace order was verified. Native eBay guest checkout reached the shipping and tax summary with payment choices disabled.
+
 The [candidate](../../handoff.md) handles seller choice, price comparison, a separate website review and two independent demonstration merchants. The [acceptance record](../../output/qa/2026-12-30-alice-options/verification.md) distinguishes catalogue quotes, seller handoff, a simulated WooCommerce payment and an unpaid Mews test reservation. Current installation status and instructions belong to the handoff.
 
 ## 29 December · Daily services

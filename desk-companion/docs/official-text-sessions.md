@@ -2,6 +2,8 @@
 
 ## 30 December · A named merchant
 
+Amazon, eBay and Shopee can use a separately metered [Responses search](https://developers.openai.com/api/docs/guides/tools-web-search) inside that same read operation. The model supplies public search terms. For eBay, the app searches the existing index. An exact item and market must appear in the returned sources. Search does not carry a stored conversation, a shopping grant or an order token. A short selection or correction stays with the server's original list. See [marketplace checkout](marketplace-checkout.md).
+
 Sessions and Live share `merchant_search`. It accepts public product or stay criteria. The service takes the seller from the owner's actual request, narrows competing tools and checks the original offer on selection. An incomplete follow-up can still use unrelated tools. A plain ordinal opens the latest applicable offer for review. An earlier task, model output or utterance cannot submit the test checkout. [Site routing and receipts](other-merchants.md)
 
 ## 29 December · Delayed usage after a tool reply
