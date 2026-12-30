@@ -5,6 +5,7 @@ import type { Translate } from "../types";
 import { formatCurrencyMinor } from "./commercePresentation";
 import { historyState, reference, type OwnerRecord } from "./buyerRecord";
 import "./owner-checkout.css";
+import { KeepReceipt } from "./KeepReceipt";
 
 type Props = {
   record: OwnerRecord;
@@ -258,6 +259,16 @@ export function StripeTrial({ record: r, t, update, reload }: Props) {
         <small role="status">
           {t("Checking Stripe…", "正在向 Stripe 核对…")}
         </small>
+      )}
+      {!problem && (
+        <KeepReceipt
+          key={r.id}
+          record={r}
+          t={t}
+          update={update}
+          reload={reload}
+          blocked={busy}
+        />
       )}
     </section>
   );

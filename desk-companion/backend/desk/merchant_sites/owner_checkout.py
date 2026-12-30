@@ -225,12 +225,20 @@ def public(row, owner, *, guest=False):
         "selected": selected,
         "editable": editable,
         "can_take": not editable and row["state"] in MANUAL,
-        "can_quote": guest and editable and row["state"] == "chosen" and has_guest_terms(row),
+        "can_quote": guest
+        and editable
+        and row["state"] == "chosen"
+        and has_guest_terms(row)
+        and not row.get("local_recovered"),
         "at": iso(datetime.fromtimestamp(row["opened_at"], UTC)),
     }
     for k in ("report", "estimate", "provider_result", "updated_at", "trial"):
         if k in row:
             result[k] = row[k]
+    if row.get("resume"):
+        result["retain_until"] = row["resume"]["until"]
+    if row.get("local_recovered"):
+        result["recovered"] = True
     return result
 
 

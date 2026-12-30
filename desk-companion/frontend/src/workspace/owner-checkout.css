@@ -16,6 +16,29 @@
 .buyer-panel p {
   margin: 0.65em 0;
 }
+.buyer-panel .buyer-retain {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  border-top: 1px solid var(--device-line, #93a5b44d);
+  padding-top: 10px;
+  font-size: 0.91em;
+}
+.buyer-retain label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  cursor: pointer;
+}
+.buyer-retain input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--device-accent, #9bc8b3);
+}
 .buyer-panel small,
 .buyer-item > small {
   display: block;

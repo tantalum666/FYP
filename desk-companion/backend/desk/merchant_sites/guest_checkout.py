@@ -70,6 +70,7 @@ class GuestCheckout:
         require(
             self.enabled
             and ledger.has_guest_terms(row)
+            and not row.get("local_recovered")
             and row["state"] == "chosen"
             and row["expires"] > iso(self.service.store.clock()),
             "MARKET_REVIEW_EXPIRED",
@@ -222,5 +223,9 @@ class GuestCheckout:
         # A first-party checkout URL is never kept in a ledger, conversation or error.
         return {
             "record": ledger.save(self.service, principal, row),
-            **({"payment_url": url} if url and state == "payment_due" else {}),
+            **(
+                {"payment_url": url}
+                if url and state == "payment_due" and not row.get("local_recovered")
+                else {}
+            ),
         }

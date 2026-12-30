@@ -348,6 +348,7 @@ def create_app(
                 **({"classroom_commerce": True} if services.live_flight_checkouts.classroom else {})}
 
     from .owner_session import local_owner_available
+    from .merchant_sites import local_receipts
 
     def automatic_owner(request: Request):
         return local_owner_available(
@@ -382,6 +383,7 @@ def create_app(
         token = request.cookies.get(COOKIE)
         if not store.session_valid(token):
             token = store.create_owner_session()
+            local_receipts.reconnect(services, request, token)
         response.set_cookie(
             COOKIE,
             token,
@@ -474,6 +476,8 @@ def create_app(
             services.access.revoke((device_principal or principal)["id"], uuid4().hex)
         response.delete_cookie(COOKIE, path="/api")
         response.delete_cookie(DEVICE_COOKIE, path="/api")
+        if local_receipts.COOKIE in request.cookies:
+            response.delete_cookie(local_receipts.COOKIE, path="/api")
         return {"signed_out": True}
 
     @app.get("/api/revision", dependencies=[Depends(authenticated)])

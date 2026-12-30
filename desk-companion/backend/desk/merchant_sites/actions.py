@@ -3,7 +3,7 @@
 from typing import Literal
 import secrets
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
@@ -12,7 +12,7 @@ from ..flight_booking.checkout_routes import require_secure_form
 from ..schemas import StrictModel
 from ..store import DomainError
 from .request import DEMO, SiteQuery
-from . import market_review, owner_checkout, trial_checkout
+from . import local_receipts, market_review, owner_checkout, trial_checkout
 from .guest_checkout import GuestConsent
 from .marketplace import TEST_STORE
 from .service import AUTH, FAILURES
@@ -200,6 +200,18 @@ def routes(runtime, authenticated):
     @router.get("/zinc/confirm-card")
     def provider_card(principal=Depends(who)):
         return service.guest.frame(principal)
+
+    @router.post("/{ident}/retain")
+    def retain_record(
+        ident: str,
+        payload: local_receipts.Choice,
+        request: Request,
+        response: Response,
+        principal=Depends(who),
+    ):
+        require_secure_form(request)
+        response.headers["Cache-Control"] = "no-store"
+        return local_receipts.choose(runtime, principal, request, response, ident, payload)
 
     @router.post("/{ident}/trial/start")
     def trial_start(

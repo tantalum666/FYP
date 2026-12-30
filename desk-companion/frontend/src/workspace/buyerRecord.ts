@@ -42,6 +42,8 @@ export type OwnerRecord = {
   can_quote: boolean;
   status: string;
   at: string;
+  retain_until?: string;
+  recovered?: boolean;
   updated_at?: string;
   report?: {
     amount_minor: number;

@@ -137,8 +137,12 @@ const providers: Record<string, [string, string]> = {
   letsfg: ["LetsFG", "LetsFG"],
 };
 function title(p: Purchase, t: Translate) {
-  if(p.provider==="stripe_trial")return t("Stripe test · ","Stripe 试付 · ")+(p.seller_site||"")+" · "+(p.products?.[0]||"")+" × "+p.shop_units;
-  if(p.source==="owner_checkout") return (p.seller_site||"")+" · "+(p.products?.[0]||"")+" × "+p.shop_units;
+  if (p.source === "owner_checkout") {
+    const name = p.products?.[0] || "";
+    const store = p.seller_site && !name.startsWith(p.seller_site + " · ") ? p.seller_site + " · " : "";
+    const test = p.provider === "stripe_trial" ? t("Stripe test · ", "Stripe 试付 · ") : "";
+    return test + store + name + " × " + p.shop_units;
+  }
   if (p.source === "market_test") return (p.products?.[0] || "Zinc") + " ×\u00a0" + p.test_quantity;
   if (p.source === "woo_demo") return (p.products?.[0] || "WooCommerce") + " ×\u00a0" + p.test_quantity;
   if (p.source === "mews_demo") return t("Mews demo hotel", "Mews 演示酒店");

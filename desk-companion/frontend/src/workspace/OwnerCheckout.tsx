@@ -19,6 +19,7 @@ import { BuyerReport } from "./BuyerReport";
 import { ZincReview, type Review } from "./ZincReview";
 import "./owner-checkout.css";
 import { StripeTrial } from "./StripeTrial";
+import { KeepReceipt } from "./KeepReceipt";
 
 type Result = { record: OwnerRecord; payment_url?: string };
 const hosted = new Set([
@@ -595,20 +596,25 @@ function OriginalCheckout({
                       "Zinc did not complete the order. Check your bank for any hold release.",
                       "Zinc 未能完成订单。预授权解除情况请以银行记录为准。",
                     )
-                  : payment
+                  : r.recovered && r.status === "payment_due"
                     ? t(
-                        "Enter your details on Stripe only. Returning here checks the original status once.",
-                        "只在 Stripe 付款页填写配送与支付资料。返回此页时会自动查一次原单。",
+                        "Only the record was restored. Verify the original checkout before you pay.",
+                        "只恢复了这笔记录。请先核对原收银台的结果，切勿重复付款。",
                       )
-                    : r.status === "payment_due"
+                    : payment
                       ? t(
-                          "Check the original payment status when you return. No second payment will be created.",
-                          "回来后请核对原付款状态，不会创建第二次付款。",
+                          "Enter your details on Stripe only. Returning here checks the original status once.",
+                          "只在 Stripe 付款页填写配送与支付资料。返回此页时会自动查一次原单。",
                         )
-                      : t(
-                          "The outcome is not yet verified. Check Zinc and your receipt before taking further action.",
-                          "结果尚未核实，请只查原单和收据，不要重复支付。",
-                        )}
+                      : r.status === "payment_due"
+                        ? t(
+                            "Check the original payment status when you return. No second payment will be created.",
+                            "回来后请核对原付款状态，不会创建第二次付款。",
+                          )
+                        : t(
+                            "The outcome is not yet verified. Check Zinc and your receipt before taking further action.",
+                            "结果尚未核实，请只查原单和收据，不要重复支付。",
+                          )}
             </p>
             {payment && editable && r.status === "payment_due" && (
               <a
@@ -645,6 +651,16 @@ function OriginalCheckout({
                 ? t("Checking the original…", "正在核对原单…")
                 : t("Working…", "处理中…")}
           </small>
+        )}
+        {mode === "view" && !review && !error && !payment && (
+          <KeepReceipt
+            key={r.id}
+            record={r}
+            t={t}
+            update={update}
+            reload={reload}
+            blocked={!!busy}
+          />
         )}
       </div>
     </section>

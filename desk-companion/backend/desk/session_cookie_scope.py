@@ -8,7 +8,7 @@ Internal handlers keep their existing cookie contract and authority checks.
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
-NAMES = {"desk_companion_session", "desk_companion_device"}
+NAMES = {"desk_companion_session", "desk_companion_device", "desk_market_return"}
 
 
 def loopback_suffix(headers):
