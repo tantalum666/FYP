@@ -1732,3 +1732,5 @@ The final normal call used one keyword and one real A3 connection. It retained t
 用户追加允许本机清理，按原三项加实际清理三项。回收 70 份旧导出、26 个旧暂存包、22 份旧 Mac 安装、37 份模拟器构建、29 份模拟器旧应用副本、43 组临时测试目录及 7 棵已合并的闲置工作树。731 个重复资源在保留路径的情况下共享磁盘块。可用空间净增约 60.5 GB。复查三个本机入口、常在线健康、本机两组应用和数据库、模拟器保留文件、两份 Pi 镜像和 Git 分支。未清理服务器或实体设备。保护未合并、工作区有改动、其他任务引用及来源未明的内容。
 
 [规则](workflow.md#磁盘与版本保留) · [证据和例外](output/qa/2026-12-31-fyp-version-retention/verification.md) · [当前交接](handoff.md)
+
+[PR #231](https://github.com/tantalum666/FYP/pull/231) 自审推送并读回，尚未合并。工作区 6 项通过。20 项交接测试及新旧规则错位的反例通过。
