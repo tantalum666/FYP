@@ -1724,3 +1724,11 @@ The final normal call used one keyword and one real A3 connection. It retained t
 [试用步骤](desk-companion/docs/marketplace-checkout.md) · [版本、首次分歧与验证](output/qa/2026-12-30-alice-owner-checkout/verification.md) · [当前交接](handoff.md)
 
 [PR #230](https://github.com/tantalum666/FYP/pull/230) 已建并核对，基线为 #229 的 bece4723。创建时远端 e07fc249 及后续交接更新均沿用应用 e6df97f9。本地自审，未合并。新增 7 项通过、7 项沿用，3 项平台原生交易受阻，整体 14/17，可执行 14/14。冻结树后端 4,184 项和当前前端 481 项通过。登录改动后另按影响复验，包括 1,506 项相关检查。按两处工作树分别核对链接、回退、差异、隐私与交接范围。
+
+## 2026-12-31 · FYP 两版规则与本机清理
+
+把保留当前版和可回滚前版写入日常目录与软件树的 AGENTS、工作流、产品入口及验收标准。复用原软件树，从 [PR #230](https://github.com/tantalum666/FYP/pull/230) 的 2a4e7f56 建独立分支 `codex/fyp-two-versions-20261231`，保留此前未合并依赖和商城等待条件。
+
+用户追加允许本机清理，按原三项加实际清理三项。回收 70 份旧导出、26 个旧暂存包、22 份旧 Mac 安装、37 份模拟器构建、29 份模拟器旧应用副本、43 组临时测试目录及 7 棵已合并的闲置工作树。731 个重复资源在保留路径的情况下共享磁盘块。可用空间净增约 60.5 GB。复查三个本机入口、常在线健康、本机两组应用和数据库、模拟器保留文件、两份 Pi 镜像和 Git 分支。未清理服务器或实体设备。保护未合并、工作区有改动、其他任务引用及来源未明的内容。
+
+[规则](workflow.md#磁盘与版本保留) · [证据和例外](output/qa/2026-12-31-fyp-version-retention/verification.md) · [当前交接](handoff.md)

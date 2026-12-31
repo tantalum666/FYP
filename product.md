@@ -5,6 +5,7 @@
 Alice 是 Desk Companion 的个人助理。普通对话承接文字、语音、网页和设备操作。先理解目标和可用资料，再核对有后果的操作，最后能从原记录查回结果。软件和 AI 是本阶段重点。一次查价、保存安排或换设备不会自动授权购买。
 
 - **接续工作**　[项目约定](AGENTS.md) · [当前目标、工作树和实际版本](handoff.md) · [工作流](workflow.md) · [结果验收](quality-gates.md)。这里定义行为，交接只记本次进度，[决定日志](decision-log.md)解释取舍，[工作日志](work-log.md)和 QA 记录当时证据。
+- **磁盘与回滚**　按[两版保留流程](workflow.md#磁盘与版本保留)管理本项目的发布产物和开发临时副本。保留在用版本、上一可回滚版本和各自所需的恢复资料。
 - **设备和数据**　先看下方 12 月 29 日和 28 日要求。同一常在线服务内按登录、授权期和原单接续。Mac 本机资料、服务资料、模拟器及实体设备分别核对。
 - **个人安排、购物和语音**　依次查 12 月 30 日本人结账、商城商品与指定商户、27 日跨任务安排、26 日行程及实时语音、13 日 Shopify 核验和 12 日晚供应商范围。旧商户、旧模型、旧预算和早期设备结论仅适用于原记录。遇到要求变化以用户最新明确指令和本页较新适用章节为准，保留未被取代的细节。
 - **软件规范**　涉及个人 Agent、Muse、Dot、Grok、邮件跟进、购物或旅行时先查[研究总入口](research/personal-agent-research-index.md)的相应章节，保留旧分支上有依据的研究。按改动查[维护职责](desk-companion/docs/software-maintenance.md)、[界面文案](desk-companion/docs/ui-copy.md)、[授权](desk-companion/docs/assistant-permissions.md)、[共享设备](desk-companion/docs/shared-desk.md)、[安排](desk-companion/docs/personal-plans.md)、[购物](desk-companion/docs/shopify-catalog.md)及[航旅](desk-companion/docs/live-flight-agent.md)。
@@ -493,7 +494,7 @@ Earlier9 November technical result: isolated Mac V2ProPlus CPU generated six cas
 
 ## 保存与协作
 
-退役Senplate维持[统一归档](archive/senplate/README.md)，学校原件与既有报告不改、不代签或提交。旧软件工作区及私有备份继续保留；本分支只发布可复现软件、分发素材、规范与本轮选定QA，不上传凭据、运行数据库或个人限定作者原件。
+退役 Senplate 维持[统一归档](archive/senplate/README.md)，学校原件与既有报告不改、不代签或提交。旧软件工作区与发布副本按[两版保留流程](workflow.md#磁盘与版本保留)管理。独有的私有备份和必要的恢复资料保留。本分支只发布可复现软件、分发素材、规范与选定的验收记录，不上传凭据、运行数据库或个人限定作者原件。
 
 开工按最新[AGENTS](AGENTS.md)精简阅读，验证只在本地完成，不使用GitHub CI，也不把Actions／账户额度列为待办；重要进度在检查后推送独立分支／PR。当前唯一下一步以[handoff](handoff.md)为准。
 
